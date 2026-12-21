@@ -9285,7 +9285,7 @@ rom = "apu/ch1_period_sweep_change_period_nr14_during_recalc_delay14278_round2.g
 id = "docboy-apu-ch1-period-sweep-change-period-nr14-during-recalc-delay14279"
 rom = "apu/ch1_period_sweep_change_period_nr14_during_recalc_delay14279.gb"
 disabled = true
-comment = "DocBoy-overfit: NR14-during-recalc window only matches DocBoy's per-M-cycle timer + tick_t1 MMIO write model. SameBoy (per-t-cycle, like us) also fails, so no accurate-reference emulator passes it."
+comment = "DocBoy-overfit: NR14-during-recalc window only matches DocBoy's per-M-cycle timer + tick_t1 MMIO write model. SameBoy (instruction-stepped CPU with catch-up and T-cycle-resolved write timing, not a T-cycle lockstep scheduler like ours) also fails, so no accurate-reference emulator passes it."
 
 [[case]]
 id = "docboy-apu-ch1-period-sweep-change-period-nr14-during-recalc-delay14284"
