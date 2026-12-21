@@ -742,9 +742,9 @@ dependencies = [
 
 [[package]]
 name = "sdl3"
-version = "0.22.0"
+version = "0.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3572dbec21c786677f13d758350b6d236c994e7bf102674440f3d42fd06084d4"
+checksum = "d8c027bfc0fd205c8bde53b3f1d48d04fef9ed991c479909cc9b120d1d4f998f"
 dependencies = [
  "bitflags",
  "libc",
