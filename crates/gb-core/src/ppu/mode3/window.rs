@@ -33,6 +33,7 @@ impl Ppu {
         }
 
         self.maybe_record_dmg_window_reenable_resume();
+        self.maybe_disable_dmg_window_pixel_insertion_for_line();
 
         let cgb_dmg_software_contract =
             self.console_model.is_cgb_family() && self.operating_mode.uses_dmg_software_contract();

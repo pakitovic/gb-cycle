@@ -122,6 +122,25 @@ impl Ppu {
                 BgPushDotResult::HandedOffToObjectFetch
             }
             BgPushDotOwnership::QueueFill | BgPushDotOwnership::QueueFillThenObjectFetch => {
+                if self.dmg_window_pixel_insertion_hits_current_push() {
+                    if self
+                        .runtime
+                        .bg_pipeline_state
+                        .push
+                        .cached
+                        .is_startup_alignment_seed()
+                    {
+                        // The first real tile row is pushed while the startup FIFO is still
+                        // being drained: the blank pixel lands in front of it, so one fewer
+                        // real pixel is lost to the SCX fine discard.
+                        self.queue_bg_fill_from_push();
+                        self.runtime.bg_pipeline_state.fill.leading_blank_pixel = true;
+                    } else {
+                        self.runtime.bg_pipeline_state.fifo.push_back(0);
+                    }
+                    self.runtime.bg_pipeline_state.extend_mode3_by_one_dot();
+                    return BgPushDotResult::InsertedDisabledWindowPixel;
+                }
                 self.queue_bg_fill_from_push();
                 if matches!(ownership, BgPushDotOwnership::QueueFillThenObjectFetch) {
                     let started = self
@@ -193,6 +212,9 @@ impl Ppu {
                 .bg_pipeline_state
                 .push_dummy_fifo_pixels(fill.startup_dummy_pixels);
         }
+        if fill.leading_blank_pixel {
+            self.runtime.bg_pipeline_state.fifo.push_back(0);
+        }
         if fill.includes_real_tile_pixels {
             self.runtime
                 .bg_pipeline_state
@@ -251,5 +273,81 @@ impl Ppu {
         self.runtime.bg_pipeline_state.fetcher.tile_low = recomputed.tile_low;
         self.runtime.bg_pipeline_state.fetcher.tile_high = recomputed.tile_high;
         self.runtime.bg_pipeline_state.fetcher.cgb_bg_attrs = recomputed.cgb_bg_attrs;
+    }
+}
+
+/// Last WX value whose comparator can still match during mode 3; logical positions past it
+/// alias to WX=0, as on hardware where the PPU X counter wraps before the visible area.
+const DMG_WINDOW_PIXEL_INSERTION_MAX_WX: u8 = 167;
+
+impl Ppu {
+    /// Arms the DMG-family disabled-window pixel insertion glitch for the rest of the frame once
+    /// the WY comparison matches while `LCDC.5` is enabled.
+    pub(in crate::ppu) fn maybe_arm_dmg_window_pixel_insertion(
+        &mut self,
+        window_lcdc5_latch: bool,
+    ) {
+        if !self.console_model.is_dmg_family() || !window_lcdc5_latch {
+            return;
+        }
+        let wy = self.window_activation_registers().wy;
+        if wy < VISIBLE_SCANLINES && self.ly == wy {
+            self.runtime.window_state.dmg_window_pixel_insertion_armed = true;
+        }
+    }
+
+    /// Clearing `LCDC.5` while the window is still being fetched (activated, but no pixel served
+    /// since) suppresses the disabled-window pixel insertion glitch for the rest of the line on
+    /// DMG-family hardware. Called when the fetcher aborts the window because `LCDC.5` is clear.
+    pub(in crate::ppu) fn maybe_disable_dmg_window_pixel_insertion_for_line(&mut self) {
+        let state = &mut self.runtime.bg_pipeline_state;
+        if self.console_model.is_dmg_family()
+            && state.window_activation_transfer_x == Some(state.current_transfer_x)
+        {
+            state.window_pixel_insertion_disabled_this_line = true;
+        }
+    }
+
+    /// DMG-family disabled-window pixel insertion glitch (SameBoy issue #278, nitro2k01
+    /// `windesync-validate`): once the window has been triggered by WY this frame and `LCDC.5`
+    /// is clear, a background push into an empty FIFO whose logical PPU X matches WX inserts a
+    /// single BG color 0 pixel instead of the fetched row. The row stays pending and is pushed on
+    /// the next dot, so the rest of the BG layer shifts one pixel right and mode 3 lasts one dot
+    /// longer. CGB hardware does not have this glitch.
+    pub(in crate::ppu) fn dmg_window_pixel_insertion_hits_current_push(&self) -> bool {
+        if !self.console_model.is_dmg_family()
+            || !self.runtime.window_state.dmg_window_pixel_insertion_armed
+            || self
+                .runtime
+                .bg_pipeline_state
+                .window_pixel_insertion_disabled_this_line
+            || self.lcdc & LCDC_WINDOW_ENABLE_BIT != 0
+            || !self.runtime.bg_pipeline_state.fifo.is_empty()
+        {
+            return false;
+        }
+        self.dmg_window_pixel_insertion_logical_wx()
+            .is_some_and(|logical_wx| self.window_activation_registers().wx == logical_wx)
+    }
+
+    /// The WX value whose comparator matches the current push, if any. Visible pixel `x`
+    /// matches `WX = x + 7`. The first real tile row (the startup alignment seed) is pushed while
+    /// the SCX fine discard drains the startup FIFO, at position `-(SCX & 7)`, so it matches
+    /// `WX = 7 - (SCX & 7)`; with `SCX & 7 == 0` that is visible x 0. Positions left of the screen
+    /// past `WX = 0` alias to `WX = 0`.
+    fn dmg_window_pixel_insertion_logical_wx(&self) -> Option<u8> {
+        let state = &self.runtime.bg_pipeline_state;
+        if state.push.cached.is_startup_alignment_seed() {
+            return Some(7 - (state.initial_scx_discard & 7));
+        }
+        if state.startup_fifo_placeholders != 0 || state.scx_discard_remaining != 0 {
+            return None;
+        }
+        let logical = state.visible_pixels_output.wrapping_add(7);
+        Some(if logical > DMG_WINDOW_PIXEL_INSERTION_MAX_WX {
+            0
+        } else {
+            logical
+        })
     }
 }

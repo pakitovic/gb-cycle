@@ -13,6 +13,7 @@ impl Ppu {
             self.runtime.window_state.pending_wx166_next_line,
         );
         self.runtime.window_state.wy_triggered = prepared_line.wy_triggered();
+        self.maybe_arm_dmg_window_pixel_insertion(window_lcdc5_latch);
         self.runtime.window_state.pending_wx166_next_line = false;
         self.runtime.bg_pipeline_state.prepare_window_line(
             prepared_line.wy_latch(),
