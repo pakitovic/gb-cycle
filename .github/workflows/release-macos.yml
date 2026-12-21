@@ -5,6 +5,12 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to rebuild and attach the macOS package to, for example v0.3.0. Empty builds the selected ref without uploading.
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -19,6 +25,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Setup Rust
         uses: actions-rust-lang/setup-rust-toolchain@v2
@@ -53,7 +61,9 @@ jobs:
           while IFS= read -r sdl_lib; do
             sdl_name="$(basename "${sdl_lib}")"
             sdl_seen=false
-            for existing_name in "${sdl_lib_names[@]}"; do
+            # macOS ships Bash 3.2, where expanding an empty array under `set -u`
+            # aborts with "unbound variable"; the `+` guard keeps it portable.
+            for existing_name in ${sdl_lib_names[@]+"${sdl_lib_names[@]}"}; do
               if [[ "${existing_name}" == "${sdl_name}" ]]; then
                 sdl_seen=true
                 break
@@ -102,7 +112,8 @@ jobs:
           path: dist/${{ env.MACOS_PACKAGE_NAME }}.zip
 
       - name: Upload macOS package release asset
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || inputs.tag != ''
         uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
           files: dist/${{ env.MACOS_PACKAGE_NAME }}.zip
