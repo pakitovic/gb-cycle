@@ -55,9 +55,35 @@ struct FramePacingSample {
 const HOST_RTC_NANOS_PER_SECOND: u128 = 1_000_000_000;
 const MBC3_RTC_CLOCK_TICKS_PER_SECOND: u128 = 32_768;
 const MBC3_RTC_CLOCK_HALF_NORMAL_T_CYCLES: u16 = 256;
+const MBC3_RTC_CLOCK_TICKS_PER_SECOND_U32: u32 = 32_768;
+
+/// Which time base feeds cartridge RTC crystals in the desktop frontend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CartridgeRtcClockSource {
+    /// Interactive play: the RTC follows real elapsed host time, including
+    /// host suspend intervals, like a cartridge battery-backed crystal.
+    HostWallClock,
+    /// Automation (`--test-runner`): host frame pacing is skipped, so the
+    /// emulated CPU runs at whatever speed the host allows. The RTC crystal is
+    /// derived from emulated T-cycles instead (32.768 kHz = one tick every
+    /// `128` normal-speed T-cycles), so RTC-vs-CPU timing stays deterministic
+    /// and independent of host load. Matches `gb-test-runner`.
+    EmulatedTCycles,
+}
+
+impl CartridgeRtcClockSource {
+    fn for_test_runner(test_runner: bool) -> Self {
+        if test_runner {
+            Self::EmulatedTCycles
+        } else {
+            Self::HostWallClock
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 struct HostRtcSync {
+    clock_source: CartridgeRtcClockSource,
     // Cartridge RTCs track real wall time, including host suspend intervals.
     // Keep this separate from Instant-based frame pacing/profiling clocks.
     last_host_wall_time: SystemTime,
@@ -72,25 +98,38 @@ struct HostRtcSync {
     // event/frame boundaries where CPU-visible RTC writes can observe them.
     pending_mbc3_clock_ticks: u64,
     mbc3_half_normal_t_cycle_remainder: u16,
+    // Emulated-clock mode only: 32.768 kHz ticks accumulated toward the next
+    // whole HuC-3 second.
+    huc3_emulated_clock_ticks: u32,
 }
 
 impl HostRtcSync {
+    #[cfg(test)]
     fn new(last_host_wall_time: SystemTime) -> Self {
+        Self::new_with_clock_source(last_host_wall_time, CartridgeRtcClockSource::HostWallClock)
+    }
+
+    fn new_with_clock_source(
+        last_host_wall_time: SystemTime,
+        clock_source: CartridgeRtcClockSource,
+    ) -> Self {
         Self {
+            clock_source,
             last_host_wall_time,
             huc3_second_nanos_remainder: 0,
             mbc3_clock_tick_nanos_remainder: 0,
             pending_mbc3_clock_ticks: 0,
             mbc3_half_normal_t_cycle_remainder: 0,
+            huc3_emulated_clock_ticks: 0,
         }
     }
 
-    fn from_host_clock() -> Self {
-        Self::new(SystemTime::now())
+    fn for_clock_source(clock_source: CartridgeRtcClockSource) -> Self {
+        Self::new_with_clock_source(SystemTime::now(), clock_source)
     }
 
     fn resync_to_host_clock(&mut self) {
-        *self = Self::from_host_clock();
+        *self = Self::for_clock_source(self.clock_source);
     }
 
     fn apply_to_machine(&mut self, machine: &mut Machine<TraceSummaryBuffer>) {
@@ -119,7 +158,7 @@ impl HostRtcSync {
         machine: &mut Machine<TraceSummaryBuffer>,
         elapsed: Duration,
     ) {
-        if elapsed.is_zero() {
+        if elapsed.is_zero() || self.clock_source == CartridgeRtcClockSource::EmulatedTCycles {
             return;
         }
 
@@ -153,10 +192,21 @@ impl HostRtcSync {
 
         if self.mbc3_half_normal_t_cycle_remainder >= MBC3_RTC_CLOCK_HALF_NORMAL_T_CYCLES {
             self.mbc3_half_normal_t_cycle_remainder -= MBC3_RTC_CLOCK_HALF_NORMAL_T_CYCLES;
-            if self.pending_mbc3_clock_ticks != 0 {
+            if self.clock_source == CartridgeRtcClockSource::EmulatedTCycles {
+                self.tick_emulated_rtc_crystal(machine);
+            } else if self.pending_mbc3_clock_ticks != 0 {
                 self.pending_mbc3_clock_ticks -= 1;
                 machine.advance_mbc3_cartridge_rtc_clock_ticks(1);
             }
+        }
+    }
+
+    fn tick_emulated_rtc_crystal(&mut self, machine: &mut Machine<TraceSummaryBuffer>) {
+        machine.advance_mbc3_cartridge_rtc_clock_ticks(1);
+        self.huc3_emulated_clock_ticks += 1;
+        if self.huc3_emulated_clock_ticks >= MBC3_RTC_CLOCK_TICKS_PER_SECOND_U32 {
+            self.huc3_emulated_clock_ticks -= MBC3_RTC_CLOCK_TICKS_PER_SECOND_U32;
+            machine.advance_huc3_cartridge_rtc_seconds(1);
         }
     }
 
