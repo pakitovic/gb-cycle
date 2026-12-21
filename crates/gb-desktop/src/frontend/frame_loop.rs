@@ -574,6 +574,7 @@ fn step_fast_forward_frames(
         signal: LoopSignal::Continue,
         emulation_profile_request: None,
         frame_loop_telemetry: FrameLoopTelemetry::default(),
+        stop_forced_blank: false,
     };
 
     for _ in 0..frame_budget {
@@ -686,6 +687,7 @@ fn step_until_next_frame(
                         signal: LoopSignal::Quit,
                         emulation_profile_request: None,
                         frame_loop_telemetry: FrameLoopTelemetry::default(),
+                        stop_forced_blank: false,
                     });
                 }
             }
@@ -695,6 +697,7 @@ fn step_until_next_frame(
                 signal: LoopSignal::Continue,
                 emulation_profile_request: None,
                 frame_loop_telemetry: FrameLoopTelemetry::default(),
+                stop_forced_blank: false,
             });
         }
         if profile_this_frame && profile_request.is_none() {
@@ -1070,6 +1073,7 @@ fn step_until_next_frame(
                     } else {
                         FrameLoopTelemetry::default()
                     },
+                    stop_forced_blank: stop_forced_blank_present_requested,
                 });
             }
             at_frame_origin = now_at_frame_origin;

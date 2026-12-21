@@ -383,7 +383,8 @@ fn test_runner_presents_at_most_once_per_frame_period() {
         false
     ));
     assert!(present(true, off, Some(period), period, false));
-    // The final frame of a bounded run always reaches the window.
+    // Frames that must reach the window (the final frame of a bounded run, or the blank screen
+    // right after STOP) are presented even inside one frame period.
     assert!(present(true, off, Some(Duration::ZERO), period, true));
     // Frame blending blends against the previously presented frame, so it keeps every frame.
     assert!(present(
