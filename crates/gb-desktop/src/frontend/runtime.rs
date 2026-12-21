@@ -1494,7 +1494,9 @@ fn run_desktop_prepared(
         gamepad_trigger_state: GamepadTriggerState::default(),
         fast_forward_audio_suppressed: false,
         fast_forward_vsync_suppressed: false,
-        rtc_sync: HostRtcSync::from_host_clock(),
+        rtc_sync: HostRtcSync::for_clock_source(CartridgeRtcClockSource::for_test_runner(
+            session.test_runner,
+        )),
         open_rom_dialog: PathSelectionDialog::new(),
         open_rom_dialog_mode: OpenRomDialogMode::Primary,
         camera_image_dialog: PathSelectionDialog::new(),
