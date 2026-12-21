@@ -1,6 +1,7 @@
 use super::*;
 
 mod low_wx;
+mod pixel_insertion;
 mod reenable;
 mod retained_prefix;
 mod trigger_glitch;

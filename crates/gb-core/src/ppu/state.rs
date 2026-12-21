@@ -830,6 +830,14 @@ pub(super) struct BgPipelineState {
     #[serde(default)]
     pub(super) obj_alignment_paid_tile: Option<u16>,
     pub(super) window_wy_latch: bool,
+    /// Set when `LCDC.5` is cleared while the window is being fetched, which suppresses the DMG
+    /// disabled-window pixel insertion glitch for the rest of the line.
+    #[serde(default)]
+    pub(super) window_pixel_insertion_disabled_this_line: bool,
+    /// `current_transfer_x` when the window last started on this line; while it is unchanged the
+    /// window is still being fetched (no pixel served since activation).
+    #[serde(default)]
+    pub(super) window_activation_transfer_x: Option<u8>,
     pub(super) window_lcdc5_latch: bool,
     pub(super) window_force_x0_this_line: bool,
     pub(super) window_started_this_line: bool,
@@ -1666,6 +1674,8 @@ impl BgPipelineState {
         self.window_start_count_this_line = 0;
         self.wx0_scx_shortening_applied = false;
         self.wx166_armed_this_line = false;
+        self.window_pixel_insertion_disabled_this_line = false;
+        self.window_activation_transfer_x = None;
         self.startup_visible_tile3_scx_boundary_next_slice_previous_scx = None;
         self.startup_visible_tile3_scx_boundary_next_slice_old_prefix_pixels = 0;
         self.startup_scy_tiledata_latch = None;
@@ -1761,6 +1771,8 @@ impl BgPipelineState {
         self.window_started_this_line = false;
         self.wx0_scx_shortening_applied = false;
         self.wx166_armed_this_line = false;
+        self.window_pixel_insertion_disabled_this_line = false;
+        self.window_activation_transfer_x = None;
         self.startup_visible_tile3_scx_boundary_next_slice_previous_scx = None;
         self.startup_visible_tile3_scx_boundary_next_slice_old_prefix_pixels = 0;
         self.startup_scy_tiledata_latch = None;
@@ -2517,6 +2529,8 @@ impl Default for BgPipelineState {
             window_start_count_this_line: 0,
             wx0_scx_shortening_applied: false,
             wx166_armed_this_line: false,
+            window_pixel_insertion_disabled_this_line: false,
+            window_activation_transfer_x: None,
             startup_visible_tile3_scx_boundary_next_slice_previous_scx: None,
             startup_visible_tile3_scx_boundary_next_slice_old_prefix_pixels: 0,
             startup_scy_tiledata_latch: None,
@@ -2901,6 +2915,10 @@ pub(super) struct BgFifoFillState {
     pub(super) leading_pixel_skip: u8,
     pub(super) includes_real_tile_pixels: bool,
     pub(super) cached: BgCachedSlice,
+    /// DMG disabled-window pixel insertion on the first real tile row: one BG color 0 pixel is
+    /// pushed between the startup FIFO and the row.
+    #[serde(default)]
+    pub(super) leading_blank_pixel: bool,
 }
 
 impl BgFifoFillState {
@@ -3523,6 +3541,7 @@ pub(super) enum BgPushDotResult {
     HandedOffToObjectFetch,
     QueuedFillAndHandedOffToObjectFetch,
     QueuedFill,
+    InsertedDisabledWindowPixel,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -3571,6 +3590,11 @@ pub(super) struct WindowState {
     pub(super) wy_triggered: bool,
     pub(super) pending_wx166_next_line: bool,
     pub(super) window_line_counter: u8,
+    /// DMG-family frame latch for the disabled-window pixel insertion glitch: set when the WY
+    /// comparison matches while `LCDC.5` is enabled, cleared at frame start. See
+    /// `docs/hardware/PPU.md` (window pixel insertion glitch).
+    #[serde(default)]
+    pub(super) dmg_window_pixel_insertion_armed: bool,
 }
 
 impl WindowState {
@@ -3578,6 +3602,7 @@ impl WindowState {
         self.wy_triggered = false;
         self.pending_wx166_next_line = false;
         self.window_line_counter = 0;
+        self.dmg_window_pixel_insertion_armed = false;
     }
 }
 

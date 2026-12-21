@@ -964,6 +964,8 @@ impl Ppu {
         }
         self.runtime.bg_pipeline_state.scx_discard_remaining = 0;
         self.runtime.bg_pipeline_state.window_started_this_line = true;
+        self.runtime.bg_pipeline_state.window_activation_transfer_x =
+            Some(self.runtime.bg_pipeline_state.current_transfer_x);
         self.runtime.bg_pipeline_state.window_active_line_counter = active_line_counter;
         if increment_start_count {
             self.runtime.bg_pipeline_state.window_start_count_this_line = self
