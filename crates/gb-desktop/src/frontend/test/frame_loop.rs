@@ -190,7 +190,7 @@ fn step_until_next_frame_releases_pending_mbc3_ticks_during_emulation() {
     machine
         .load_cartridge(build_test_rom(32 * 1024, 0x0F, 0x00, 0x00))
         .expect("MBC3 RTC cartridge should load");
-    machine.advance_mbc3_cartridge_rtc_clock_ticks(32_767);
+    machine.advance_cartridge_rtc_crystal_ticks(32_767);
     harness.machine = super::super::DesktopEmulationSession::new_single(machine);
     harness.runtime.rtc_sync = super::super::HostRtcSync::new(SystemTime::now());
     harness.runtime.rtc_sync.pending_mbc3_clock_ticks = 1;

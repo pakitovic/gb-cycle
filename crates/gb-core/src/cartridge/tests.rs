@@ -20,6 +20,7 @@ mod mmm01;
 mod no_mbc;
 mod persistence;
 mod pocket_camera;
+mod tpp1;
 
 fn build_test_rom(len: usize, cartridge_type: u8, rom_size_code: u8, ram_size_code: u8) -> Vec<u8> {
     let mut rom = vec![0xFF; len.max(HEADER_MINIMUM_ROM_LEN)];

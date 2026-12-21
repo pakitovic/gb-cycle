@@ -196,13 +196,13 @@ impl HostRtcSync {
                 self.tick_emulated_rtc_crystal(machine);
             } else if self.pending_mbc3_clock_ticks != 0 {
                 self.pending_mbc3_clock_ticks -= 1;
-                machine.advance_mbc3_cartridge_rtc_clock_ticks(1);
+                machine.advance_cartridge_rtc_crystal_ticks(1);
             }
         }
     }
 
     fn tick_emulated_rtc_crystal(&mut self, machine: &mut Machine<TraceSummaryBuffer>) {
-        machine.advance_mbc3_cartridge_rtc_clock_ticks(1);
+        machine.advance_cartridge_rtc_crystal_ticks(1);
         self.huc3_emulated_clock_ticks += 1;
         if self.huc3_emulated_clock_ticks >= MBC3_RTC_CLOCK_TICKS_PER_SECOND_U32 {
             self.huc3_emulated_clock_ticks -= MBC3_RTC_CLOCK_TICKS_PER_SECOND_U32;
@@ -217,7 +217,7 @@ impl HostRtcSync {
 
         let ticks = self.pending_mbc3_clock_ticks;
         self.pending_mbc3_clock_ticks = 0;
-        machine.advance_mbc3_cartridge_rtc_clock_ticks(ticks);
+        machine.advance_cartridge_rtc_crystal_ticks(ticks);
     }
 }
 

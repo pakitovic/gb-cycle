@@ -918,3 +918,105 @@ const fn no_mbc_ram_baseline_description(expected_ram_code: u8) -> &'static str 
         _ => "unknown No MBC RAM baseline",
     }
 }
+
+/// Validates the TPP1 extended header (0x0150-0x0153) and derives the ROM,
+/// SRAM and feature layout. TPP1 stores its true ROM size as a shift count in
+/// 0x0148 (up to 0x0F = 1 GiB) and its SRAM size as a shift count in 0x0152,
+/// so the standard RomSizeInfo/RamSizeInfo decoders do not apply.
+pub(in crate::cartridge) fn validate_tpp1(
+    header: &CartridgeHeader,
+    rom_bytes: &[u8],
+    compatibility: &CompatibilityPolicy,
+    classification: &CartridgeClassification,
+    diagnostics: &mut Vec<CartridgeDiagnostic>,
+) -> Result<Tpp1ValidationLayout, CartridgeLoadError> {
+    let mut ctx = ValidationContext {
+        compatibility,
+        classification,
+        diagnostics,
+    };
+    let actual_rom_size = rom_bytes.len();
+
+    if actual_rom_size < TPP1_EXTENDED_HEADER_MINIMUM_ROM_LEN {
+        return Err(ctx.reject(format!(
+            "{} needs the extended header up to {:#06X}, but the loaded ROM is {} bytes",
+            ctx.name(),
+            TPP1_FEATURES_ADDRESS,
+            actual_rom_size
+        )));
+    }
+
+    let major = rom_bytes[TPP1_MAJOR_VERSION_ADDRESS];
+    let minor = rom_bytes[TPP1_MINOR_VERSION_ADDRESS];
+    if major != TPP1_SUPPORTED_MAJOR_VERSION {
+        return Err(ctx.reject(format!(
+            "{} declares specification version {major}.{minor}, but only major version {TPP1_SUPPORTED_MAJOR_VERSION} is implemented",
+            ctx.name()
+        )));
+    }
+    if minor != TPP1_SUPPORTED_MINOR_VERSION {
+        ctx.check_degradable(format!(
+            "{} declares specification version {major}.{minor}; emulating it as {TPP1_SUPPORTED_MAJOR_VERSION}.{TPP1_SUPPORTED_MINOR_VERSION}",
+            ctx.name()
+        ))?;
+    }
+
+    let rom_code = header.rom_size.raw_code;
+    if rom_code > TPP1_ROM_SIZE_CODE_MAX {
+        return Err(ctx.reject(format!(
+            "{} declared ROM size code {rom_code:#04X}, above the specification maximum {TPP1_ROM_SIZE_CODE_MAX:#04X}",
+            ctx.name()
+        )));
+    }
+    let declared_rom_bytes = NO_MBC_SUPPORTED_ROM_BYTES << rom_code;
+    let rom_layout = if actual_rom_size == declared_rom_bytes {
+        CartridgeRomLayout::declared_exact(declared_rom_bytes, actual_rom_size)
+    } else {
+        if ctx.compatibility.validation_policy == ValidationPolicy::Strict
+            || actual_rom_size > declared_rom_bytes
+        {
+            return Err(ctx.reject(format!(
+                "{} expects a {declared_rom_bytes}-byte image from size code {rom_code:#04X}, but the loaded ROM is {actual_rom_size} bytes",
+                ctx.name()
+            )));
+        }
+        ctx.check_degradable(format!(
+            "{} declared a {declared_rom_bytes}-byte ROM from size code {rom_code:#04X}, but the loaded ROM is {actual_rom_size} bytes; padding it with 0xFF",
+            ctx.name()
+        ))?;
+        CartridgeRomLayout {
+            declared_bytes: Some(declared_rom_bytes),
+            actual_bytes: actual_rom_size,
+            effective_bytes: declared_rom_bytes,
+            effective_bank_count: declared_rom_bytes / ROM_BANK_BYTES,
+            source: CartridgeRomLayoutSource::PermissiveRoundedActual,
+        }
+    };
+
+    let ram_code = rom_bytes[TPP1_RAM_SIZE_ADDRESS];
+    if ram_code > TPP1_RAM_SIZE_CODE_MAX {
+        return Err(ctx.reject(format!(
+            "{} declared SRAM size code {ram_code:#04X}, above the specification maximum {TPP1_RAM_SIZE_CODE_MAX:#04X}",
+            ctx.name()
+        )));
+    }
+    let ram_len = match ram_code {
+        0 => 0,
+        code => TPP1_RAM_BANK_BYTES << (code - 1),
+    };
+
+    let raw_features = rom_bytes[TPP1_FEATURES_ADDRESS];
+    if raw_features & !TPP1_FEATURE_DEFINED_MASK != 0 {
+        ctx.check_degradable(format!(
+            "{} sets undefined feature bits {:#04X} in {:#06X}; ignoring them",
+            ctx.name(),
+            raw_features & !TPP1_FEATURE_DEFINED_MASK,
+            TPP1_FEATURES_ADDRESS
+        ))?;
+    }
+
+    Ok(Tpp1ValidationLayout {
+        rom_layout,
+        ram_len,
+    })
+}

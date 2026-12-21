@@ -129,6 +129,13 @@ pub fn encode_external_cartridge_save(
                 state_kind: persistent_state_kind_name(state),
             })
         }
+        (
+            CartridgePersistenceProfile::PersistentRtc
+            | CartridgePersistenceProfile::PersistentRamAndRtc { .. },
+            PersistentCartState::Tpp1 { .. },
+        ) => Err(ExternalSaveError::UnsupportedPersistentState {
+            state_kind: persistent_state_kind_name(state),
+        }),
         (profile, _) => Err(ExternalSaveError::StateProfileMismatch {
             state_kind: persistent_state_kind_name(state),
             profile,
@@ -283,6 +290,13 @@ pub fn import_external_cartridge_save(
         (
             CartridgePersistenceProfile::PersistentRamAndRtc { .. },
             PersistentCartState::Huc3 { .. },
+        ) => Err(ExternalSaveError::UnsupportedPersistentState {
+            state_kind: persistent_state_kind_name(target_state),
+        }),
+        (
+            CartridgePersistenceProfile::PersistentRtc
+            | CartridgePersistenceProfile::PersistentRamAndRtc { .. },
+            PersistentCartState::Tpp1 { .. },
         ) => Err(ExternalSaveError::UnsupportedPersistentState {
             state_kind: persistent_state_kind_name(target_state),
         }),

@@ -39,7 +39,7 @@ ROM-space writes are cartridge commands on the shared T-cycle timeline. They mus
 | `AccessorySpecialCase` | Hardware requiring a dedicated accessory/device model, such as `Bandai TAMA5` until implemented. |
 | `UnknownCode` | Raw type is not recognized; report it and stop. |
 
-Supported runtime families are `NoMbc`, `Mmm01`, `M161`, `Huc1`, `Huc3`, `Mbc1`, `Mbc2`, `Mbc3`, `Mbc5`, `Mbc6`, `Mbc7`, and `PocketCamera`. Signature-backed variants such as `MBC1M`, `MBC30`, later-Mani `MMM01`, and known `M161` enter through explicit classifier paths, not broad guesses.
+Supported runtime families are `NoMbc`, `Mmm01`, `M161`, `Huc1`, `Huc3`, `Mbc1`, `Mbc2`, `Mbc3`, `Mbc5`, `Mbc6`, `Mbc7`, `PocketCamera`, and `Tpp1`. Signature-backed variants such as `MBC1M`, `MBC30`, later-Mani `MMM01`, known `M161`, and `TPP1` enter through explicit classifier paths, not broad guesses.
 
 ## Address contract
 
@@ -70,7 +70,32 @@ Every cartridge access remains ordered on the shared T-cycle timeline. Header pa
 - `MBC6` is supported for `0x20` and targets the documented CGB-era `1 MiB` ROM / `32 KiB` SRAM shape. It owns two independent `8 KiB` ROM/flash windows, two independent `4 KiB` SRAM windows, main flash, hidden flash, sector-0 protection, flash command decode, program buffers, and typed persistence for SRAM, main flash, hidden flash, and protection state.
 - `MBC7` is supported for `0x22` and owns a `7`-bit ROM-bank register, two enable gates, accelerometer latch/read registers, a serial `93LC56`-style EEPROM protocol, and a raw `256`-byte EEPROM payload. The historical header name contains `RUMBLE`, but runtime rumble remains disabled until hardware evidence identifies a control route.
 - `Pocket Camera` is supported for `0xFC` as dedicated cartridge-local hardware with camera registers, capture timing, `128 KiB` SRAM, host-frame seam, and persistence owned by the cartridge subsystem. The detailed contract lives in [`GAME-BOY-CAMERA.md`](GAME-BOY-CAMERA.md).
+- `TPP1` is a supported homebrew mapper selected only by the full header signature `0x0147 = 0xBC`, `0x0149 = 0xC1`, `0x014A = 0x65`; `0xBC` alone stays `UnknownCode`. There is no physical part, so the [TPP1 specification](https://github.com/aaaaaa123456789/tpp1/blob/master/specification.md) is the hardware contract and SameBoy is the reference for every point the specification leaves undefined or optional. Details are in [TPP1](#tpp1).
 - `Bandai TAMA5` remains `AccessorySpecialCase` for `0xFD` until a dedicated device model exists. Do not run it as an approximate supported mapper.
+
+## TPP1
+
+Facts from the specification:
+
+- Header: `0x0148` is a ROM shift count (`0x8000 << code`, up to `0x0F` = `1 GiB`), `0x0150`/`0x0151` are the major/minor version (`1.0`), `0x0152` is an SRAM shift count (`0` = none, `1..=9` = `1..=256` banks of `8 KiB`), and `0x0153` holds advisory feature bits (rumble, multi-speed rumble, RTC, battery).
+- Writes to `0x0000-0x3FFF` select MR0 (ROM bank low), MR1 (ROM bank high), MR2 (SRAM bank) or MR3 (command) through address bits `0-1`. Writes to `0x4000-0x7FFF` pass through to the ROM chip and do nothing here.
+- The 16-bit ROM bank has no `0 -> 1` translation. Power-up is MR0 = `1`, MR1 = `0`, MR2 = `0`, control registers mapped, rumble off.
+- MR3 `0x00` maps a read-only MR0/MR1/MR2/MR4 mirror (every four bytes) at `0xA000-0xBFFF`, `0x02` maps SRAM read-only, `0x03` SRAM read/write, `0x05` the RTC latch registers (RTCW, RTCDH, RTCM, RTCS, mirrored every four bytes). `0x10` latches, `0x11` copies the latch into the live clock, `0x14` clears the overflow flag, `0x18`/`0x19` stop/start the clock, `0x20..=0x23` select rumble speed `0..=3`.
+- MR4 reports rumble speed in bits `0-1`, RTC running in bit `2` and week-counter overflow in bit `3`. RTCDH packs the weekday in bits `5-7` and the hour in bits `0-4`.
+
+Design decisions where the specification is undefined or optional, all matching SameBoy:
+
+- The modelled cartridge always has the full feature set: three rumble speeds, an RTC and a battery. The `0x0153` feature byte is advisory per the specification and only produces diagnostics for undefined bits.
+- Undocumented MR3 values are ignored instead of halting emulation.
+- MR4 bits `4-7` read as `0`. The specification recommends `1`, but marks it optional.
+- Out-of-range ROM and SRAM banks wrap on the populated address lines (both sizes are powers of two).
+- The RTC counts seconds from the cartridge 32.768 kHz crystal domain shared with MBC3, so `gb-desktop --test-runner` and `gb-test-runner` drive it from emulated T-cycles. A fresh cartridge starts with the clock stopped and zeroed. `0x11` keeps the sub-second prescaler phase.
+- Out-of-range RTC fields count up to their field width and wrap without carrying, like SameBoy's bit-field counters (for example hour `31 -> 0` without a day carry).
+- RTC latch accesses are immediate; the specification's `3` µs settle time after `0x10`/`0x11` is not enforced.
+
+Persistence stores the SRAM (when declared) plus the live RTC registers, running flag and overflow flag as `PersistentCartState::Tpp1`. There is no shared external `.sav` layout for the RTC part, so TPP1 saves use the internal envelope only, like HuC-3.
+
+Validation: the specification test ROM from the TPP1 repository passes both its power-on checks and its full `Run all tests` sequence (`All tests passed`).
 
 ## Heuristic and fallback policy
 
@@ -83,7 +108,7 @@ Every cartridge access remains ordered on the shared T-cycle timeline. Header pa
 - Cartridge persistence stores full cartridge-owned backing state, not the currently visible `0xA000-0xBFFF` window.
 - Hardware-style cartridge saves and whole-machine save states are different systems. Cartridge persistence must not serialize CPU, PPU, APU, WRAM, HRAM, scheduler state, or frontend state.
 - Save eligibility comes from validated cartridge capability metadata such as battery, RTC, EEPROM, flash, and persistence profile; `ram_enabled` decides access, not existence or save eligibility.
-- Persisted payloads currently cover `NoMbcRam`, `Mmm01Ram`, `Huc1Ram`, `Huc3` RAM/MCU/RTC state, `Mbc1Ram`, `Mbc2Ram`, `Mbc3Rtc`, `Mbc3Ram`, `Mbc3RamRtc`, `Mbc5Ram`, `Mbc6` RAM/flash/hidden/protection state, `Mbc7Eeprom`, and `PocketCameraRam`.
+- Persisted payloads currently cover `NoMbcRam`, `Mmm01Ram`, `Huc1Ram`, `Huc3` RAM/MCU/RTC state, `Mbc1Ram`, `Mbc2Ram`, `Mbc3Rtc`, `Mbc3Ram`, `Mbc3RamRtc`, `Mbc5Ram`, `Mbc6` RAM/flash/hidden/protection state, `Mbc7Eeprom`, `PocketCameraRam`, and `Tpp1` SRAM/RTC state.
 - MBC3 persistence stores live RTC state, not the latched read snapshot. Restoring persistence should refresh live RTC and clear runtime-local latch/edge/advisory state so stale snapshots do not survive reload.
 - MBC6 hardware-style persistence must remain lossless for SRAM, main flash, hidden flash, and sector-0 protection. External `.sav` interchange is narrower and may represent only `SRAM || main flash` when hidden/protection state is default.
 - External `.sav` import/export is a host-side conversion boundary. Linear RAM cartridges use raw bytes, MBC3 RAM/RTC uses the supported RTC suffix shapes, MBC2 accepts both common nibble layouts and exports the packed layout, MBC7 exports/imports raw EEPROM bytes, and unsupported/lossy mapper profiles must fail explicitly instead of dropping state.
@@ -94,6 +119,7 @@ Every cartridge access remains ordered on the shared T-cycle timeline. Header pa
 - Mapper writes, RAM-enable changes, bank changes, RTC selectors, flash commands, EEPROM pin changes, and camera register writes become visible in access order on the T-cycle that performs the bus transaction.
 - MBC3 RTC progression is cartridge-owned wall-clock/RTC-domain state. The `16`-T-cycle RTC access-spacing rule remains advisory through explicit state until stronger evidence makes it an enforced failure mode.
 - HuC-3 RTC protocol state is cartridge-local mailbox/MCU state, not MBC3 register reuse.
+- TPP1 RTC state is its own week/day-hour/minute/second register set, clocked by the same 32.768 kHz crystal ticks as MBC3 but never sharing MBC3 register state.
 - MBC6 flash operations currently complete synchronously and expose done status immediately after the command-side effect. Treat this as the current baseline, not a claim about real erase/program latency.
 - Pocket Camera capture busy timing is cartridge-local and documented in [`GAME-BOY-CAMERA.md`](GAME-BOY-CAMERA.md); live host camera acquisition remains outside core timing.
 

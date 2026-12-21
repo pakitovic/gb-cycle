@@ -239,7 +239,7 @@ fn tick_mbc3_rtc(
 ) {
     let ticks = rtc_clock.tick_t_cycle_for_speed(machine.speed().current_speed());
     if ticks != 0 {
-        machine.advance_mbc3_cartridge_rtc_clock_ticks(ticks);
+        machine.advance_cartridge_rtc_crystal_ticks(ticks);
     }
 }
 

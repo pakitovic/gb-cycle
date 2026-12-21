@@ -107,3 +107,47 @@ fn filesystem_save_store_keeps_mbc6_internal_fallback_sticky() {
 
     fs::remove_dir_all(root).expect("temp save root should be removable");
 }
+
+#[test]
+fn filesystem_save_store_uses_internal_only_for_tpp1() {
+    let root = temp_save_root();
+    let key = CartridgeSaveKey::new("tpp1").expect("key should be valid");
+    let metadata = CartridgePersistenceMetadata {
+        has_battery: true,
+        has_rtc: true,
+        profile: CartridgePersistenceProfile::PersistentRamAndRtc {
+            ram: CartridgeRamPayloadKind::Linear { byte_len: 2 },
+        },
+    };
+    let state = PersistentCartState::Tpp1 {
+        ram: vec![0x44, 0x55],
+        rtc: gb_core::Tpp1RtcPersistentState {
+            week: 3,
+            day_hour: (2 << 5) | 10,
+            minutes: 20,
+            seconds: 30,
+            running: false,
+            overflow: false,
+        },
+    };
+    let mut store = FilesystemCartridgeSaveStore::with_time_source(
+        &root,
+        FixedCartridgeSaveTimeSource::new(30),
+    );
+
+    let written = store
+        .save(&key, metadata, &state)
+        .expect("TPP1 should save internally");
+    assert_eq!(
+        written.format,
+        FilesystemCartridgeSaveStorageFormat::InternalEnvelope
+    );
+    assert!(!store.external_path_for_key(&key).exists());
+    let loaded = store
+        .load(&key, metadata, &state)
+        .expect("TPP1 internal load should succeed")
+        .expect("TPP1 save should exist");
+    assert_eq!(loaded.envelope.persistent_state, state);
+
+    fs::remove_dir_all(root).expect("temp save root should be removable");
+}

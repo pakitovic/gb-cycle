@@ -135,6 +135,15 @@ fn classify_supported_signature_variant(
         ));
     }
 
+    if is_tpp1_header_signature(header) {
+        return Some(supported_with_reason(
+            header.cartridge_type,
+            "TPP1",
+            SupportedCartridgeFamily::Tpp1,
+            "TPP1 classification came from the 0xBC/0xC1/0x65 header signature",
+        ));
+    }
+
     if is_mbc30_header_variant(header) {
         return Some(supported_with_reason(
             header.cartridge_type,
@@ -145,6 +154,15 @@ fn classify_supported_signature_variant(
     }
 
     None
+}
+
+/// TPP1 identifies itself with three otherwise-invalid header bytes rather
+/// than a cartridge type code alone, so 0xBC without the full signature stays
+/// unrecognized.
+fn is_tpp1_header_signature(header: &CartridgeHeader) -> bool {
+    header.cartridge_type == TPP1_CARTRIDGE_TYPE
+        && header.ram_size.raw_code == TPP1_RAM_SIZE_SIGNATURE
+        && header.destination_code == TPP1_DESTINATION_SIGNATURE
 }
 
 fn is_mbc30_header_variant(header: &CartridgeHeader) -> bool {

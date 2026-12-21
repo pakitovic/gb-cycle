@@ -282,6 +282,7 @@ impl PersistentCartState {
             Self::Mbc6 { .. } => "Mbc6",
             Self::Mbc7Eeprom { .. } => "Mbc7Eeprom",
             Self::PocketCameraRam { .. } => "PocketCameraRam",
+            Self::Tpp1 { .. } => "Tpp1",
         }
     }
 }

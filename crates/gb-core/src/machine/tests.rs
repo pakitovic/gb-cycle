@@ -1649,7 +1649,7 @@ fn cgb_model_keeps_existing_mappers_owned_by_cartridge() {
     mbc3.write_bus(0x6000, 0x00);
     mbc3.write_bus(0x6000, 0x01);
     assert_eq!(mbc3.read_bus(0xA000), 0x10);
-    mbc3.advance_mbc3_cartridge_rtc_clock_ticks(32_768);
+    mbc3.advance_cartridge_rtc_crystal_ticks(32_768);
     mbc3.write_bus(0x6000, 0x00);
     mbc3.write_bus(0x6000, 0x01);
     assert_eq!(mbc3.read_bus(0xA000), 0x11);

@@ -284,6 +284,38 @@ fn external_save_rejects_ambiguous_or_invalid_payloads() {
         import_external_cartridge_save(huc3_metadata, &huc3_state, &[0; 50], 0),
         Err(ExternalSaveError::UnsupportedPersistentState { state_kind: "Huc3" })
     ));
+
+    let tpp1_state = PersistentCartState::Tpp1 {
+        ram: vec![0; 2],
+        rtc: gb_core::Tpp1RtcPersistentState {
+            week: 0,
+            day_hour: 0,
+            minutes: 0,
+            seconds: 0,
+            running: false,
+            overflow: false,
+        },
+    };
+    let tpp1_rtc_only_metadata = CartridgePersistenceMetadata {
+        has_battery: true,
+        has_rtc: true,
+        profile: CartridgePersistenceProfile::PersistentRtc,
+    };
+    for metadata in [huc3_metadata, tpp1_rtc_only_metadata] {
+        assert!(matches!(
+            encode_external_cartridge_save(
+                metadata,
+                &tpp1_state,
+                0,
+                ExternalSaveExportFormat::default(),
+            ),
+            Err(ExternalSaveError::UnsupportedPersistentState { state_kind: "Tpp1" })
+        ));
+        assert!(matches!(
+            import_external_cartridge_save(metadata, &tpp1_state, &[0; 2], 0),
+            Err(ExternalSaveError::UnsupportedPersistentState { state_kind: "Tpp1" })
+        ));
+    }
     assert!(matches!(
         encode_external_cartridge_save(
             linear_metadata,

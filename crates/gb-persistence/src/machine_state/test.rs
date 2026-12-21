@@ -211,6 +211,7 @@ fn machine_save_state_metadata_codec_covers_tags_fingerprints_and_overrides() {
         CartridgeSlotState::Mbc6,
         CartridgeSlotState::Mbc7,
         CartridgeSlotState::PocketCamera,
+        CartridgeSlotState::Tpp1,
     ] {
         assert_eq!(
             decode_cartridge_slot_state(encode_cartridge_slot_state(value), "cartridge.state")

@@ -20,6 +20,7 @@ mod no_mbc;
 mod persist;
 mod pocket_camera;
 mod slot;
+mod tpp1;
 mod validate;
 
 #[cfg(test)]
@@ -91,6 +92,21 @@ const MBC30_SUPPORTED_ROM_BYTES_MAX: usize = 4 * 1024 * 1024;
 const MBC3_RTC_ACCESS_SPACING_T_CYCLES: u64 = 16;
 const MBC3_RTC_CLOCK_TICKS_PER_SECOND: u64 = 32_768;
 const MBC5_SUPPORTED_ROM_BYTES_MAX: usize = 8 * 1024 * 1024;
+const TPP1_CARTRIDGE_TYPE: u8 = 0xBC;
+const TPP1_RAM_SIZE_SIGNATURE: u8 = 0xC1;
+const TPP1_DESTINATION_SIGNATURE: u8 = 0x65;
+const TPP1_MAJOR_VERSION_ADDRESS: usize = 0x0150;
+const TPP1_MINOR_VERSION_ADDRESS: usize = 0x0151;
+const TPP1_RAM_SIZE_ADDRESS: usize = 0x0152;
+const TPP1_FEATURES_ADDRESS: usize = 0x0153;
+const TPP1_EXTENDED_HEADER_MINIMUM_ROM_LEN: usize = TPP1_FEATURES_ADDRESS + 1;
+const TPP1_SUPPORTED_MAJOR_VERSION: u8 = 1;
+const TPP1_SUPPORTED_MINOR_VERSION: u8 = 0;
+const TPP1_ROM_SIZE_CODE_MAX: u8 = 0x0F;
+const TPP1_RAM_SIZE_CODE_MAX: u8 = 0x09;
+const TPP1_RAM_BANK_BYTES: usize = 8 * 1024;
+const TPP1_FEATURE_DEFINED_MASK: u8 = 0x0F;
+const TPP1_RTC_CLOCK_TICKS_PER_SECOND: u64 = MBC3_RTC_CLOCK_TICKS_PER_SECOND;
 const MBC6_SUPPORTED_ROM_BYTES: usize = 1024 * 1024;
 const MBC6_SUPPORTED_RAM_BYTES: usize = 32 * 1024;
 const MBC6_ROM_FLASH_BANK_BYTES: usize = 8 * 1024;
@@ -145,6 +161,7 @@ pub enum CartridgeSlotState {
     Mbc6,
     Mbc7,
     PocketCamera,
+    Tpp1,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -279,6 +296,7 @@ pub enum SupportedCartridgeFamily {
     Mbc6,
     Mbc7,
     PocketCamera,
+    Tpp1,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -375,6 +393,7 @@ const KNOWN_CLASSIFICATION_STRINGS: &[&str] = &[
     "HuC-3",
     "HuC1+RAM+BATTERY",
     "POCKET CAMERA",
+    "TPP1",
     "BANDAI TAMA5",
     "BUNG",
     "EMS",
@@ -389,6 +408,7 @@ const KNOWN_CLASSIFICATION_STRINGS: &[&str] = &[
     "MMM01 classification came from the explicit later Mani trailing-menu signature path",
     "MBC1 multicart classification came from the explicit subheader signature path",
     "MBC30 classification came from the MBC3 64 KiB SRAM header shape",
+    "TPP1 classification came from the 0xBC/0xC1/0x65 header signature",
     "MBC30 is a known MBC3-family variant reserved for later support",
     "Bung multicart classification came from an explicit experimental heuristic path",
     "EMS multicart classification came from an explicit experimental heuristic path",
@@ -516,6 +536,7 @@ enum CartridgeDevice {
     Mbc6(Mbc6Cartridge),
     Mbc7(Mbc7Cartridge),
     PocketCamera(PocketCameraCartridge),
+    Tpp1(Tpp1Cartridge),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -761,6 +782,55 @@ struct Mbc5Cartridge {
     rom_bank_high1: u8,
     ram_bank_raw: u8,
     rumble_on: bool,
+}
+
+/// What the TPP1 mapper currently exposes in the A000-BFFF window, as
+/// selected by the documented MR3 mapping-control values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+enum Tpp1MapMode {
+    /// MR3 = 0x00: read-only MR0/MR1/MR2/MR4 mirror.
+    ControlRegisters,
+    /// MR3 = 0x02: SRAM bank selected by MR2, writes discarded.
+    SramReadOnly,
+    /// MR3 = 0x03: SRAM bank selected by MR2, read/write.
+    SramReadWrite,
+    /// MR3 = 0x05: RTC latch registers (RTCW, RTCDH, RTCM, RTCS), read/write.
+    RtcLatch,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct Tpp1ValidationLayout {
+    rom_layout: CartridgeRomLayout,
+    ram_len: usize,
+}
+
+/// The four TPP1 RTC registers in their software-visible byte layout.
+/// `day_hour` packs the day of the week in bits 5-7 and the hour in bits 0-4.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+struct Tpp1RtcRegisters {
+    week: u8,
+    day_hour: u8,
+    minutes: u8,
+    seconds: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct Tpp1Cartridge {
+    rom: Vec<u8>,
+    ram: Option<Vec<u8>>,
+    header: CartridgeHeader,
+    classification: CartridgeClassification,
+    rom_layout: CartridgeRomLayout,
+    mr0: u8,
+    mr1: u8,
+    mr2: u8,
+    map_mode: Tpp1MapMode,
+    rumble_speed: u8,
+    rtc_live: Tpp1RtcRegisters,
+    rtc_latched: Tpp1RtcRegisters,
+    rtc_running: bool,
+    rtc_overflow: bool,
+    rtc_subsecond_ticks: u16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -1032,6 +1102,7 @@ enum CartridgeDeviceSaveState {
     Mbc6(Mbc6CartridgeSaveState),
     Mbc7(Mbc7CartridgeSaveState),
     PocketCamera(PocketCameraCartridgeSaveState),
+    Tpp1(Tpp1CartridgeSaveState),
 }
 
 impl CartridgeDeviceSaveState {
@@ -1049,6 +1120,7 @@ impl CartridgeDeviceSaveState {
             Self::Mbc6(_) => CartridgeSlotState::Mbc6,
             Self::Mbc7(_) => CartridgeSlotState::Mbc7,
             Self::PocketCamera(_) => CartridgeSlotState::PocketCamera,
+            Self::Tpp1(_) => CartridgeSlotState::Tpp1,
         }
     }
 
@@ -1066,6 +1138,7 @@ impl CartridgeDeviceSaveState {
             Self::Mbc6(state) => state.dynamic_payload_bytes(),
             Self::Mbc7(state) => state.dynamic_payload_bytes(),
             Self::PocketCamera(state) => state.dynamic_payload_bytes(),
+            Self::Tpp1(state) => state.dynamic_payload_bytes(),
         }
     }
 }
@@ -1228,6 +1301,27 @@ impl Mbc5CartridgeSaveState {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct Tpp1CartridgeSaveState {
+    ram: Option<Vec<u8>>,
+    mr0: u8,
+    mr1: u8,
+    mr2: u8,
+    map_mode: Tpp1MapMode,
+    rumble_speed: u8,
+    rtc_live: Tpp1RtcRegisters,
+    rtc_latched: Tpp1RtcRegisters,
+    rtc_running: bool,
+    rtc_overflow: bool,
+    rtc_subsecond_ticks: u16,
+}
+
+impl Tpp1CartridgeSaveState {
+    fn dynamic_payload_bytes(&self) -> usize {
+        optional_bytes_len(&self.ram)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct Mbc6CartridgeSaveState {
     ram: Vec<u8>,
     flash: Vec<u8>,
@@ -1371,6 +1465,14 @@ pub enum CartridgeExternalTarget {
     PocketCameraRegister {
         offset: u8,
     },
+    /// TPP1 read-only mirror of MR0, MR1, MR2 or MR4 (`register` is the MR index).
+    Tpp1MapperRegister {
+        register: u8,
+    },
+    /// TPP1 RTC latch register: 0 = RTCW, 1 = RTCDH, 2 = RTCM, 3 = RTCS.
+    Tpp1RtcLatchRegister {
+        index: u8,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -1403,6 +1505,7 @@ pub enum CartridgeExternalReadBehavior {
     RtcLatched,
     Mbc7Accelerometer,
     Mbc7EepromSerial,
+    Tpp1MapperRegister,
     FallbackValue(u8),
 }
 
@@ -1413,6 +1516,7 @@ pub enum CartridgeExternalWriteBehavior {
     Huc3MailboxCommandArgument,
     Huc3SemaphoreControl,
     RtcLive,
+    RtcLatched,
     Mbc7AccelerometerLatch,
     Mbc7EepromSerial,
     Ignored,
@@ -1533,6 +1637,16 @@ pub struct Mbc3RtcPersistentState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Tpp1RtcPersistentState {
+    pub week: u8,
+    pub day_hour: u8,
+    pub minutes: u8,
+    pub seconds: u8,
+    pub running: bool,
+    pub overflow: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Huc3RtcPersistentState {
     pub current_minutes_of_day: u16,
     pub current_days: u16,
@@ -1606,6 +1720,12 @@ pub enum PersistentCartState {
     },
     PocketCameraRam {
         ram: Vec<u8>,
+    },
+    /// TPP1 battery-backed SRAM (empty when the header declares no SRAM)
+    /// plus the RTC, which every modelled TPP1 cartridge has.
+    Tpp1 {
+        ram: Vec<u8>,
+        rtc: Tpp1RtcPersistentState,
     },
 }
 
