@@ -938,6 +938,12 @@ struct StepUntilNextFrameResult {
     signal: LoopSignal,
     emulation_profile_request: Option<EmulationProfileRequest>,
     frame_loop_telemetry: FrameLoopTelemetry,
+    /// The step returned because the CPU just entered STOP, not because a frame completed.
+    ///
+    /// STOP blanks the core framebuffer and can freeze PPU frame-origin progress, so this return
+    /// may be the only chance to show the blank screen. The caller must present it even when the
+    /// test-runner present throttle would otherwise skip it.
+    stop_forced_blank: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1193,17 +1199,19 @@ fn should_exit_after_presented_frames(
 /// GPU (for example the WARP software rasterizer on GitHub Actions Windows runners) an external
 /// desktop capture can then read a back buffer mid-redraw: black from the clear plus only part of
 /// the two-triangle framebuffer quad. The runner therefore presents at most once per emulated Game
-/// Boy frame period of host time, while the core keeps stepping unpaced. The final frame of a
-/// bounded run is always presented, and frame blending keeps presenting every frame because it
-/// blends against the previously presented frame.
+/// Boy frame period of host time, while the core keeps stepping unpaced. Frames that must reach
+/// the window are always presented: the final frame of a bounded run, and the blank screen right
+/// after the CPU enters STOP (STOP can freeze frame-origin progress, so no later frame would
+/// replace a skipped one). Frame blending keeps presenting every frame because it blends against
+/// the previously presented frame.
 fn should_present_emulated_frame(
     test_runner: bool,
     frame_blending: DesktopFrameBlendingMode,
     since_last_present: Option<Duration>,
     min_present_interval: Duration,
-    final_frame: bool,
+    must_present: bool,
 ) -> bool {
-    if !test_runner || final_frame || frame_blending != DesktopFrameBlendingMode::Off {
+    if !test_runner || must_present || frame_blending != DesktopFrameBlendingMode::Off {
         return true;
     }
     since_last_present.is_none_or(|elapsed| elapsed >= min_present_interval)
@@ -1712,12 +1720,14 @@ fn run_desktop_prepared(
                             signal: LoopSignal::Continue,
                             emulation_profile_request: None,
                             frame_loop_telemetry: FrameLoopTelemetry::default(),
+                            stop_forced_blank: false,
                         }
                     }
                     Ok(false) => StepUntilNextFrameResult {
                         signal: LoopSignal::Continue,
                         emulation_profile_request: None,
                         frame_loop_telemetry: FrameLoopTelemetry::default(),
+                        stop_forced_blank: false,
                     },
                     Err(error) => {
                         show_warning_message(Some(canvas.window()), "Rewind", &error);
@@ -1728,6 +1738,7 @@ fn run_desktop_prepared(
                             signal: LoopSignal::Continue,
                             emulation_profile_request: None,
                             frame_loop_telemetry: FrameLoopTelemetry::default(),
+                            stop_forced_blank: false,
                         }
                     }
                 }
@@ -1820,16 +1831,18 @@ fn run_desktop_prepared(
         }
 
         let render_started_at = Instant::now();
-        let final_frame = should_exit_after_presented_frames(
-            exit_after_frames,
-            performance_counter.presented_frames_total.saturating_add(1),
-        ) || should_exit_after_benchmark_tcycles(session.benchmark.as_ref(), &machine);
+        let must_present = step_result.stop_forced_blank
+            || should_exit_after_presented_frames(
+                exit_after_frames,
+                performance_counter.presented_frames_total.saturating_add(1),
+            )
+            || should_exit_after_benchmark_tcycles(session.benchmark.as_ref(), &machine);
         let present_this_frame = should_present_emulated_frame(
             session.test_runner,
             runtime.video_options.frame_blending,
             last_present_at.map(|at| render_started_at.saturating_duration_since(at)),
             frame_duration_for_config(&session.config),
-            final_frame,
+            must_present,
         );
         let render_hud = if session.test_runner {
             RenderHudInput::default()

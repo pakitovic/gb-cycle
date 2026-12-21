@@ -250,6 +250,8 @@ fn step_until_next_frame_skips_detailed_frame_telemetry_when_emulation_profiling
         result.frame_loop_telemetry,
         super::super::FrameLoopTelemetry::default()
     );
+    // A regular frame boundary may be throttled; only a STOP entry forces the present.
+    assert!(!result.stop_forced_blank);
 }
 
 #[test]
@@ -303,7 +305,9 @@ fn step_until_next_frame_returns_to_present_stop_forced_blank_without_frame_boun
         PpuVisibleOutputState::ForcedBlank
     );
     assert_eq!(result.frame_loop_telemetry.frame_origin_crossings, 0);
-    assert!(result.frame_loop_telemetry.stepped_t_cycles < 70_224);
+    assert!(result.frame_loop_telemetry.stepped_t_cycles < 70_224); // The test-runner present throttle must not skip this return, or the window keeps the last
+    // pre-STOP frame forever (daid/stop_instr.gb DMG in GBEmulatorShootout with v0.3.1).
+    assert!(result.stop_forced_blank);
 }
 
 #[test]
