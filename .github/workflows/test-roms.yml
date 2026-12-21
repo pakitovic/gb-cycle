@@ -6,6 +6,12 @@ on:
     branches: [main]
   pull_request:
 
+# A newer push to the same branch or PR supersedes earlier runs: cancel them so
+# they do not exhaust the account-wide Actions concurrency limit.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test-roms:
     name: ${{ matrix.name }}
