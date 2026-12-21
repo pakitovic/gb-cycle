@@ -172,7 +172,7 @@ fn advance_real_boot_to_handoff_if_needed(
         machine.step_t_cycle();
         let ticks = rtc_clock.tick_t_cycle_for_speed(machine.speed().current_speed());
         if ticks != 0 {
-            machine.advance_mbc3_cartridge_rtc_clock_ticks(ticks);
+            machine.advance_cartridge_rtc_crystal_ticks(ticks);
         }
         if !machine.boot().is_boot_rom_mapped() {
             let _ = machine.take_serial_output_bytes();
@@ -240,7 +240,7 @@ fn tick_mbc3_rtc(built: &mut BuiltLinkedMachines) {
     {
         let ticks = rtc_clock.tick_t_cycle_for_speed(machine.speed().current_speed());
         if ticks != 0 {
-            machine.advance_mbc3_cartridge_rtc_clock_ticks(ticks);
+            machine.advance_cartridge_rtc_crystal_ticks(ticks);
         }
     }
 }

@@ -304,6 +304,7 @@ pub(crate) fn apply_elapsed_off_session_seconds(
         PersistentCartState::Mbc3Rtc { rtc } => rtc.apply_elapsed_seconds(elapsed_seconds),
         PersistentCartState::Mbc3RamRtc { rtc, .. } => rtc.apply_elapsed_seconds(elapsed_seconds),
         PersistentCartState::Huc3 { rtc, .. } => rtc.apply_elapsed_seconds(elapsed_seconds),
+        PersistentCartState::Tpp1 { rtc, .. } => rtc.apply_elapsed_seconds(elapsed_seconds),
         _ => {}
     }
 }

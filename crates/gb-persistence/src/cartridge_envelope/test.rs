@@ -6,7 +6,7 @@ pub(super) use crate::hardware::apply_elapsed_off_session_seconds;
 pub(super) use crate::wire::{ByteCursor, write_bool, write_u32_checked};
 pub(super) use gb_core::{
     CartridgePersistenceMetadata, CartridgePersistenceProfile, CartridgeRamPayloadKind,
-    Huc3RtcPersistentState, Mbc3RtcPersistentState, PersistentCartState,
+    Huc3RtcPersistentState, Mbc3RtcPersistentState, PersistentCartState, Tpp1RtcPersistentState,
 };
 
 pub(super) fn assert_round_trip(envelope: CartridgeSaveEnvelope) {

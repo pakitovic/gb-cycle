@@ -323,3 +323,92 @@ fn round_trip_covers_remaining_profile_and_state_variants() {
         }
     );
 }
+
+#[test]
+fn tpp1_state_round_trips_with_and_without_sram() {
+    let rtc = Tpp1RtcPersistentState {
+        week: 0xFE,
+        day_hour: (6 << 5) | 23,
+        minutes: 59,
+        seconds: 58,
+        running: true,
+        overflow: true,
+    };
+    for (profile, ram) in [
+        (
+            CartridgePersistenceProfile::PersistentRamAndRtc {
+                ram: CartridgeRamPayloadKind::Linear { byte_len: 3 },
+            },
+            vec![0x01, 0x02, 0x03],
+        ),
+        (CartridgePersistenceProfile::PersistentRtc, Vec::new()),
+    ] {
+        assert_round_trip(CartridgeSaveEnvelope {
+            backend_metadata: CartridgeSaveBackendMetadata {
+                format_version: CURRENT_SAVE_FORMAT_VERSION,
+                saved_at_unix_seconds: 21,
+            },
+            cartridge_metadata: CartridgePersistenceMetadata {
+                has_battery: true,
+                has_rtc: true,
+                profile,
+            },
+            persistent_state: PersistentCartState::Tpp1 { ram, rtc },
+        });
+    }
+    assert_eq!(
+        persistent_state_kind_name(&PersistentCartState::Tpp1 {
+            ram: Vec::new(),
+            rtc
+        }),
+        "Tpp1"
+    );
+}
+
+#[test]
+fn tpp1_off_session_time_advances_only_a_running_clock() {
+    let rtc = Tpp1RtcPersistentState {
+        week: 0xFF,
+        day_hour: (6 << 5) | 23,
+        minutes: 59,
+        seconds: 59,
+        running: true,
+        overflow: false,
+    };
+    let mut running = PersistentCartState::Tpp1 {
+        ram: Vec::new(),
+        rtc,
+    };
+    apply_elapsed_off_session_seconds(&mut running, 1);
+    assert_eq!(
+        running,
+        PersistentCartState::Tpp1 {
+            ram: Vec::new(),
+            rtc: Tpp1RtcPersistentState {
+                week: 0,
+                day_hour: 0,
+                minutes: 0,
+                seconds: 0,
+                running: true,
+                overflow: true,
+            },
+        }
+    );
+
+    let stopped_rtc = Tpp1RtcPersistentState {
+        running: false,
+        ..rtc
+    };
+    let mut stopped = PersistentCartState::Tpp1 {
+        ram: Vec::new(),
+        rtc: stopped_rtc,
+    };
+    apply_elapsed_off_session_seconds(&mut stopped, 3600);
+    assert_eq!(
+        stopped,
+        PersistentCartState::Tpp1 {
+            ram: Vec::new(),
+            rtc: stopped_rtc,
+        }
+    );
+}

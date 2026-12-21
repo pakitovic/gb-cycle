@@ -2,7 +2,7 @@ use super::classify::{classify_loaded_cartridge, unsupported_load_reason};
 use super::validate::{
     validate_huc1, validate_huc3, validate_m161, validate_mbc1, validate_mbc2, validate_mbc3,
     validate_mbc5, validate_mbc6, validate_mbc7, validate_mmm01, validate_no_mbc,
-    validate_pocket_camera,
+    validate_pocket_camera, validate_tpp1,
 };
 use super::*;
 use crate::model::CompatibilityPolicy;
@@ -144,6 +144,9 @@ impl CartridgeSlot {
                     &saved.host_frame,
                 )
             }
+            (Some(CartridgeDevice::Tpp1(current)), Some(CartridgeDeviceSaveState::Tpp1(saved))) => {
+                validate_optional_ram_shape("TPP1 SRAM", &current.ram, &saved.ram)
+            }
             _ => unreachable!("slot state precheck should cover cartridge variant mismatches"),
         }
     }
@@ -257,6 +260,22 @@ impl CartridgeSlot {
                 cartridge.rom_bank_high1 = state.rom_bank_high1;
                 cartridge.ram_bank_raw = state.ram_bank_raw;
                 cartridge.rumble_on = state.rumble_on;
+            }
+            (
+                Some(CartridgeDevice::Tpp1(cartridge)),
+                Some(CartridgeDeviceSaveState::Tpp1(state)),
+            ) => {
+                cartridge.ram.clone_from(&state.ram);
+                cartridge.mr0 = state.mr0;
+                cartridge.mr1 = state.mr1;
+                cartridge.mr2 = state.mr2;
+                cartridge.map_mode = state.map_mode;
+                cartridge.rumble_speed = state.rumble_speed;
+                cartridge.rtc_live = state.rtc_live;
+                cartridge.rtc_latched = state.rtc_latched;
+                cartridge.rtc_running = state.rtc_running;
+                cartridge.rtc_overflow = state.rtc_overflow;
+                cartridge.rtc_subsecond_ticks = state.rtc_subsecond_ticks;
             }
             (
                 Some(CartridgeDevice::Mbc6(cartridge)),
@@ -626,6 +645,50 @@ impl CartridgeSlot {
                     diagnostics,
                 })
             }
+            CartridgeSelection::Supported(SupportedCartridgeFamily::Tpp1) => {
+                let layout = validate_tpp1(
+                    &header,
+                    &rom_bytes,
+                    compatibility,
+                    &classification,
+                    &mut diagnostics,
+                )?;
+
+                let mut rom = rom_bytes;
+                if rom.len() < layout.rom_layout.effective_bytes {
+                    rom.resize(layout.rom_layout.effective_bytes, RAM_ABSENT_READ_VALUE);
+                }
+
+                let cartridge = Self::with_loaded_device(
+                    CartridgeDevice::Tpp1(Tpp1Cartridge {
+                        rom,
+                        ram: (layout.ram_len != 0).then(|| vec![0; layout.ram_len]),
+                        header,
+                        classification,
+                        rom_layout: layout.rom_layout,
+                        // Power-up state required by the specification: ROM
+                        // bank 1, SRAM bank 0, control registers mapped and
+                        // rumble off. A fresh RTC is stopped, like SameBoy's
+                        // (MR4 starts at 0), until software or a save starts it.
+                        mr0: 1,
+                        mr1: 0,
+                        mr2: 0,
+                        map_mode: Tpp1MapMode::ControlRegisters,
+                        rumble_speed: 0,
+                        rtc_live: Tpp1RtcRegisters::default(),
+                        rtc_latched: Tpp1RtcRegisters::default(),
+                        rtc_running: false,
+                        rtc_overflow: false,
+                        rtc_subsecond_ticks: 0,
+                    }),
+                    rom_fingerprint,
+                );
+
+                Ok(CartridgeLoadReport {
+                    cartridge,
+                    diagnostics,
+                })
+            }
             CartridgeSelection::Supported(SupportedCartridgeFamily::Mbc6) => {
                 validate_mbc6(
                     &header,
@@ -752,6 +815,7 @@ impl CartridgeSlot {
             Some(CartridgeDevice::Mbc6(_)) => CartridgeSlotState::Mbc6,
             Some(CartridgeDevice::Mbc7(_)) => CartridgeSlotState::Mbc7,
             Some(CartridgeDevice::PocketCamera(_)) => CartridgeSlotState::PocketCamera,
+            Some(CartridgeDevice::Tpp1(_)) => CartridgeSlotState::Tpp1,
         }
     }
 
@@ -940,9 +1004,9 @@ impl CartridgeSlot {
         }
     }
 
-    pub(crate) fn advance_mbc3_rtc_clock_ticks(&mut self, ticks: u64) {
+    pub(crate) fn advance_rtc_crystal_ticks(&mut self, ticks: u64) {
         if let Some(device) = &mut self.device {
-            device.advance_mbc3_rtc_clock_ticks(ticks);
+            device.advance_rtc_crystal_ticks(ticks);
         }
     }
 
@@ -1080,6 +1144,19 @@ impl From<&CartridgeDevice> for CartridgeDeviceSaveState {
                 eeprom_pins: cartridge.eeprom_pins,
                 eeprom_command: cartridge.eeprom_command,
                 eeprom_write_enabled: cartridge.eeprom_write_enabled,
+            }),
+            CartridgeDevice::Tpp1(cartridge) => Self::Tpp1(Tpp1CartridgeSaveState {
+                ram: cartridge.ram.clone(),
+                mr0: cartridge.mr0,
+                mr1: cartridge.mr1,
+                mr2: cartridge.mr2,
+                map_mode: cartridge.map_mode,
+                rumble_speed: cartridge.rumble_speed,
+                rtc_live: cartridge.rtc_live,
+                rtc_latched: cartridge.rtc_latched,
+                rtc_running: cartridge.rtc_running,
+                rtc_overflow: cartridge.rtc_overflow,
+                rtc_subsecond_ticks: cartridge.rtc_subsecond_ticks,
             }),
             CartridgeDevice::PocketCamera(cartridge) => {
                 Self::PocketCamera(PocketCameraCartridgeSaveState {

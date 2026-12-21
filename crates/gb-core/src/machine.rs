@@ -638,8 +638,9 @@ impl<S: TraceSink> Machine<S> {
         self.cartridge.advance_rtc_seconds(seconds);
     }
 
-    pub fn advance_mbc3_cartridge_rtc_clock_ticks(&mut self, ticks: u64) {
-        self.cartridge.advance_mbc3_rtc_clock_ticks(ticks);
+    /// Advances the cartridge's 32.768 kHz RTC crystal (MBC3 and TPP1).
+    pub fn advance_cartridge_rtc_crystal_ticks(&mut self, ticks: u64) {
+        self.cartridge.advance_rtc_crystal_ticks(ticks);
     }
 
     pub fn advance_huc3_cartridge_rtc_seconds(&mut self, seconds: u64) {

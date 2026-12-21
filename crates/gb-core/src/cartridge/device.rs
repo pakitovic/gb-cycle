@@ -16,6 +16,7 @@ impl CartridgeDevice {
             Self::Mbc6(cartridge) => &cartridge.rom,
             Self::Mbc7(cartridge) => &cartridge.rom,
             Self::PocketCamera(cartridge) => &cartridge.rom,
+            Self::Tpp1(cartridge) => &cartridge.rom,
         }
     }
 
@@ -26,6 +27,7 @@ impl CartridgeDevice {
     pub(in crate::cartridge) fn rom_layout(&self) -> CartridgeRomLayout {
         match self {
             Self::Mbc5(cartridge) => cartridge.rom_layout,
+            Self::Tpp1(cartridge) => cartridge.rom_layout,
             _ => CartridgeRomLayout::loaded_image(self.header(), self.rom_bytes().len()),
         }
     }
@@ -43,7 +45,8 @@ impl CartridgeDevice {
             | Self::Mbc5(_)
             | Self::Mbc6(_)
             | Self::Mbc7(_)
-            | Self::PocketCamera(_) => String::new(),
+            | Self::PocketCamera(_)
+            | Self::Tpp1(_) => String::new(),
         }
     }
 
@@ -64,6 +67,7 @@ impl CartridgeDevice {
             Self::Mbc6(cartridge) => cartridge.describe_external_access(address),
             Self::Mbc7(cartridge) => cartridge.describe_external_access(address),
             Self::PocketCamera(cartridge) => cartridge.describe_external_access(address),
+            Self::Tpp1(cartridge) => cartridge.describe_external_access(address),
         }
     }
 
@@ -81,6 +85,7 @@ impl CartridgeDevice {
             Self::Mbc6(cartridge) => &cartridge.header,
             Self::Mbc7(cartridge) => &cartridge.header,
             Self::PocketCamera(cartridge) => &cartridge.header,
+            Self::Tpp1(cartridge) => &cartridge.header,
         }
     }
 
@@ -98,6 +103,7 @@ impl CartridgeDevice {
             Self::Mbc6(cartridge) => cartridge.classification,
             Self::Mbc7(cartridge) => cartridge.classification,
             Self::PocketCamera(cartridge) => cartridge.classification,
+            Self::Tpp1(cartridge) => cartridge.classification,
         }
     }
 
@@ -115,6 +121,7 @@ impl CartridgeDevice {
             Self::Mbc6(cartridge) => cartridge.read_rom(address),
             Self::Mbc7(cartridge) => cartridge.read_rom(address),
             Self::PocketCamera(cartridge) => cartridge.read_rom(address),
+            Self::Tpp1(cartridge) => cartridge.read_rom(address),
         }
     }
 
@@ -135,6 +142,7 @@ impl CartridgeDevice {
             Self::Mbc6(cartridge) => cartridge.mapped_rom_window(address),
             Self::Mbc7(cartridge) => cartridge.mapped_rom_window(address),
             Self::PocketCamera(cartridge) => cartridge.mapped_rom_window(address),
+            Self::Tpp1(cartridge) => cartridge.mapped_rom_window(address),
         }
     }
 
@@ -152,6 +160,7 @@ impl CartridgeDevice {
             Self::Mbc6(cartridge) => cartridge.write_rom(address, value),
             Self::Mbc7(cartridge) => cartridge.write_rom(address, value),
             Self::PocketCamera(cartridge) => cartridge.write_rom(address, value),
+            Self::Tpp1(cartridge) => cartridge.write_rom(address, value),
         }
     }
 
@@ -169,6 +178,7 @@ impl CartridgeDevice {
             Self::Mbc6(cartridge) => cartridge.read_ram(address),
             Self::Mbc7(cartridge) => cartridge.read_ram(address),
             Self::PocketCamera(cartridge) => cartridge.read_ram(address),
+            Self::Tpp1(cartridge) => cartridge.read_ram(address),
         }
     }
 
@@ -186,6 +196,7 @@ impl CartridgeDevice {
             Self::Mbc6(cartridge) => cartridge.read_ram(address),
             Self::Mbc7(cartridge) => cartridge.read_ram_timed(address, t_cycle),
             Self::PocketCamera(cartridge) => cartridge.read_ram_timed(address, t_cycle),
+            Self::Tpp1(cartridge) => cartridge.read_ram(address),
         }
     }
 
@@ -203,6 +214,7 @@ impl CartridgeDevice {
             Self::Mbc6(cartridge) => cartridge.write_ram(address, value),
             Self::Mbc7(cartridge) => cartridge.write_ram(address, value),
             Self::PocketCamera(cartridge) => cartridge.write_ram(address, value),
+            Self::Tpp1(cartridge) => cartridge.write_ram(address, value),
         }
     }
 
@@ -225,6 +237,7 @@ impl CartridgeDevice {
             Self::Mbc6(cartridge) => cartridge.write_ram(address, value),
             Self::Mbc7(cartridge) => cartridge.write_ram_timed(address, value, t_cycle),
             Self::PocketCamera(cartridge) => cartridge.write_ram_timed(address, value, t_cycle),
+            Self::Tpp1(cartridge) => cartridge.write_ram(address, value),
         }
     }
 
@@ -242,12 +255,17 @@ impl CartridgeDevice {
             | Self::PocketCamera(_) => {}
             Self::Mbc3(cartridge) => cartridge.advance_rtc_seconds(seconds),
             Self::Huc3(cartridge) => cartridge.advance_rtc_seconds(seconds),
+            Self::Tpp1(cartridge) => cartridge.advance_rtc_seconds(seconds),
         }
     }
 
-    pub(in crate::cartridge) fn advance_mbc3_rtc_clock_ticks(&mut self, ticks: u64) {
-        if let Self::Mbc3(cartridge) = self {
-            cartridge.advance_rtc_clock_ticks(ticks);
+    /// Feeds the 32.768 kHz RTC crystal of cartridges whose RTC is clocked by
+    /// one (MBC3 and TPP1). HuC-3 keeps its own seconds-based path.
+    pub(in crate::cartridge) fn advance_rtc_crystal_ticks(&mut self, ticks: u64) {
+        match self {
+            Self::Mbc3(cartridge) => cartridge.advance_rtc_clock_ticks(ticks),
+            Self::Tpp1(cartridge) => cartridge.advance_rtc_clock_ticks(ticks),
+            _ => {}
         }
     }
 
@@ -260,6 +278,7 @@ impl CartridgeDevice {
     pub(in crate::cartridge) fn rumble_on(&self) -> bool {
         match self {
             Self::Mbc5(cartridge) => cartridge.rumble_on(),
+            Self::Tpp1(cartridge) => cartridge.rumble_on(),
             Self::NoMbc(_)
             | Self::Mmm01(_)
             | Self::M161(_)
@@ -277,6 +296,7 @@ impl CartridgeDevice {
     pub(in crate::cartridge) fn has_rumble(&self) -> bool {
         match self {
             Self::Mbc5(cartridge) => cartridge.has_rumble(),
+            Self::Tpp1(cartridge) => cartridge.has_rumble(),
             Self::NoMbc(_)
             | Self::Mmm01(_)
             | Self::M161(_)
@@ -305,6 +325,7 @@ impl CartridgeDevice {
             Self::Mbc6(cartridge) => cartridge.persistence_metadata(),
             Self::Mbc7(cartridge) => cartridge.persistence_metadata(),
             Self::PocketCamera(cartridge) => cartridge.persistence_metadata(),
+            Self::Tpp1(cartridge) => cartridge.persistence_metadata(),
         }
     }
 
@@ -321,7 +342,8 @@ impl CartridgeDevice {
             | Self::Mbc5(_)
             | Self::Mbc6(_)
             | Self::Mbc7(_)
-            | Self::PocketCamera(_) => None,
+            | Self::PocketCamera(_)
+            | Self::Tpp1(_) => None,
         }
     }
 
@@ -338,7 +360,8 @@ impl CartridgeDevice {
             | Self::Mbc3(_)
             | Self::Mbc5(_)
             | Self::Mbc6(_)
-            | Self::Mbc7(_) => None,
+            | Self::Mbc7(_)
+            | Self::Tpp1(_) => None,
         }
     }
 
@@ -355,7 +378,8 @@ impl CartridgeDevice {
             | Self::Mbc3(_)
             | Self::Mbc5(_)
             | Self::Mbc6(_)
-            | Self::Mbc7(_) => false,
+            | Self::Mbc7(_)
+            | Self::Tpp1(_) => false,
         }
     }
 
@@ -373,6 +397,7 @@ impl CartridgeDevice {
             Self::Mbc6(cartridge) => cartridge.persistent_state(),
             Self::Mbc7(cartridge) => cartridge.persistent_state(),
             Self::PocketCamera(cartridge) => cartridge.persistent_state(),
+            Self::Tpp1(cartridge) => cartridge.persistent_state(),
         }
     }
 
@@ -393,6 +418,7 @@ impl CartridgeDevice {
             Self::Mbc6(cartridge) => cartridge.restore_persistent_state(state),
             Self::Mbc7(cartridge) => cartridge.restore_persistent_state(state),
             Self::PocketCamera(cartridge) => cartridge.restore_persistent_state(state),
+            Self::Tpp1(cartridge) => cartridge.restore_persistent_state(state),
         }
     }
 
@@ -423,7 +449,8 @@ impl CartridgeDevice {
             | Self::Mbc3(_)
             | Self::Mbc5(_)
             | Self::Mbc6(_)
-            | Self::PocketCamera(_) => Err(Mbc7AccelerometerError::UnsupportedCartridge),
+            | Self::PocketCamera(_)
+            | Self::Tpp1(_) => Err(Mbc7AccelerometerError::UnsupportedCartridge),
         }
     }
 
@@ -443,7 +470,8 @@ impl CartridgeDevice {
             | Self::Mbc3(_)
             | Self::Mbc5(_)
             | Self::Mbc6(_)
-            | Self::Mbc7(_) => Err(PocketCameraFrameError::UnsupportedCartridge),
+            | Self::Mbc7(_)
+            | Self::Tpp1(_) => Err(PocketCameraFrameError::UnsupportedCartridge),
         }
     }
 
@@ -465,7 +493,8 @@ impl CartridgeDevice {
             | Self::Mbc3(_)
             | Self::Mbc5(_)
             | Self::Mbc6(_)
-            | Self::Mbc7(_) => Err(PocketCameraFrameError::UnsupportedCartridge),
+            | Self::Mbc7(_)
+            | Self::Tpp1(_) => Err(PocketCameraFrameError::UnsupportedCartridge),
         }
     }
 }

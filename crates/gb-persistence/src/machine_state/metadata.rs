@@ -410,6 +410,7 @@ pub(super) fn encode_cartridge_slot_state(value: CartridgeSlotState) -> u8 {
         CartridgeSlotState::PocketCamera => 10,
         CartridgeSlotState::Mbc6 => 11,
         CartridgeSlotState::Mbc7 => 12,
+        CartridgeSlotState::Tpp1 => 13,
     }
 }
 
@@ -431,6 +432,7 @@ pub(super) fn decode_cartridge_slot_state(
         10 => Ok(CartridgeSlotState::PocketCamera),
         11 => Ok(CartridgeSlotState::Mbc6),
         12 => Ok(CartridgeSlotState::Mbc7),
+        13 => Ok(CartridgeSlotState::Tpp1),
         _ => unsupported_machine_save_state_tag(field, tag),
     }
 }

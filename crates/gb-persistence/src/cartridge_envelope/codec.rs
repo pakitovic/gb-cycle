@@ -3,7 +3,7 @@ use crate::format::MBC2_RAM_NIBBLE_COUNT;
 use crate::wire::{ByteCursor, write_bool, write_u16, write_u32_checked};
 use gb_core::{
     CartridgePersistenceProfile, CartridgeRamPayloadKind, Huc3RtcPersistentState,
-    Mbc3RtcPersistentState, PersistentCartState,
+    Mbc3RtcPersistentState, PersistentCartState, Tpp1RtcPersistentState,
 };
 
 pub(super) const RAM_KIND_LINEAR_TAG: u8 = 0;
@@ -29,6 +29,7 @@ pub(super) const STATE_HUC3_TAG: u8 = 10;
 pub(super) const STATE_POCKET_CAMERA_RAM_TAG: u8 = 11;
 pub(super) const STATE_MBC6_TAG: u8 = 12;
 pub(super) const STATE_MBC7_EEPROM_TAG: u8 = 13;
+pub(super) const STATE_TPP1_TAG: u8 = 14;
 
 pub(crate) fn persistent_state_kind_name(state: &PersistentCartState) -> &'static str {
     match state {
@@ -46,6 +47,7 @@ pub(crate) fn persistent_state_kind_name(state: &PersistentCartState) -> &'stati
         PersistentCartState::Mbc6 { .. } => "Mbc6",
         PersistentCartState::Mbc7Eeprom { .. } => "Mbc7Eeprom",
         PersistentCartState::PocketCameraRam { .. } => "PocketCameraRam",
+        PersistentCartState::Tpp1 { .. } => "Tpp1",
     }
 }
 
@@ -258,6 +260,11 @@ pub(super) fn encode_persistent_state(
             bytes.push(STATE_MBC7_EEPROM_TAG);
             encode_linear_ram(bytes, eeprom, "MBC7 EEPROM")?;
         }
+        PersistentCartState::Tpp1 { ram, rtc } => {
+            bytes.push(STATE_TPP1_TAG);
+            encode_linear_ram(bytes, ram, "TPP1 SRAM")?;
+            encode_tpp1_rtc(bytes, *rtc);
+        }
     }
     Ok(())
 }
@@ -365,6 +372,10 @@ pub(super) fn decode_persistent_state(
         STATE_MBC7_EEPROM_TAG => Ok(PersistentCartState::Mbc7Eeprom {
             eeprom: decode_linear_ram(cursor)?,
         }),
+        STATE_TPP1_TAG => Ok(PersistentCartState::Tpp1 {
+            ram: decode_linear_ram(cursor)?,
+            rtc: decode_tpp1_rtc(cursor)?,
+        }),
         _ => Err(CartridgeSaveBackendError::UnsupportedPersistentStateTag { tag }),
     }
 }
@@ -440,4 +451,26 @@ pub(super) fn decode_optional_u8(
     let present = cursor.read_bool(field)?;
     let value = cursor.read_u8()?;
     Ok(present.then_some(value))
+}
+
+pub(super) fn encode_tpp1_rtc(bytes: &mut Vec<u8>, rtc: Tpp1RtcPersistentState) {
+    bytes.push(rtc.week);
+    bytes.push(rtc.day_hour);
+    bytes.push(rtc.minutes);
+    bytes.push(rtc.seconds);
+    write_bool(bytes, rtc.running);
+    write_bool(bytes, rtc.overflow);
+}
+
+pub(super) fn decode_tpp1_rtc(
+    cursor: &mut ByteCursor<'_>,
+) -> Result<Tpp1RtcPersistentState, CartridgeSaveBackendError> {
+    Ok(Tpp1RtcPersistentState {
+        week: cursor.read_u8()?,
+        day_hour: cursor.read_u8()?,
+        minutes: cursor.read_u8()?,
+        seconds: cursor.read_u8()?,
+        running: cursor.read_bool("tpp1.rtc.running")?,
+        overflow: cursor.read_bool("tpp1.rtc.overflow")?,
+    })
 }

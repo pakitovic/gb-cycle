@@ -52,7 +52,8 @@ pub use cartridge::{
     CartridgeSlotState, CartridgeSnapshot, CgbFlag, Huc3RtcPersistentState, Mbc3RtcPersistentState,
     Mbc6Window, Mbc7AccelerometerAxis, Mbc7AccelerometerByte, Mbc7AccelerometerError,
     Mbc7AccelerometerInput, PersistentCartState, PocketCameraFrame, PocketCameraFrameError,
-    RamSizeInfo, RomSizeInfo, SgbFlag, SupportedCartridgeFamily, UnsupportedCartridgeCategory,
+    RamSizeInfo, RomSizeInfo, SgbFlag, SupportedCartridgeFamily, Tpp1RtcPersistentState,
+    UnsupportedCartridgeCategory,
 };
 pub use cpu::{
     CpuAddressEvent, CpuAddressEventKind, CpuAddressUpdateDirection, CpuBusAccessKind,

@@ -188,6 +188,8 @@ Current status for point `6`: done. `M161` now loads through its own supported m
 
 Current status for point `9`: done for the documented MBC7 runtime subset. `MBC7` now loads as a dedicated supported cartridge family with `7`-bit ROM banking, the two documented enable gates, `A000-AFFF` accelerometer / EEPROM registers, `B000-BFFF` `$FF` reads, deterministic host accelerometer input, `93LC56`-style serial EEPROM commands backed by a raw `256`-byte persistent payload, save-state coverage, and explicit bus descriptors. Header `$22` still preserves the official `MBC7+SENSOR+RUMBLE+RAM+BATTERY` name, but `has_rumble()` remains false because no documented runtime control route for MBC7 rumble is currently known.
 
+TPP1 status: done as an extra supported homebrew family outside the numbered list. `TPP1` loads only from its full `0xBC`/`0xC1`/`0x65` header signature, follows the public specification with SameBoy as the oracle for undefined points, and passes the specification test ROM's power-on checks and full `Run all tests` sequence in a manual run. Deferred: the test ROM is not yet part of a `gb-test-runner` report (it needs a fetch source and a reference framebuffer), and the RTC part of TPP1 saves has no external `.sav` interchange layout. See [`docs/hardware/CARTRIDGES-MBC.md`](../hardware/CARTRIDGES-MBC.md#tpp1).
+
 #### Cartridge-persistence sequencing inside Phase 6
 
 1. Define the cartridge persistent-state contract.

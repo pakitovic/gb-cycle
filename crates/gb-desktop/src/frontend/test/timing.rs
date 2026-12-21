@@ -161,7 +161,7 @@ fn host_rtc_sync_releases_mbc3_clock_ticks_on_emulated_t_cycle_cadence() {
     machine
         .load_cartridge(build_test_rom(32 * 1024, 0x0F, 0x00, 0x00))
         .expect("MBC3 RTC cartridge should load");
-    machine.advance_mbc3_cartridge_rtc_clock_ticks(32_767);
+    machine.advance_cartridge_rtc_crystal_ticks(32_767);
 
     let mut rtc_sync = HostRtcSync::new(SystemTime::now());
     rtc_sync.apply_elapsed_to_machine(&mut machine, Duration::from_nanos(30_518));
@@ -332,7 +332,7 @@ fn emulated_rtc_clock_ticks_mbc3_every_128_normal_speed_t_cycles_without_host_ti
     machine
         .load_cartridge(build_test_rom(32 * 1024, 0x0F, 0x00, 0x00))
         .expect("MBC3 RTC cartridge should load");
-    machine.advance_mbc3_cartridge_rtc_clock_ticks(32_767);
+    machine.advance_cartridge_rtc_crystal_ticks(32_767);
 
     // A frozen host clock must not starve the emulated RTC crystal.
     let mut rtc_sync =

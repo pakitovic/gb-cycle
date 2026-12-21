@@ -110,7 +110,7 @@ Benchmark cases use `[[run]]` plus `[[run.input]]` entries. `button` or `buttons
 
 `--save-policy <manual|on-close|on-write>` requires `--save-dir` and defaults to `on-close`. `manual` loads an existing save without automatic writes, `on-close` flushes changed persistence at run completion, and `on-write` also flushes changed persistence at frame boundaries after cartridge writes.
 
-Runtime persistence writes external `.sav` for mapper states that have a safe lossless external layout and reserves `.gbsav` for fallback-only internal state such as HuC-3, non-representable MBC6 state, or future mapper state without a safe external contract. The `run` path does not auto-load older sanitized names or legacy `.gbsav` files for external-stable carts; use `gb-cli saves export` / `gb-cli saves import` for explicit migration.
+Runtime persistence writes external `.sav` for mapper states that have a safe lossless external layout and reserves `.gbsav` for fallback-only internal state such as HuC-3, TPP1, non-representable MBC6 state, or future mapper state without a safe external contract. The `run` path does not auto-load older sanitized names or legacy `.gbsav` files for external-stable carts; use `gb-cli saves export` / `gb-cli saves import` for explicit migration.
 
 Full-machine `.gbstate` files are separate from cartridge saves. Restore validates model, operating mode, host platform, SGB profile, startup mode, compatibility policy, loaded ROM fingerprint, and boot-ROM fingerprint before mutating core state.
 

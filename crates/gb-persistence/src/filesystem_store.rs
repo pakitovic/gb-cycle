@@ -327,7 +327,10 @@ fn filesystem_cartridge_save_storage_policy(
     state: &PersistentCartState,
 ) -> FilesystemCartridgeSaveStoragePolicy {
     match (metadata.profile, state) {
-        (_, PersistentCartState::Huc3 { .. }) => FilesystemCartridgeSaveStoragePolicy::InternalOnly,
+        // HuC-3 and TPP1 RTC state has no shared external `.sav` layout.
+        (_, PersistentCartState::Huc3 { .. } | PersistentCartState::Tpp1 { .. }) => {
+            FilesystemCartridgeSaveStoragePolicy::InternalOnly
+        }
         (
             CartridgePersistenceProfile::PersistentRamAndFlash { .. },
             PersistentCartState::Mbc6 { .. },
