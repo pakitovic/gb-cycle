@@ -11,6 +11,13 @@ updates:
     commit-message:
       prefix: "chore"
       include: "scope"
+    groups:
+      cargo:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "rust-toolchain"
     directory: "/"
@@ -35,3 +42,7 @@ updates:
     commit-message:
       prefix: "ci"
       include: "scope"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
