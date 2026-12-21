@@ -169,15 +169,25 @@ impl SgbBorderState {
 
     pub(in crate::sgb) fn apply_pct_transfer(&mut self, payload: &SgbVramTransferBuffer) {
         self.tile_map.apply_pct_transfer(payload);
-        for palette_index in 0..SGB_BORDER_PALETTE_COUNT {
-            for color_index in 0..SGB_BORDER_PALETTE_COLORS {
+        for (palette_index, palette) in self
+            .palettes
+            .iter_mut()
+            .take(SGB_BORDER_PALETTE_COUNT)
+            .enumerate()
+        {
+            for (color_index, slot) in palette
+                .colors
+                .iter_mut()
+                .take(SGB_BORDER_PALETTE_COLORS)
+                .enumerate()
+            {
                 let byte_index =
                     0x800 + palette_index * SGB_BORDER_PALETTE_COLORS * 2 + color_index * 2;
                 let color = SgbRgb555Color::from_packet_bytes(
                     payload.bytes[byte_index],
                     payload.bytes[byte_index + 1],
                 );
-                self.palettes[palette_index].colors[color_index] = color;
+                *slot = color;
             }
         }
         self.pct_loaded = true;

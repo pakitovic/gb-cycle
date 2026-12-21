@@ -56,8 +56,13 @@ impl SgbCommandState {
         let packet_count = packet_count.min(SGB_PACKET_COUNT_MAX);
         let mut payload = Vec::with_capacity(15 + usize::from(packet_count.saturating_sub(1)) * 16);
         payload.extend_from_slice(&self.packet_buffer[0][1..]);
-        for packet_index in 1..usize::from(packet_count) {
-            payload.extend_from_slice(&self.packet_buffer[packet_index]);
+        for packet in self
+            .packet_buffer
+            .iter()
+            .take(usize::from(packet_count))
+            .skip(1)
+        {
+            payload.extend_from_slice(packet);
         }
         payload
     }

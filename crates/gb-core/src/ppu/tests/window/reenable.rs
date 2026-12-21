@@ -177,8 +177,13 @@ fn wx0_window_disable_prefix_override_can_repaint_the_full_wx1_prefix_span() {
     ppu.pipeline_registers.bgp = 0xE4;
     ppu.current_scanline_bg_pixels[0] = 2;
     ppu.current_scanline_mixed_pixels[0] = MixedPixel::background(2);
-    for visible_x in 1..10 {
-        ppu.current_scanline_mixed_pixels[visible_x] = MixedPixel::background(0);
+    for pixel in ppu
+        .current_scanline_mixed_pixels
+        .iter_mut()
+        .take(10)
+        .skip(1)
+    {
+        *pixel = MixedPixel::background(0);
     }
     ppu.bg_pipeline_state.dmg_wx0_window_disable_prefix_state =
         Some(DmgWx0WindowDisablePrefixState::new(10));
