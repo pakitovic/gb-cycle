@@ -363,3 +363,34 @@ fn frame_blending_state_clears_history_for_mode_and_dimension_changes() {
     assert!(state.previous_rgb_frame.is_empty());
     assert!(!state.has_previous_frame);
 }
+
+#[test]
+fn test_runner_presents_at_most_once_per_frame_period() {
+    let period = Duration::from_micros(16_743);
+    let off = DesktopFrameBlendingMode::Off;
+    let present = super::super::should_present_emulated_frame;
+
+    // Interactive sessions are host-paced and present every emulated frame.
+    assert!(present(false, off, Some(Duration::ZERO), period, false));
+    // The first test-runner frame is always presented.
+    assert!(present(true, off, None, period, false));
+    // Unpaced test-runner frames inside one frame period are not presented.
+    assert!(!present(
+        true,
+        off,
+        Some(Duration::from_millis(1)),
+        period,
+        false
+    ));
+    assert!(present(true, off, Some(period), period, false));
+    // The final frame of a bounded run always reaches the window.
+    assert!(present(true, off, Some(Duration::ZERO), period, true));
+    // Frame blending blends against the previously presented frame, so it keeps every frame.
+    assert!(present(
+        true,
+        DesktopFrameBlendingMode::On,
+        Some(Duration::ZERO),
+        period,
+        false
+    ));
+}

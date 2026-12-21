@@ -1185,6 +1185,30 @@ fn should_exit_after_presented_frames(
     exit_after_frames.is_some_and(|limit| presented_frames_total >= limit)
 }
 
+/// Decides whether the frame the core just completed is drawn and presented to the window.
+///
+/// Interactive sessions present every emulated frame, because host pacing already holds them to the
+/// Game Boy refresh rate. `--test-runner` skips host pacing and disables vsync, so without this
+/// gate it would clear and redraw the swap chain thousands of times per second. On hosts without a
+/// GPU (for example the WARP software rasterizer on GitHub Actions Windows runners) an external
+/// desktop capture can then read a back buffer mid-redraw: black from the clear plus only part of
+/// the two-triangle framebuffer quad. The runner therefore presents at most once per emulated Game
+/// Boy frame period of host time, while the core keeps stepping unpaced. The final frame of a
+/// bounded run is always presented, and frame blending keeps presenting every frame because it
+/// blends against the previously presented frame.
+fn should_present_emulated_frame(
+    test_runner: bool,
+    frame_blending: DesktopFrameBlendingMode,
+    since_last_present: Option<Duration>,
+    min_present_interval: Duration,
+    final_frame: bool,
+) -> bool {
+    if !test_runner || final_frame || frame_blending != DesktopFrameBlendingMode::Off {
+        return true;
+    }
+    since_last_present.is_none_or(|elapsed| elapsed >= min_present_interval)
+}
+
 fn should_exit_after_benchmark_tcycles(
     benchmark: Option<&DesktopBenchmarkRun>,
     machine: &DesktopEmulationSession,
@@ -1573,6 +1597,8 @@ fn run_desktop_prepared(
         benchmark.started_t_cycle = machine.primary_machine().next_t_cycle().get();
     }
 
+    let mut last_present_at: Option<Instant> = None;
+
     'running: loop {
         if !session.test_runner {
             let mut context = FrontendActionContext {
@@ -1794,6 +1820,17 @@ fn run_desktop_prepared(
         }
 
         let render_started_at = Instant::now();
+        let final_frame = should_exit_after_presented_frames(
+            exit_after_frames,
+            performance_counter.presented_frames_total.saturating_add(1),
+        ) || should_exit_after_benchmark_tcycles(session.benchmark.as_ref(), &machine);
+        let present_this_frame = should_present_emulated_frame(
+            session.test_runner,
+            runtime.video_options.frame_blending,
+            last_present_at.map(|at| render_started_at.saturating_duration_since(at)),
+            frame_duration_for_config(&session.config),
+            final_frame,
+        );
         let render_hud = if session.test_runner {
             RenderHudInput::default()
         } else {
@@ -1820,35 +1857,42 @@ fn run_desktop_prepared(
                 ) && !rewind_indicator,
             }
         };
-        sync_framebuffer_presentation_resources(
-            &mut canvas,
-            &texture_creator,
-            &mut texture,
-            &mut rgb_frame,
-            &mut current_framebuffer_dimensions,
-            FramebufferPresentationSource {
-                machine: &machine,
-                video_options: &runtime.video_options,
-                session_has_loaded_rom: session.has_loaded_rom(),
-            },
-        )?;
-        let present_duration = render_frame(
-            &mut canvas,
-            &mut texture,
-            &mut rgb_frame,
-            framebuffer_render_input_for_session(
-                &machine,
-                current_framebuffer_dimensions,
+        let present_duration = if present_this_frame {
+            sync_framebuffer_presentation_resources(
+                &mut canvas,
+                &texture_creator,
+                &mut texture,
+                &mut rgb_frame,
+                &mut current_framebuffer_dimensions,
+                FramebufferPresentationSource {
+                    machine: &machine,
+                    video_options: &runtime.video_options,
+                    session_has_loaded_rom: session.has_loaded_rom(),
+                },
+            )?;
+            render_frame(
+                &mut canvas,
+                &mut texture,
+                &mut rgb_frame,
+                framebuffer_render_input_for_session(
+                    &machine,
+                    current_framebuffer_dimensions,
+                    &runtime.video_options,
+                    session.has_loaded_rom(),
+                ),
                 &runtime.video_options,
-                session.has_loaded_rom(),
-            ),
-            &runtime.video_options,
-            RenderPresentationInput {
-                frame_blending_state: Some(&mut runtime.frame_blending_state),
-                menu_state: None,
-                hud: render_hud,
-            },
-        )?;
+                RenderPresentationInput {
+                    frame_blending_state: Some(&mut runtime.frame_blending_state),
+                    menu_state: None,
+                    hud: render_hud,
+                },
+            )?
+        } else {
+            Duration::ZERO
+        };
+        if present_this_frame {
+            last_present_at = Some(render_started_at);
+        }
         let render_duration = render_started_at.elapsed();
         let audio_queue_ms_before_pacing = runtime
             .audio_output
