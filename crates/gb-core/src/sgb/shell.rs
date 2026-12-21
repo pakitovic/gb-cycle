@@ -200,8 +200,13 @@ pub fn load_default_border(border: &mut SgbBorderState) {
     for (index, &color) in DEFAULT_BORDER_PALETTE.iter().enumerate() {
         border.palettes[0].colors[index] = SgbRgb555Color::new(color);
     }
-    for color_index in DEFAULT_BORDER_PALETTE.len()..SGB_BORDER_PALETTE_COLORS {
-        border.palettes[0].colors[color_index] = SgbRgb555Color::new(0);
+    for color in border.palettes[0]
+        .colors
+        .iter_mut()
+        .take(SGB_BORDER_PALETTE_COLORS)
+        .skip(DEFAULT_BORDER_PALETTE.len())
+    {
+        *color = SgbRgb555Color::new(0);
     }
     for palette_index in 1..border.palettes.len() {
         border.palettes[palette_index] = border.palettes[0];

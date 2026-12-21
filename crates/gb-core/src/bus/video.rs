@@ -71,7 +71,6 @@ impl OamDomain {
     }
 
     #[allow(dead_code)]
-    #[allow(dead_code)]
     pub(crate) fn is_acquired(&self) -> bool {
         self.acquired_by != 0
     }

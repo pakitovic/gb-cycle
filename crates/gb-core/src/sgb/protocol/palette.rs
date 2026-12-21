@@ -181,14 +181,23 @@ impl SgbSystemPaletteState {
     }
 
     pub(in crate::sgb) fn apply_pal_trn(&mut self, payload: &SgbVramTransferBuffer) {
-        for palette_index in 0..SGB_SYSTEM_PALETTE_COUNT {
-            for color_index in 0..SGB_SCREEN_PALETTE_COLORS {
+        for (palette_index, palette) in self
+            .palettes
+            .iter_mut()
+            .take(SGB_SYSTEM_PALETTE_COUNT)
+            .enumerate()
+        {
+            for (color_index, color) in palette
+                .colors
+                .iter_mut()
+                .take(SGB_SCREEN_PALETTE_COLORS)
+                .enumerate()
+            {
                 let byte_index = palette_index * SGB_SCREEN_PALETTE_COLORS * 2 + color_index * 2;
-                self.palettes[palette_index].colors[color_index] =
-                    SgbRgb555Color::from_packet_bytes(
-                        payload.bytes[byte_index],
-                        payload.bytes[byte_index + 1],
-                    );
+                *color = SgbRgb555Color::from_packet_bytes(
+                    payload.bytes[byte_index],
+                    payload.bytes[byte_index + 1],
+                );
             }
         }
         self.loaded = true;

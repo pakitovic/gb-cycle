@@ -65,10 +65,9 @@ impl SgbObjTransferState {
         self.enabled = self.last_control & 0x01 != 0;
         self.color_transfer_requested = self.last_control & 0x02 != 0;
         self.command_count = self.command_count.saturating_add(1);
-        for palette_index in 0..4 {
+        for (palette_index, palette_id) in self.palette_ids.iter_mut().take(4).enumerate() {
             let byte_index = 2 + palette_index * 2;
-            self.palette_ids[palette_index] =
-                u16::from_le_bytes([bytes[byte_index], bytes[byte_index + 1]]) & 0x01FF;
+            *palette_id = u16::from_le_bytes([bytes[byte_index], bytes[byte_index + 1]]) & 0x01FF;
         }
 
         if self.color_transfer_requested {
