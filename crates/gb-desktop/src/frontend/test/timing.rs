@@ -275,3 +275,128 @@ fn host_rtc_sync_keeps_huc3_on_elapsed_whole_seconds() {
     assert_eq!(rtc.current_days, 0);
     assert_eq!(rtc.current_subminute_seconds, 2);
 }
+
+fn mbc3_rtc_state_with_seconds(seconds: u8) -> PersistentCartState {
+    PersistentCartState::Mbc3Rtc {
+        rtc: gb_core::Mbc3RtcPersistentState {
+            seconds,
+            minutes: 0,
+            hours: 0,
+            day_counter: 0,
+            halt: false,
+            carry: false,
+        },
+    }
+}
+
+#[test]
+fn cartridge_rtc_clock_source_uses_emulated_t_cycles_only_for_test_runner() {
+    assert_eq!(
+        CartridgeRtcClockSource::for_test_runner(true),
+        CartridgeRtcClockSource::EmulatedTCycles
+    );
+    assert_eq!(
+        CartridgeRtcClockSource::for_test_runner(false),
+        CartridgeRtcClockSource::HostWallClock
+    );
+}
+
+#[test]
+fn emulated_rtc_clock_ignores_host_wall_clock_elapsed() {
+    let mut machine = Machine::new_summary(
+        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
+    );
+    machine
+        .load_cartridge(build_test_rom(32 * 1024, 0x0F, 0x00, 0x00))
+        .expect("MBC3 RTC cartridge should load");
+
+    let mut rtc_sync = HostRtcSync::new_with_clock_source(
+        UNIX_EPOCH + Duration::from_secs(10),
+        CartridgeRtcClockSource::EmulatedTCycles,
+    );
+    rtc_sync.sync_host_elapsed_to_machine_at(&mut machine, UNIX_EPOCH + Duration::from_secs(15));
+    rtc_sync.flush_pending_mbc3_clock_ticks(&mut machine);
+
+    assert_eq!(rtc_sync.pending_mbc3_clock_ticks, 0);
+    assert_eq!(
+        machine.cartridge().persistent_state(),
+        mbc3_rtc_state_with_seconds(0)
+    );
+}
+
+#[test]
+fn emulated_rtc_clock_ticks_mbc3_every_128_normal_speed_t_cycles_without_host_time() {
+    let mut machine = Machine::new_summary(
+        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
+    );
+    machine
+        .load_cartridge(build_test_rom(32 * 1024, 0x0F, 0x00, 0x00))
+        .expect("MBC3 RTC cartridge should load");
+    machine.advance_mbc3_cartridge_rtc_clock_ticks(32_767);
+
+    // A frozen host clock must not starve the emulated RTC crystal.
+    let mut rtc_sync =
+        HostRtcSync::new_with_clock_source(UNIX_EPOCH, CartridgeRtcClockSource::EmulatedTCycles);
+    for _ in 0..127 {
+        rtc_sync.tick_mbc3_for_emulated_t_cycle(&mut machine);
+    }
+    assert_eq!(
+        machine.cartridge().persistent_state(),
+        mbc3_rtc_state_with_seconds(0)
+    );
+
+    rtc_sync.tick_mbc3_for_emulated_t_cycle(&mut machine);
+    assert_eq!(
+        machine.cartridge().persistent_state(),
+        mbc3_rtc_state_with_seconds(1)
+    );
+
+    for _ in 0..(128 * 32_768) {
+        rtc_sync.tick_mbc3_for_emulated_t_cycle(&mut machine);
+    }
+    assert_eq!(
+        machine.cartridge().persistent_state(),
+        mbc3_rtc_state_with_seconds(2)
+    );
+}
+
+#[test]
+fn emulated_rtc_clock_ticks_huc3_once_per_emulated_second() {
+    let mut machine = Machine::new_summary(
+        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
+    );
+    machine
+        .load_cartridge(build_test_rom(256 * 1024, 0xFE, 0x03, 0x03))
+        .expect("HuC-3 cartridge should load");
+
+    let mut rtc_sync =
+        HostRtcSync::new_with_clock_source(UNIX_EPOCH, CartridgeRtcClockSource::EmulatedTCycles);
+    for _ in 0..(128 * 32_768 - 1) {
+        rtc_sync.tick_mbc3_for_emulated_t_cycle(&mut machine);
+    }
+    let PersistentCartState::Huc3 { rtc, .. } = machine.cartridge().persistent_state() else {
+        panic!("expected HuC-3 persistence state");
+    };
+    assert_eq!(rtc.current_subminute_seconds, 0);
+
+    rtc_sync.tick_mbc3_for_emulated_t_cycle(&mut machine);
+    let PersistentCartState::Huc3 { rtc, .. } = machine.cartridge().persistent_state() else {
+        panic!("expected HuC-3 persistence state");
+    };
+    assert_eq!(rtc.current_subminute_seconds, 1);
+}
+
+#[test]
+fn rtc_resync_preserves_clock_source() {
+    let mut emulated =
+        HostRtcSync::new_with_clock_source(UNIX_EPOCH, CartridgeRtcClockSource::EmulatedTCycles);
+    emulated.resync_to_host_clock();
+    assert_eq!(
+        emulated.clock_source,
+        CartridgeRtcClockSource::EmulatedTCycles
+    );
+
+    let mut host = HostRtcSync::new(UNIX_EPOCH);
+    host.resync_to_host_clock();
+    assert_eq!(host.clock_source, CartridgeRtcClockSource::HostWallClock);
+}
