@@ -5,6 +5,11 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      nightly:
+        description: Publish this build as the rolling `nightly` pre-release (for GBEmulatorShootout runs against main before a release)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -61,4 +66,26 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v3
         with:
+          files: dist/gb-cycle-windows-x86_64.zip
+
+      # Rolling pre-release so GBEmulatorShootout(-vulc) can test an unreleased commit before a
+      # real release. It never becomes "latest", so the shootout's default download is unchanged.
+      - name: Move nightly tag to this commit
+        if: ${{ !startsWith(github.ref, 'refs/tags/') && inputs.nightly }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release delete nightly --yes --cleanup-tag --repo "${GITHUB_REPOSITORY}" || true
+          git push --force origin "${GITHUB_SHA}:refs/tags/nightly"
+
+      - name: Upload Windows package nightly pre-release asset
+        if: ${{ !startsWith(github.ref, 'refs/tags/') && inputs.nightly }}
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: nightly
+          name: nightly (${{ github.sha }})
+          body: Rolling pre-release built from `${{ github.ref_name }}` at ${{ github.sha }} for GBEmulatorShootout runs before a release. Not a supported release.
+          prerelease: true
+          make_latest: false
           files: dist/gb-cycle-windows-x86_64.zip
