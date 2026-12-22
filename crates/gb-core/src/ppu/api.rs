@@ -999,10 +999,8 @@ impl Ppu {
         };
         self.stat_state.lcd_disabled_lyc_coincidence = startup_state.ly == startup_state.lyc;
         self.stat_state.lyc_compare_latch = startup_state.ly == startup_state.lyc;
-        self.stat_state.suppress_mode0_pretrigger_until_vblank = false;
+        self.stat_state.lcd_restart_raster_phase_active = false;
         self.stat_state.startup_mode0_irq_phase_active = false;
-        self.stat_state
-            .real_boot_handoff_mode0_scx_seam_phase_active = false;
         self.stat_state.vblank_wrap_line0_stat_delay_active = false;
         self.stat_state.skip_boot_ly_read_lag_active = false;
         self.stat_state.boot_power_on_ppu_phase_active = false;
@@ -1020,24 +1018,22 @@ impl Ppu {
         }
     }
 
+    /// Ends the raster phase of the LCD enable performed by the boot ROM. The modeled handoff raster is the `SkipBoot` one, so both startup modes must publish the same Mode `0`, `LY`, and `STAT` phase to the cartridge.
+    pub(crate) fn finish_dmg_real_boot_lcd_restart_raster_phase(&mut self) {
+        if self.console_model.is_dmg_family() {
+            self.stat_state.lcd_restart_raster_phase_active = false;
+            self.dmg_real_boot_power_on_lcd_enable_phase_active = false;
+        }
+    }
+
     pub(crate) fn apply_dmg_real_boot_handoff_stat_irq_phase(&mut self) {
         if self.console_model.is_dmg_family() && self.lcd_state.is_enabled() {
-            self.stat_state
-                .real_boot_handoff_mode0_scx_seam_phase_active = true;
             self.stat_state.boot_power_on_ppu_phase_active = true;
             self.stat_state.boot_power_on_ppu_phase_base_dot = (self
                 .dmg_boot_power_on_current_frame_dot()
                 + DMG_BOOT_POWER_ON_CPU_READ_DELAY_DOTS)
                 % self.dmg_boot_power_on_frame_dots();
             self.stat_state.boot_power_on_ppu_phase_extends_until_vblank = false;
-        }
-    }
-
-    /// Arms only the handoff-frame Mode `0` seam: the SGB/SGB2 boot ROM hands off earlier on line 153 than the handheld one, so the handheld-calibrated `poweron_*` publication table does not apply and CPU reads follow the live raster.
-    pub(crate) fn apply_sgb_real_boot_handoff_stat_irq_phase(&mut self) {
-        if self.console_model.is_dmg_family() && self.lcd_state.is_enabled() {
-            self.stat_state
-                .real_boot_handoff_mode0_scx_seam_phase_active = true;
         }
     }
 
@@ -1264,9 +1260,12 @@ impl Ppu {
                     }
                     if self.ly >= VISIBLE_SCANLINES {
                         self.window_state.reset();
-                        self.stat_state.suppress_mode0_pretrigger_until_vblank = false;
-                        self.stat_state
-                            .real_boot_handoff_mode0_scx_seam_phase_active = false;
+                        // The boot ROM polls `LY`, and its enable dot is calibrated for a phase that ends here, so a persistent phase would change the handoff `DIV`.
+                        if !self.console_model.is_dmg_family()
+                            || self.dmg_real_boot_power_on_lcd_enable_phase_active
+                        {
+                            self.stat_state.lcd_restart_raster_phase_active = false;
+                        }
                         self.stat_state.skip_boot_ly_read_lag_active = false;
                         self.clear_boot_power_on_ppu_phase();
                     }

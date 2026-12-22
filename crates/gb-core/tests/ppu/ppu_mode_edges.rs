@@ -94,7 +94,7 @@ fn mode0_stat_request_can_precede_visible_hblank_while_vram_stays_blocked() {
     machine.write_bus(0xFF41, 0x08);
     machine.write_bus(0xFF0F, 0x00);
 
-    step_until_line_dot(&mut machine, 247);
+    step_until_line_dot(&mut machine, 248);
 
     let drawing = machine.ppu().snapshot();
     assert_eq!(drawing.mode, PpuAccessMode::Drawing);
@@ -106,7 +106,7 @@ fn mode0_stat_request_can_precede_visible_hblank_while_vram_stays_blocked() {
 
     let stat_pretrigger = machine.ppu().snapshot();
     assert_eq!(stat_pretrigger.mode, PpuAccessMode::Drawing);
-    assert_eq!(stat_pretrigger.line_dot, 248);
+    assert_eq!(stat_pretrigger.line_dot, 249);
     assert_eq!(machine.read_bus(0xFF41) & 0x03, 0x03);
     assert_eq!(machine.read_bus(0xFF0F), 0xE2);
     assert_eq!(machine.read_bus(0x8000), 0xFF);

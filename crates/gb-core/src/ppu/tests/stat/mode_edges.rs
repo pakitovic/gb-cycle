@@ -191,7 +191,7 @@ fn cgb_compat_mode2_stat_ppu() -> Ppu {
 fn ordinary_mode0_stat_pretrigger_is_hidden_from_same_cycle_cpu_if_reads() {
     let mut ppu = dmg_mode0_stat_ppu(0);
 
-    ppu.line_dot = MODE0_START_DOT - 4;
+    ppu.line_dot = MODE0_START_DOT - DMG_MODE0_STAT_PRETRIGGER_DOTS;
     ppu.refresh_stat_irq_line(false);
 
     assert_eq!(
@@ -202,7 +202,7 @@ fn ordinary_mode0_stat_pretrigger_is_hidden_from_same_cycle_cpu_if_reads() {
 }
 
 #[test]
-fn mode0_hblank_halt_wake_defers_only_the_model_scx_pretrigger_aperture() {
+fn mode0_hblank_halt_wake_defers_only_on_cgb_family() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoyColor);
     ppu.apply_operating_mode_state(OperatingMode::Cgb);
     ppu.apply_startup_state(PpuStartupState {
@@ -224,27 +224,26 @@ fn mode0_hblank_halt_wake_defers_only_the_model_scx_pretrigger_aperture() {
 
     let mode0_start_dot = ppu.current_mode0_start_dot();
     ppu.line_dot = mode0_start_dot - 5;
-    assert!(!ppu.mode0_hblank_halt_wake_deferred());
+    assert!(!ppu.cgb_mode0_hblank_halt_wake_deferred());
 
     ppu.line_dot = mode0_start_dot - 4;
-    assert!(ppu.mode0_hblank_halt_wake_deferred());
+    assert!(ppu.cgb_mode0_hblank_halt_wake_deferred());
 
     ppu.line_dot = mode0_start_dot - 1;
-    assert!(ppu.mode0_hblank_halt_wake_deferred());
+    assert!(ppu.cgb_mode0_hblank_halt_wake_deferred());
 
     ppu.line_dot = mode0_start_dot;
-    assert!(!ppu.mode0_hblank_halt_wake_deferred());
+    assert!(!ppu.cgb_mode0_hblank_halt_wake_deferred());
 
     ppu.stat_interrupt_enable = STAT_MODE2_INTERRUPT_ENABLE_BIT;
     ppu.line_dot = mode0_start_dot - 4;
-    assert!(!ppu.mode0_hblank_halt_wake_deferred());
+    assert!(!ppu.cgb_mode0_hblank_halt_wake_deferred());
 
     for scx in 0..=7 {
         let mut dmg = dmg_mode0_stat_ppu(scx);
         dmg.line_dot = dmg.current_mode0_start_dot() - 4;
-        assert_eq!(
-            dmg.mode0_hblank_halt_wake_deferred(),
-            matches!(scx, 1 | 2 | 5 | 6),
+        assert!(
+            !dmg.cgb_mode0_hblank_halt_wake_deferred(),
             "SCX low bits {scx}"
         );
     }
@@ -624,30 +623,41 @@ fn mode2_stat_write_requests_only_on_the_oam_start_dot() {
 }
 
 #[test]
-fn real_boot_handoff_scx_seam_suppresses_only_scx3_and_scx7_mode0_pretrigger() {
-    let mut ordinary = dmg_mode0_stat_ppu(0);
-    ordinary.apply_dmg_real_boot_handoff_stat_irq_phase();
-    ordinary.line_dot = MODE0_START_DOT - 4;
-    ordinary.refresh_stat_irq_line(false);
-    assert_eq!(
-        ordinary.pending_interrupt_request_mask(),
-        InterruptSource::LcdStat.mask()
-    );
+fn dmg_mode0_stat_pretrigger_leads_hblank_by_three_dots_for_every_scx() {
+    for scx in 0..=7 {
+        let mut ppu = dmg_mode0_stat_ppu(scx);
+        let request_dot = ppu.current_mode0_start_dot() - DMG_MODE0_STAT_PRETRIGGER_DOTS;
 
-    for scx in [3, 7] {
-        let mut seam = dmg_mode0_stat_ppu(scx);
-        seam.apply_dmg_real_boot_handoff_stat_irq_phase();
-        seam.line_dot = seam.current_mode0_start_dot() - 4;
-        seam.refresh_stat_irq_line(false);
-        assert_eq!(seam.pending_interrupt_request_mask(), 0);
+        ppu.line_dot = request_dot - 1;
+        ppu.refresh_stat_irq_line(false);
+        assert_eq!(ppu.pending_interrupt_request_mask(), 0, "SCX {scx}");
 
-        seam.line_dot = seam.current_mode0_start_dot();
-        seam.refresh_stat_irq_line(false);
+        ppu.line_dot = request_dot;
+        ppu.refresh_stat_irq_line(false);
         assert_eq!(
-            seam.pending_interrupt_request_mask(),
-            InterruptSource::LcdStat.mask()
+            ppu.pending_interrupt_request_mask(),
+            InterruptSource::LcdStat.mask(),
+            "SCX {scx}"
         );
     }
+}
+
+#[test]
+fn if_write_on_the_mode0_request_dot_cancels_only_that_dmg_request() {
+    let mut ppu = dmg_mode0_stat_ppu(3);
+    ppu.line_dot = ppu.current_mode0_start_dot() - DMG_MODE0_STAT_PRETRIGGER_DOTS;
+    ppu.refresh_stat_irq_line(false);
+    ppu.cancel_mode0_stat_request_overwritten_by_if_write();
+    assert_eq!(ppu.pending_interrupt_request_mask(), 0);
+
+    let mut mode2 = dmg_mode2_stat_ppu();
+    mode2.line_dot = mode2.current_scanline_length() - 4;
+    mode2.refresh_stat_irq_line(false);
+    mode2.cancel_mode0_stat_request_overwritten_by_if_write();
+    assert_eq!(
+        mode2.pending_interrupt_request_mask(),
+        InterruptSource::LcdStat.mask()
+    );
 }
 
 #[test]
@@ -661,7 +671,30 @@ fn dmg_real_boot_power_on_first_lcd_enable_starts_from_the_observed_dot_phase() 
         ppu.line_dot,
         DMG_REAL_BOOT_POWER_ON_LCD_ENABLE_INITIAL_LINE_DOT
     );
-    assert!(!ppu.dmg_real_boot_power_on_lcd_enable_phase_active);
+    assert!(ppu.lcd_restart_publication_phase_active());
+}
+
+#[test]
+fn dmg_lcd_restart_raster_phase_ends_at_vblank_only_for_the_boot_rom_enable() {
+    for (boot_rom_enable, phase_after_vblank) in [(true, false), (false, true)] {
+        let mut ppu = PpuTestRig::dmg();
+        if boot_rom_enable {
+            ppu.enter_lcd_disabled_state();
+            ppu.apply_dmg_real_boot_power_on_lcd_enable_phase();
+        }
+        ppu.enter_lcd_enabled_restart_state();
+        assert!(ppu.stat_state.lcd_restart_raster_phase_active);
+
+        ppu.ly = VISIBLE_SCANLINES - 1;
+        ppu.line_dot = DOTS_PER_SCANLINE - 1;
+        ppu.tick();
+
+        assert_eq!(ppu.ly, VISIBLE_SCANLINES);
+        assert_eq!(
+            ppu.stat_state.lcd_restart_raster_phase_active, phase_after_vblank,
+            "boot ROM enable: {boot_rom_enable}"
+        );
+    }
 }
 
 #[test]

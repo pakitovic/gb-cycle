@@ -15,6 +15,7 @@ impl CpuCore {
             in_flight: InFlightInstruction::default(),
             ime_state: ImeState::Disabled,
             halt_control: HaltControlState::Idle,
+            halt_idle_t_cycle: 0,
             last_bus_activity: None,
             last_address_event: None,
             stop_div_reset_requested: false,

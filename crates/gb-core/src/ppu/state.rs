@@ -3610,12 +3610,11 @@ impl WindowState {
 pub(super) struct StatState {
     pub(super) irq_line: bool,
     pub(super) lcd_disabled_lyc_coincidence: bool,
+    /// Raster phase set by an `LCDC.7` enable. It lasts until the LCD turns off on the DMG family and until the first VBlank on the CGB family.
     #[serde(default)]
-    pub(super) suppress_mode0_pretrigger_until_vblank: bool,
+    pub(super) lcd_restart_raster_phase_active: bool,
     #[serde(default)]
     pub(super) startup_mode0_irq_phase_active: bool,
-    #[serde(default)]
-    pub(super) real_boot_handoff_mode0_scx_seam_phase_active: bool,
     #[serde(default)]
     pub(super) vblank_wrap_line0_stat_delay_active: bool,
     #[serde(default)]

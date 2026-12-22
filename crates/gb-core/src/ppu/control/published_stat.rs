@@ -79,7 +79,7 @@ impl Ppu {
         context.published_mode == PpuAccessMode::Drawing
             && context.current_mode == PpuAccessMode::HBlank
             && !self.vblank_wrap_line0_stat_readback_delay_active()
-            && !self.runtime.blank_frame_active
+            && !self.lcd_restart_publication_phase_active()
             && self.ly < VISIBLE_SCANLINES
             && self.line_dot == self.current_mode0_start_dot()
             && (self.scx == 0 || self.stat_interrupt_enable & STAT_MODE0_INTERRUPT_ENABLE_BIT != 0)
@@ -92,7 +92,7 @@ impl Ppu {
         context.published_mode == PpuAccessMode::OamScan
             && context.current_mode == PpuAccessMode::Drawing
             && !self.vblank_wrap_line0_stat_readback_delay_active()
-            && !self.runtime.blank_frame_active
+            && !self.lcd_restart_publication_phase_active()
             && self.ly < VISIBLE_SCANLINES
             && self.line_dot == MODE2_DOTS
     }
@@ -134,7 +134,7 @@ impl Ppu {
         published_mode: PpuAccessMode,
     ) -> PpuAccessMode {
         if published_mode == PpuAccessMode::Drawing
-            && !self.runtime.blank_frame_active
+            && !self.lcd_restart_publication_phase_active()
             && self.ly < VISIBLE_SCANLINES
             && ((self.access_mode_for_line_dot(self.line_dot) == PpuAccessMode::HBlank
                 && self.line_dot == self.current_mode0_start_dot())

@@ -257,7 +257,7 @@ fn stop_halt_like_path_fetches_the_padding_byte_before_halting() {
         CpuExecutionState::FetchOpcode { t_cycle: 0 }
     );
 
-    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad);
+    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad, false);
 
     assert_eq!(cpu.execution_state(), CpuExecutionState::Halted);
 }
