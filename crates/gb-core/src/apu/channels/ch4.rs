@@ -1,4 +1,4 @@
-use crate::model::ConsoleModel;
+use crate::model::{ConsoleModel, HardwareRevision};
 
 use super::super::common::{
     ChannelRuntimeState, DAC_ENABLE_REGISTER_MASK, EnvelopeState, ExtraLengthClockingContext,
@@ -69,6 +69,7 @@ impl Channel4State {
         register: Channel4Register,
         value: u8,
         console_model: ConsoleModel,
+        revision: HardwareRevision,
         next_frame_sequencer_step: u8,
     ) {
         match register {
@@ -76,7 +77,7 @@ impl Channel4State {
             Channel4Register::Nr42 => self.write_nr42(value, console_model),
             Channel4Register::Nr43 => self.write_nr43_for_model(value, console_model),
             Channel4Register::Nr44 => {
-                self.write_nr44(value, console_model, next_frame_sequencer_step)
+                self.write_nr44(value, console_model, revision, next_frame_sequencer_step)
             }
         }
     }
@@ -148,6 +149,7 @@ impl Channel4State {
         &mut self,
         value: u8,
         console_model: ConsoleModel,
+        revision: HardwareRevision,
         next_frame_sequencer_step: u8,
     ) {
         let mut write_plan = begin_nrx4_write(
@@ -180,8 +182,8 @@ impl Channel4State {
         }
 
         self.length_enabled = write_plan.context.length_enabled;
-        self.apply_extra_length_clocking_on_enable(
-            console_model,
+        self.apply_extra_length_clocking_on_nrx4_write(
+            revision,
             write_plan.was_length_enabled,
             write_plan.context.next_step_clocks_length,
             write_plan.context.trigger,
@@ -301,9 +303,9 @@ impl Channel4State {
         noise_counter_timer_reload(self.noise.clock_divider_code)
     }
 
-    fn apply_extra_length_clocking_on_enable(
+    fn apply_extra_length_clocking_on_nrx4_write(
         &mut self,
-        console_model: ConsoleModel,
+        revision: HardwareRevision,
         was_length_enabled: bool,
         next_step_clocks_length: bool,
         trigger: bool,
@@ -311,7 +313,7 @@ impl Channel4State {
     ) {
         apply_extra_length_clocking_u8(
             ExtraLengthClockingContext {
-                console_model,
+                revision,
                 length_enabled: self.length_enabled,
                 was_length_enabled,
                 next_step_clocks_length,

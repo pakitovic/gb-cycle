@@ -172,8 +172,8 @@ pub(super) enum WaveRamMmioPolicy {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum ExtraLengthClockingPolicy {
-    CurrentDmgBaseline,
-    DeferredCgbRevisionBehavior,
+    RequiresLengthEnable,
+    IgnoresWrittenLengthEnable,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -193,7 +193,7 @@ pub(super) struct Nrx4WritePlan {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct ExtraLengthClockingContext {
-    pub(super) console_model: ConsoleModel,
+    pub(super) revision: HardwareRevision,
     pub(super) length_enabled: bool,
     pub(super) was_length_enabled: bool,
     pub(super) next_step_clocks_length: bool,
@@ -307,13 +307,14 @@ pub(super) fn wave_ram_mmio_policy(console_model: ConsoleModel) -> WaveRamMmioPo
     }
 }
 
-pub(super) fn extra_length_clocking_policy(
-    console_model: ConsoleModel,
+pub(super) const fn extra_length_clocking_policy(
+    revision: HardwareRevision,
 ) -> ExtraLengthClockingPolicy {
-    if console_model.is_cgb_family() {
-        ExtraLengthClockingPolicy::DeferredCgbRevisionBehavior
-    } else {
-        ExtraLengthClockingPolicy::CurrentDmgBaseline
+    match revision {
+        HardwareRevision::CpuCgb0 | HardwareRevision::CpuCgbA | HardwareRevision::CpuCgbB => {
+            ExtraLengthClockingPolicy::IgnoresWrittenLengthEnable
+        }
+        _ => ExtraLengthClockingPolicy::RequiresLengthEnable,
     }
 }
 
@@ -565,31 +566,26 @@ pub(super) fn clock_envelope_unit(
     }
 }
 
-pub(super) fn should_apply_extra_length_clocking_on_enable(
-    console_model: ConsoleModel,
+pub(super) fn should_apply_extra_length_clocking_on_nrx4_write(
+    revision: HardwareRevision,
     length_enabled: bool,
     length_counter_is_zero: bool,
     was_length_enabled: bool,
     next_step_clocks_length: bool,
     trigger_reloaded_zero_length: bool,
 ) -> bool {
-    if next_step_clocks_length || !length_enabled || length_counter_is_zero {
+    if next_step_clocks_length || length_counter_is_zero {
         return false;
     }
 
-    let enabling_length = !was_length_enabled;
-    match extra_length_clocking_policy(console_model) {
-        ExtraLengthClockingPolicy::CurrentDmgBaseline => {
-            enabling_length || trigger_reloaded_zero_length
-        }
-        // Pan Docs documents a CGB-02-specific deviation here, but the
-        // current ConsoleModel surface does not distinguish CGB revisions.
-        // Keep the seam explicit until a revision-scoped oracle can close
-        // that gap.
-        ExtraLengthClockingPolicy::DeferredCgbRevisionBehavior => {
-            enabling_length || trigger_reloaded_zero_length
-        }
-    }
+    // CPU-CGB-0 through CPU-CGB-B only look at the previous length-enable
+    // state: rewriting NRx4 with length still disabled clocks the counter too.
+    let length_enable_allows_clock = match extra_length_clocking_policy(revision) {
+        ExtraLengthClockingPolicy::RequiresLengthEnable => length_enabled,
+        ExtraLengthClockingPolicy::IgnoresWrittenLengthEnable => true,
+    };
+
+    length_enable_allows_clock && (!was_length_enabled || trigger_reloaded_zero_length)
 }
 
 pub(super) fn apply_extra_length_clocking_u8(
@@ -598,8 +594,8 @@ pub(super) fn apply_extra_length_clocking_u8(
     reload_value: u8,
     active: &mut bool,
 ) {
-    if !should_apply_extra_length_clocking_on_enable(
-        context.console_model,
+    if !should_apply_extra_length_clocking_on_nrx4_write(
+        context.revision,
         context.length_enabled,
         *length_counter == 0,
         context.was_length_enabled,
@@ -625,8 +621,8 @@ pub(super) fn apply_extra_length_clocking_u16(
     reload_value: u16,
     active: &mut bool,
 ) {
-    if !should_apply_extra_length_clocking_on_enable(
-        context.console_model,
+    if !should_apply_extra_length_clocking_on_nrx4_write(
+        context.revision,
         context.length_enabled,
         *length_counter == 0,
         context.was_length_enabled,

@@ -178,9 +178,27 @@ fn channel_4_trigger_keeps_hidden_counter_start_state() {
     channel.nr43_live_write.alignment = 0;
     channel.nr43_live_write.noise_counter = 0x1234;
     channel.nr43_live_write.counter_timer = 0;
-    channel.write_register(Channel4Register::Nr42, 0xF0, ConsoleModel::GameBoy, 0);
-    channel.write_register(Channel4Register::Nr43, 0x4C, ConsoleModel::GameBoy, 0);
-    channel.write_register(Channel4Register::Nr44, 0x80, ConsoleModel::GameBoy, 0);
+    channel.write_register(
+        Channel4Register::Nr42,
+        0xF0,
+        ConsoleModel::GameBoy,
+        HardwareRevision::DmgCpuC,
+        0,
+    );
+    channel.write_register(
+        Channel4Register::Nr43,
+        0x4C,
+        ConsoleModel::GameBoy,
+        HardwareRevision::DmgCpuC,
+        0,
+    );
+    channel.write_register(
+        Channel4Register::Nr44,
+        0x80,
+        ConsoleModel::GameBoy,
+        HardwareRevision::DmgCpuC,
+        0,
+    );
 
     assert_eq!(channel.nr43_live_write.alignment, 0);
     assert_eq!(channel.nr43_live_write.noise_counter, 0x1234);
@@ -539,12 +557,24 @@ fn cgb_channel_4_live_nr43_write_uses_direct_profile_after_a_reload_seam() {
     channel.runtime.active = true;
     channel.envelope.current_volume = 0x0F;
     channel.noise.lfsr_state = 0x43C3;
-    channel.write_register(Channel4Register::Nr43, 0x09, ConsoleModel::GameBoyColor, 0);
+    channel.write_register(
+        Channel4Register::Nr43,
+        0x09,
+        ConsoleModel::GameBoyColor,
+        HardwareRevision::CpuCgbE,
+        0,
+    );
     channel.nr43_live_write.alignment = 2;
     channel.nr43_live_write.noise_counter = 0x0039;
     channel.nr43_live_write.countdown_reloaded = true;
 
-    channel.write_register(Channel4Register::Nr43, 0x1A, ConsoleModel::GameBoyColor, 0);
+    channel.write_register(
+        Channel4Register::Nr43,
+        0x1A,
+        ConsoleModel::GameBoyColor,
+        HardwareRevision::CpuCgbE,
+        0,
+    );
 
     assert_eq!(channel.nr43_live_write.counter_timer, 8);
     assert!(!channel.nr43_live_write.countdown_reloaded);

@@ -272,23 +272,35 @@ fn output_path_selects_the_expected_hpf_charge_model_per_console_model() {
 }
 
 #[test]
-fn extra_length_clocking_policy_is_explicitly_revision_deferred_for_cgb() {
-    assert_eq!(
-        extra_length_clocking_policy(ConsoleModel::GameBoy),
-        ExtraLengthClockingPolicy::CurrentDmgBaseline
-    );
-    assert_eq!(
-        extra_length_clocking_policy(ConsoleModel::GameBoy),
-        ExtraLengthClockingPolicy::CurrentDmgBaseline
-    );
-    assert_eq!(
-        extra_length_clocking_policy(ConsoleModel::GameBoyPocket),
-        ExtraLengthClockingPolicy::CurrentDmgBaseline
-    );
-    assert_eq!(
-        extra_length_clocking_policy(ConsoleModel::GameBoyColor),
-        ExtraLengthClockingPolicy::DeferredCgbRevisionBehavior
-    );
+fn extra_length_clocking_ignores_the_written_enable_only_through_cgb_b() {
+    for revision in [
+        HardwareRevision::CpuCgb0,
+        HardwareRevision::CpuCgbA,
+        HardwareRevision::CpuCgbB,
+    ] {
+        assert_eq!(
+            extra_length_clocking_policy(revision),
+            ExtraLengthClockingPolicy::IgnoresWrittenLengthEnable,
+            "{revision:?}"
+        );
+    }
+
+    for revision in [
+        HardwareRevision::DmgCpu0,
+        HardwareRevision::DmgCpuC,
+        HardwareRevision::CpuMgb,
+        HardwareRevision::CpuCgbC,
+        HardwareRevision::CpuCgbD,
+        HardwareRevision::CpuCgbE,
+        HardwareRevision::CpuAgb0,
+        HardwareRevision::CpuAgbA,
+    ] {
+        assert_eq!(
+            extra_length_clocking_policy(revision),
+            ExtraLengthClockingPolicy::RequiresLengthEnable,
+            "{revision:?}"
+        );
+    }
 }
 
 #[test]
@@ -702,4 +714,42 @@ fn mixer_and_hpf_output_change_immediately_when_routing_changes() {
     assert_eq!(left_only.master_output.right, 0);
     assert_eq!(left_only.hpf_output.left, ANALOG_ONE);
     assert_eq!(left_only.hpf_output.right, 0);
+}
+
+#[test]
+fn early_cgb_clocks_length_on_nrx4_writes_that_leave_length_disabled() {
+    // (length register, load for one remaining step, DAC register, DAC value, NRx4, NR52 bit)
+    let channels = [
+        (0xFF11, 0x3F, 0xFF12, 0xF0, 0xFF14, 0x01),
+        (0xFF16, 0x3F, 0xFF17, 0xF0, 0xFF19, 0x02),
+        (0xFF1B, 0xFF, 0xFF1A, 0x80, 0xFF1E, 0x04),
+        (0xFF20, 0x3F, 0xFF21, 0xF0, 0xFF23, 0x08),
+    ];
+
+    for (revision, clocks) in [
+        (HardwareRevision::CpuCgb0, true),
+        (HardwareRevision::CpuCgbC, false),
+        (HardwareRevision::CpuCgbE, false),
+    ] {
+        for (length, length_load, dac, dac_value, nrx4, status_bit) in channels {
+            for (next_step, step_allows_extra_clock) in [(6, false), (7, true)] {
+                let mut apu = Apu::new_with_revision(ConsoleModel::GameBoyColor, revision);
+                apu.write_register(0xFF26, 0x80);
+                apu.frame_sequencer.apply_startup_phase(6);
+                apu.write_register(dac, dac_value);
+                apu.write_register(length, length_load);
+                apu.write_register(nrx4, CHANNEL_TRIGGER_BIT);
+                apu.frame_sequencer.apply_startup_phase(next_step);
+
+                apu.write_register(nrx4, 0x00);
+
+                let active = apu.read_register(0xFF26) & status_bit != 0;
+                assert_eq!(
+                    active,
+                    !(clocks && step_allows_extra_clock),
+                    "{revision:?} NRx4 {nrx4:#06X} next step {next_step}"
+                );
+            }
+        }
+    }
 }

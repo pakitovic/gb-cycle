@@ -779,8 +779,8 @@ impl Channel1State {
         self.sweep.recalculation.reload_period_pending = false;
 
         self.pulse.length_enabled = write_plan.context.length_enabled;
-        self.pulse.apply_extra_length_clocking_on_enable(
-            console_model,
+        self.pulse.apply_extra_length_clocking_on_nrx4_write(
+            revision,
             write_plan.was_length_enabled,
             write_plan.context.next_step_clocks_length,
             write_plan.context.trigger,

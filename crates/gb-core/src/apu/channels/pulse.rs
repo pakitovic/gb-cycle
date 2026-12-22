@@ -1,4 +1,4 @@
-use crate::model::ConsoleModel;
+use crate::model::{ConsoleModel, HardwareRevision};
 use crate::speed::CgbSpeedMode;
 
 use super::super::common::{
@@ -110,9 +110,9 @@ impl PulseChannelState {
         self.length_enabled = value & LENGTH_ENABLE_BIT != 0;
     }
 
-    pub(in crate::apu) fn apply_extra_length_clocking_on_enable(
+    pub(in crate::apu) fn apply_extra_length_clocking_on_nrx4_write(
         &mut self,
-        console_model: ConsoleModel,
+        revision: HardwareRevision,
         was_length_enabled: bool,
         next_step_clocks_length: bool,
         trigger: bool,
@@ -120,7 +120,7 @@ impl PulseChannelState {
     ) {
         apply_extra_length_clocking_u8(
             ExtraLengthClockingContext {
-                console_model,
+                revision,
                 length_enabled: self.length_enabled,
                 was_length_enabled,
                 next_step_clocks_length,

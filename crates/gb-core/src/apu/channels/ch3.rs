@@ -1,4 +1,4 @@
-use crate::model::ConsoleModel;
+use crate::model::{ConsoleModel, HardwareRevision};
 
 use super::super::common::{
     ChannelRuntimeState, ExtraLengthClockingContext, LENGTH_ENABLE_BIT, NR14_FORCED_HIGH_MASK,
@@ -48,6 +48,7 @@ impl Channel3State {
         register: Channel3Register,
         value: u8,
         console_model: ConsoleModel,
+        revision: HardwareRevision,
         next_frame_sequencer_step: u8,
     ) {
         match register {
@@ -56,7 +57,7 @@ impl Channel3State {
             Channel3Register::Nr32 => self.write_nr32(value),
             Channel3Register::Nr33 => self.write_nr33(value),
             Channel3Register::Nr34 => {
-                self.write_nr34(value, console_model, next_frame_sequencer_step)
+                self.write_nr34(value, console_model, revision, next_frame_sequencer_step)
             }
         }
     }
@@ -110,6 +111,7 @@ impl Channel3State {
         &mut self,
         value: u8,
         console_model: ConsoleModel,
+        revision: HardwareRevision,
         next_frame_sequencer_step: u8,
     ) {
         let mut write_plan = begin_nrx4_write(
@@ -125,8 +127,8 @@ impl Channel3State {
         }
 
         self.length_enabled = write_plan.context.length_enabled;
-        self.apply_extra_length_clocking_on_enable(
-            console_model,
+        self.apply_extra_length_clocking_on_nrx4_write(
+            revision,
             write_plan.was_length_enabled,
             write_plan.context.next_step_clocks_length,
             write_plan.context.trigger,
@@ -208,9 +210,9 @@ impl Channel3State {
         self.wave_ram_access_window_byte_index = None;
     }
 
-    fn apply_extra_length_clocking_on_enable(
+    fn apply_extra_length_clocking_on_nrx4_write(
         &mut self,
-        console_model: ConsoleModel,
+        revision: HardwareRevision,
         was_length_enabled: bool,
         next_step_clocks_length: bool,
         trigger: bool,
@@ -218,7 +220,7 @@ impl Channel3State {
     ) {
         apply_extra_length_clocking_u16(
             ExtraLengthClockingContext {
-                console_model,
+                revision,
                 length_enabled: self.length_enabled,
                 was_length_enabled,
                 next_step_clocks_length,
