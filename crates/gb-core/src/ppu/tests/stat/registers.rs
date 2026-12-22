@@ -217,17 +217,18 @@ fn cgb_compat_mode2_enable_requests_lcd_stat_at_line144_pretrigger_only() {
     assert_eq!(ppu.snapshot().line_dot, DOTS_PER_SCANLINE - 4);
     assert_eq!(ppu.snapshot().mode, PpuAccessMode::HBlank);
     assert!(ppu.snapshot().stat_irq_line);
-    assert_eq!(
-        drain_ppu_interrupts(&mut ppu),
-        vec![InterruptSource::LcdStat]
-    );
+    assert!(drain_ppu_interrupts(&mut ppu).is_empty());
 
     ppu.tick();
 
     assert_eq!(ppu.snapshot().ly, 143);
     assert_eq!(ppu.snapshot().line_dot, DOTS_PER_SCANLINE - 3);
     assert!(!ppu.snapshot().stat_irq_line);
-    assert!(drain_ppu_interrupts(&mut ppu).is_empty());
+    assert_eq!(
+        drain_ppu_interrupts(&mut ppu),
+        vec![InterruptSource::LcdStat],
+        "CGB requests reach IF one dot after the PPU event"
+    );
 
     for _ in 0..3 {
         ppu.tick();
@@ -237,6 +238,10 @@ fn cgb_compat_mode2_enable_requests_lcd_stat_at_line144_pretrigger_only() {
     assert_eq!(ppu.snapshot().line_dot, 0);
     assert_eq!(ppu.snapshot().mode, PpuAccessMode::VBlank);
     assert!(!ppu.snapshot().stat_irq_line);
+    assert!(drain_ppu_interrupts(&mut ppu).is_empty());
+
+    ppu.tick();
+
     assert_eq!(
         drain_ppu_interrupts(&mut ppu),
         vec![InterruptSource::VBlank]

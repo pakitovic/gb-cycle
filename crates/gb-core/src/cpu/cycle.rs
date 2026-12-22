@@ -343,6 +343,11 @@ impl CpuCore {
         };
     }
 
+    /// Replaces the nominal pause with the length for the speed the switch selected.
+    pub(crate) fn set_speed_switch_pause(&mut self, remaining_t_cycles: u32) {
+        self.execution_state = CpuExecutionState::SpeedSwitchPause { remaining_t_cycles };
+    }
+
     fn enter_invalid_opcode_trap(&mut self, opcode: u8) {
         let address = self
             .last_address_event

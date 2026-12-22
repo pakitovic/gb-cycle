@@ -141,22 +141,21 @@ impl CpuCore {
         self.execution_state = CpuExecutionState::fetch_opcode();
     }
 
-    /// Advances the idle M-cycle of a halted DMG-family CPU and reports whether this T-cycle samples `IF`. A halted CPU keeps its M-cycle grid, so it samples once per idle M-cycle instead of waking on an arbitrary T-cycle. CGB-family wake keeps its own calibration and samples every T-cycle.
+    /// Advances the idle M-cycle of a halted CPU and reports whether this T-cycle samples `IF`. A halted CPU keeps its M-cycle grid, so it samples once per idle M-cycle instead of waking on an arbitrary T-cycle. The DMG family samples on the first T-cycle, and that same M-cycle becomes the first fetch or service M-cycle. The CGB family samples when the idle M-cycle ends, so the wake starts on the next one.
     fn advance_halt_idle_t_cycle(&mut self) -> bool {
-        if !self.console_model.is_dmg_family() {
-            return true;
-        }
-
+        let sample_t_cycle = if self.console_model.is_dmg_family() {
+            DMG_HALT_WAKE_SAMPLE_T_CYCLE
+        } else {
+            CGB_HALT_WAKE_SAMPLE_T_CYCLE
+        };
         self.halt_idle_t_cycle = (self.halt_idle_t_cycle + 1) % (LAST_MACHINE_CYCLE_T + 1);
-        self.halt_idle_t_cycle == DMG_HALT_WAKE_SAMPLE_T_CYCLE
+        self.halt_idle_t_cycle == sample_t_cycle
     }
 
-    /// Returns the T-cycles already spent in the opcode fetch that a DMG-family interrupt dispatch discards. The discarded fetch is the first service M-cycle, so restarting it would move the CPU off the M-cycle grid it shares with the PPU and timer.
+    /// Returns the T-cycles already spent in the opcode fetch that an interrupt dispatch discards. The discarded fetch is the first service M-cycle, so restarting it would move the CPU off the M-cycle grid it shares with the PPU and timer.
     fn discarded_fetch_t_cycle(&self) -> u8 {
         match self.execution_state {
-            CpuExecutionState::FetchOpcode { t_cycle } if self.console_model.is_dmg_family() => {
-                t_cycle
-            }
+            CpuExecutionState::FetchOpcode { t_cycle } => t_cycle,
             _ => 0,
         }
     }

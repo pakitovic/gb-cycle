@@ -202,54 +202,6 @@ fn ordinary_mode0_stat_pretrigger_is_hidden_from_same_cycle_cpu_if_reads() {
 }
 
 #[test]
-fn mode0_hblank_halt_wake_defers_only_on_cgb_family() {
-    let mut ppu = Ppu::new(ConsoleModel::GameBoyColor);
-    ppu.apply_operating_mode_state(OperatingMode::Cgb);
-    ppu.apply_startup_state(PpuStartupState {
-        lcdc: 0x91,
-        stat: STAT_MODE0_INTERRUPT_ENABLE_BIT,
-        scy: 0x00,
-        scx: 0x00,
-        ly: 0x00,
-        lyc: 0x00,
-        bgp: 0xFC,
-        wy: 0x00,
-        wx: 0x00,
-        obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
-    });
-    ppu.ly = 1;
-    ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
-    ppu.blank_frame_active = false;
-    ppu.startup_mode_latch = None;
-
-    let mode0_start_dot = ppu.current_mode0_start_dot();
-    ppu.line_dot = mode0_start_dot - 5;
-    assert!(!ppu.cgb_mode0_hblank_halt_wake_deferred());
-
-    ppu.line_dot = mode0_start_dot - 4;
-    assert!(ppu.cgb_mode0_hblank_halt_wake_deferred());
-
-    ppu.line_dot = mode0_start_dot - 1;
-    assert!(ppu.cgb_mode0_hblank_halt_wake_deferred());
-
-    ppu.line_dot = mode0_start_dot;
-    assert!(!ppu.cgb_mode0_hblank_halt_wake_deferred());
-
-    ppu.stat_interrupt_enable = STAT_MODE2_INTERRUPT_ENABLE_BIT;
-    ppu.line_dot = mode0_start_dot - 4;
-    assert!(!ppu.cgb_mode0_hblank_halt_wake_deferred());
-
-    for scx in 0..=7 {
-        let mut dmg = dmg_mode0_stat_ppu(scx);
-        dmg.line_dot = dmg.current_mode0_start_dot() - 4;
-        assert!(
-            !dmg.cgb_mode0_hblank_halt_wake_deferred(),
-            "SCX low bits {scx}"
-        );
-    }
-}
-
-#[test]
 fn ordinary_mode2_stat_pretrigger_is_hidden_from_same_cycle_cpu_if_reads() {
     let mut ppu = dmg_mode2_stat_ppu();
 
@@ -300,6 +252,50 @@ fn ordinary_lyc_stat_edge_rises_at_dot0_hidden_from_same_cycle_cpu_if_reads() {
     assert_eq!(ppu.snapshot().line_dot, 1);
     assert!(ppu.snapshot().lyc_coincidence);
     assert!(ppu.snapshot().stat_irq_line);
+}
+
+#[test]
+fn cgb_line_start_holds_mode2_but_not_lyc_requests_for_one_dot() {
+    for (stat, held) in [
+        (STAT_LYC_INTERRUPT_ENABLE_BIT, false),
+        (STAT_MODE2_INTERRUPT_ENABLE_BIT, true),
+    ] {
+        let mut ppu = PpuTestRig::with_model(ConsoleModel::GameBoyColor);
+        ppu.apply_startup_state(PpuStartupState {
+            lcdc: 0x91,
+            stat,
+            scy: 0x00,
+            scx: 0x00,
+            ly: 0,
+            lyc: 1,
+            bgp: 0xFC,
+            wy: 0x00,
+            wx: 0x00,
+            obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
+        });
+        ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
+        ppu.blank_frame_active = false;
+        ppu.stat_state.irq_line = false;
+        ppu.line_dot = DOTS_PER_SCANLINE - 8;
+
+        while !ppu.snapshot().stat_irq_line {
+            ppu.tick();
+        }
+
+        assert_eq!(
+            ppu.pending_interrupt_request_mask() == 0,
+            held,
+            "{stat:#04X}"
+        );
+
+        ppu.tick();
+
+        assert_eq!(
+            ppu.pending_interrupt_request_mask(),
+            InterruptSource::LcdStat.mask(),
+            "{stat:#04X}"
+        );
+    }
 }
 
 #[test]
@@ -451,6 +447,14 @@ fn cgb_line153_lyc_edges_follow_the_cgb_compare_schedule() {
         CGB_LINE_153_LYC153_COMPARE_START_DOT
     );
     assert!(lyc153.snapshot().lyc_coincidence);
+    assert_eq!(
+        lyc153.pending_interrupt_request_mask() & InterruptSource::LcdStat.mask(),
+        0,
+        "CGB requests reach IF one dot after the PPU event"
+    );
+
+    lyc153.tick();
+
     assert_ne!(
         lyc153.pending_interrupt_request_mask() & InterruptSource::LcdStat.mask(),
         0
@@ -490,7 +494,8 @@ fn cgb_line153_lyc_edges_follow_the_cgb_compare_schedule() {
     assert!(!lyc0.snapshot().lyc_coincidence);
     assert_eq!(
         lyc0.pending_interrupt_request_mask(),
-        InterruptSource::LcdStat.mask()
+        InterruptSource::LcdStat.mask(),
+        "LYC comparator edges are not held for the next dot"
     );
 
     lyc0.tick();

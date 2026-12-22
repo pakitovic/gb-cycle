@@ -1080,6 +1080,9 @@ impl Ppu {
             self.is_lcd_enabled() && self.current_bus_access_mode() == PpuAccessMode::Drawing
         );
 
+        self.publish_interrupts_awaiting_dot();
+        let already_pending = self.pending_interrupts;
+
         let records_ppu_regions = observer.records_ppu_regions();
         let lcd_enabled = observe_ppu_step_region_when(
             observer,
@@ -1196,9 +1199,6 @@ impl Ppu {
                     }
                     if self.ly >= VISIBLE_SCANLINES {
                         self.window_state.reset();
-                        if !self.console_model.is_dmg_family() {
-                            self.stat_state.lcd_restart_raster_phase_active = false;
-                        }
                         self.stat_state.skip_boot_ly_read_lag_active = false;
                         self.clear_boot_power_on_ppu_phase();
                     }
@@ -1231,6 +1231,7 @@ impl Ppu {
             || {
                 self.update_lyc_compare_latch();
                 self.refresh_stat_irq_line(false);
+                self.hold_cgb_interrupts_until_next_dot(already_pending);
             },
         );
     }
@@ -1505,7 +1506,9 @@ impl Ppu {
     }
 
     pub(super) fn current_ly_read_advance_start_dot(&self) -> u16 {
-        if self.is_restart_first_line_active() {
+        if self.console_model.is_cgb_family() {
+            self.current_scanline_length() - CGB_LY_READ_ADVANCE_LEAD_DOTS
+        } else if self.is_restart_first_line_active() {
             LCD_REENABLE_LINE0_LY_READ_ADVANCE_START_DOT
         } else {
             LY_READ_ADVANCE_START_DOT
@@ -1823,6 +1826,17 @@ impl Ppu {
         self.stat_state.line_153_lyc0_stat_irq_pretrigger_pending = false;
         self.stat_state.dot0_lyc_stat_irq_edge_pending = false;
         requests
+    }
+
+    /// Drops a queued request that the CPU accepted on the T-cycle that raised it, so interrupt aggregation does not set its `IF` bit again.
+    pub(crate) fn take_interrupt_request(&mut self, source: InterruptSource) {
+        let bit = match source {
+            InterruptSource::VBlank => PPU_PENDING_VBLANK_INTERRUPT_BIT,
+            InterruptSource::LcdStat => PPU_PENDING_LCD_STAT_INTERRUPT_BIT,
+            InterruptSource::Timer | InterruptSource::Serial | InterruptSource::Joypad => return,
+        };
+        self.pending_interrupts &= !bit;
+        self.pending_interrupts_hidden_from_cpu_if &= !bit;
     }
 
     pub(crate) fn pending_interrupt_request_mask(&self) -> u8 {
