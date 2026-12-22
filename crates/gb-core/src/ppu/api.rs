@@ -1033,6 +1033,14 @@ impl Ppu {
         }
     }
 
+    /// Arms only the handoff-frame Mode `0` seam: the SGB/SGB2 boot ROM hands off earlier on line 153 than the handheld one, so the handheld-calibrated `poweron_*` publication table does not apply and CPU reads follow the live raster.
+    pub(crate) fn apply_sgb_real_boot_handoff_stat_irq_phase(&mut self) {
+        if self.console_model.is_dmg_family() && self.lcd_state.is_enabled() {
+            self.stat_state
+                .real_boot_handoff_mode0_scx_seam_phase_active = true;
+        }
+    }
+
     pub(crate) fn apply_dmg_skip_boot_stat_irq_startup_phase(&mut self) {
         if self.console_model.is_dmg_family() && self.lcd_state.is_enabled() && self.ly == 0 {
             self.stat_state.skip_boot_ly_read_lag_active = true;
