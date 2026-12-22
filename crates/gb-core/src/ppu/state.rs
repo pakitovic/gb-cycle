@@ -3624,8 +3624,6 @@ pub(super) struct StatState {
     #[serde(default)]
     pub(super) boot_power_on_ppu_phase_base_dot: u32,
     #[serde(default)]
-    pub(super) boot_power_on_ppu_phase_extends_until_vblank: bool,
-    #[serde(default)]
     pub(super) line_153_lyc0_stat_irq_pretrigger_pending: bool,
     #[serde(default)]
     pub(super) dot0_lyc_stat_irq_edge_pending: bool,

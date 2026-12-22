@@ -890,14 +890,17 @@ impl BootController {
         Some(self.build_skip_boot_state(cartridge, io, apu, system_counter))
     }
 
-    /// Raster position at which the boot ROM hands off to the cartridge, for the DMG-family `SkipBoot` profiles that model it.
+    /// Raster position at which the boot ROM hands off to the cartridge, for the DMG-family `SkipBoot` profiles.
     ///
-    /// DMG0 keeps its own direct-boot publication phase and CGB-family models keep their direct-start raster.
+    /// DMG0 also uses it for `CustomBoot`. CGB-family models and the other `CustomBoot` profiles keep their direct-start raster.
     pub(crate) fn skip_boot_raster_position(
         &self,
         cartridge: Option<&CartridgeSlot>,
     ) -> Option<PpuRasterPosition> {
-        if self.startup_mode != StartupMode::SkipBoot || !self.console_model.is_dmg_family() {
+        let dmg0 = self.revision == HardwareRevision::DmgCpu0 && self.sgb_profile.is_none();
+        let models_handoff = self.startup_mode == StartupMode::SkipBoot
+            || (dmg0 && self.startup_mode == StartupMode::CustomBoot);
+        if !models_handoff || !self.console_model.is_dmg_family() {
             return None;
         }
 
@@ -905,7 +908,11 @@ impl BootController {
             return Some(sgb_direct_start_raster_position(cartridge));
         }
 
-        (self.revision != HardwareRevision::DmgCpu0).then_some(DMG_BOOT_HANDOFF_RASTER_POSITION)
+        Some(if dmg0 {
+            DMG0_BOOT_HANDOFF_RASTER_POSITION
+        } else {
+            DMG_BOOT_HANDOFF_RASTER_POSITION
+        })
     }
 
     pub fn snapshot(&self) -> BootSnapshot {
@@ -1195,10 +1202,10 @@ const fn dmg0_synthetic_skip_boot_io_snapshot() -> BootIoSnapshot {
         tac: 0xF8,
         interrupt_flag: 0xE1,
         lcdc: 0x91,
-        stat: 0x83,
+        stat: 0x81,
         scy: 0x00,
         scx: 0x00,
-        ly: 0x01,
+        ly: 0x91,
         lyc: 0x00,
         dma: 0xFF,
         bgp: 0xFC,
@@ -1427,8 +1434,10 @@ const SGB_BOOT_VBLANK_WAITS_PER_PACKET: u32 = 4;
 const SGB_BOOT_VBLANK_LY: u32 = 0x90;
 const SGB_BOOT_T_CYCLES_PER_LINE: u32 = 456;
 const SGB_BOOT_LINES_PER_FRAME: u32 = 154;
-// Effective counter base for the packet timeline: the low 16 bits of the `270848` T-cycles from reset through the boot ROM's `LDH ($40),A` LCD enable, plus the 4 T-cycle alignment to gb-cycle's `RealBoot` handoff counter. It is not the live `RealBoot` counter at LCD enable, because that path pairs a `0x0064` power-on seed with a 96 T-cycle shorter first line; both reach the same handoff.
+// Live `RealBoot` counter once the boot ROM's `LDH ($40),A` LCD enable completes: the low 16 bits of `270848` T-cycles from reset plus the `0x0004` power-on seed.
 const SGB_BOOT_LCD_ENABLE_SYSTEM_COUNTER: u16 = 0x2204;
+// The raster starts one M-cycle before the LCD enable completion above.
+const SGB_BOOT_LCD_ENABLE_RASTER_LEAD_T_CYCLES: u32 = 4;
 // Distance from the start of an `LDH A,($44)` to the LY phase it observes, relative to the LCD enable completion above.
 const SGB_BOOT_LY_READ_PHASE_T_CYCLES: u32 = 18;
 // The durations below are instruction sums from the canonical `sgb_boot.bin`; `sgb2_boot.bin` differs only in the final A value.
@@ -1463,10 +1472,15 @@ const OLD_LICENSEE_USE_NEW_LICENSEE_CODE: u8 = 0x33;
 /// Internal raster position at the `FF50` unmap edge of `dmg_boot.bin` and `mgb_boot.bin`. Unlike the SGB transfer, their duration does not depend on the cartridge header.
 const DMG_BOOT_HANDOFF_RASTER_POSITION: PpuRasterPosition = PpuRasterPosition {
     ly: 153,
-    line_dot: 392,
+    line_dot: 396,
 };
-const DMG_FAMILY_REAL_BOOT_POWER_ON_SYSTEM_COUNTER: u16 = 0x0064;
-const DMG_FAMILY_REAL_BOOT_POWER_ON_SERIAL_CLOCK_COUNTER: u16 = 0x0068;
+/// Internal raster position at the `FF50` unmap edge of `dmg0_boot.bin`.
+const DMG0_BOOT_HANDOFF_RASTER_POSITION: PpuRasterPosition = PpuRasterPosition {
+    ly: 145,
+    line_dot: 92,
+};
+const DMG_FAMILY_REAL_BOOT_POWER_ON_SYSTEM_COUNTER: u16 = 0x0004;
+const DMG_FAMILY_REAL_BOOT_POWER_ON_SERIAL_CLOCK_COUNTER: u16 = 0x0008;
 const CGB_REAL_BOOT_POWER_ON_SYSTEM_COUNTER: u16 = 0xFFFB;
 const DMG_FAMILY_SYNTHETIC_SKIP_BOOT_SYSTEM_COUNTER: u16 =
     ((dmg_family_synthetic_skip_boot_io_snapshot().div as u16) << 8)
@@ -1509,17 +1523,14 @@ fn direct_start_system_counter(
     }
 }
 
-pub(crate) const fn dmg0_direct_boot_system_counter() -> u16 {
-    DMG0_SYNTHETIC_SKIP_BOOT_SYSTEM_COUNTER
-}
-
 fn sgb_direct_start_system_counter(cartridge: Option<&CartridgeSlot>) -> u16 {
     SGB_BOOT_LCD_ENABLE_SYSTEM_COUNTER
         .wrapping_add(sgb_boot_lcd_enable_to_handoff_t_cycles(cartridge) as u16)
 }
 
 fn sgb_direct_start_raster_position(cartridge: Option<&CartridgeSlot>) -> PpuRasterPosition {
-    let t_cycles = sgb_boot_lcd_enable_to_handoff_t_cycles(cartridge);
+    let t_cycles = sgb_boot_lcd_enable_to_handoff_t_cycles(cartridge)
+        + SGB_BOOT_LCD_ENABLE_RASTER_LEAD_T_CYCLES;
 
     PpuRasterPosition {
         ly: (t_cycles / SGB_BOOT_T_CYCLES_PER_LINE % SGB_BOOT_LINES_PER_FRAME) as u8,

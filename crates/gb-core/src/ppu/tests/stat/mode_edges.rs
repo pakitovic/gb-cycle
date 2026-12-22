@@ -661,70 +661,33 @@ fn if_write_on_the_mode0_request_dot_cancels_only_that_dmg_request() {
 }
 
 #[test]
-fn dmg_real_boot_power_on_first_lcd_enable_starts_from_the_observed_dot_phase() {
-    let mut ppu = Ppu::new(ConsoleModel::GameBoy);
-    ppu.apply_dmg_real_boot_power_on_lcd_enable_phase();
-
-    ppu.enter_lcd_enabled_restart_state();
-
-    assert_eq!(
-        ppu.line_dot,
-        DMG_REAL_BOOT_POWER_ON_LCD_ENABLE_INITIAL_LINE_DOT
-    );
-    assert!(ppu.lcd_restart_publication_phase_active());
-}
-
-#[test]
-fn dmg_lcd_restart_raster_phase_ends_at_vblank_only_for_the_boot_rom_enable() {
-    for (boot_rom_enable, phase_after_vblank) in [(true, false), (false, true)] {
-        let mut ppu = PpuTestRig::dmg();
-        if boot_rom_enable {
-            ppu.enter_lcd_disabled_state();
-            ppu.apply_dmg_real_boot_power_on_lcd_enable_phase();
-        }
-        ppu.enter_lcd_enabled_restart_state();
-        assert!(ppu.stat_state.lcd_restart_raster_phase_active);
-
-        ppu.ly = VISIBLE_SCANLINES - 1;
-        ppu.line_dot = DOTS_PER_SCANLINE - 1;
-        ppu.tick();
-
-        assert_eq!(ppu.ly, VISIBLE_SCANLINES);
-        assert_eq!(
-            ppu.stat_state.lcd_restart_raster_phase_active, phase_after_vblank,
-            "boot ROM enable: {boot_rom_enable}"
-        );
-    }
-}
-
-#[test]
-fn dmg0_direct_boot_handoff_phase_clears_when_vblank_starts() {
+fn dmg_lcd_restart_raster_phase_outlives_vblank() {
     let mut ppu = PpuTestRig::dmg();
-    ppu.apply_startup_state(PpuStartupState {
-        lcdc: 0x91,
-        stat: 0x83,
-        scy: 0x00,
-        scx: 0x00,
-        ly: 0x01,
-        lyc: 0x00,
-        bgp: 0xFC,
-        wy: 0x00,
-        wx: 0x00,
-        obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
-    });
-    ppu.apply_dmg0_direct_boot_handoff_stat_phase();
-    assert!(ppu.stat_state.boot_power_on_ppu_phase_active);
-    assert!(ppu.stat_state.boot_power_on_ppu_phase_extends_until_vblank);
+    ppu.enter_lcd_enabled_restart_state();
+    assert!(ppu.stat_state.lcd_restart_raster_phase_active);
 
     ppu.ly = VISIBLE_SCANLINES - 1;
     ppu.line_dot = DOTS_PER_SCANLINE - 1;
     ppu.tick();
-
     assert_eq!(ppu.ly, VISIBLE_SCANLINES);
-    assert_eq!(ppu.line_dot, 0);
-    assert!(!ppu.stat_state.boot_power_on_ppu_phase_active);
-    assert_eq!(ppu.stat_state.boot_power_on_ppu_phase_base_dot, 0);
-    assert!(!ppu.stat_state.boot_power_on_ppu_phase_extends_until_vblank);
+    assert!(ppu.stat_state.lcd_restart_raster_phase_active);
+
+    ppu.enter_lcd_disabled_state();
+    assert!(!ppu.stat_state.lcd_restart_raster_phase_active);
+}
+
+#[test]
+fn boot_handoff_raster_keeps_the_phase_of_the_boot_rom_lcd_enable() {
+    let mut ppu = dmg_mode0_stat_ppu(0);
+    ppu.stat_state.lcd_restart_raster_phase_active = false;
+
+    ppu.apply_skip_boot_raster_position(PpuRasterPosition {
+        ly: 153,
+        line_dot: 396,
+    });
+
+    assert_eq!((ppu.ly, ppu.line_dot), (153, 396));
+    assert!(ppu.stat_state.lcd_restart_raster_phase_active);
 }
 
 #[test]

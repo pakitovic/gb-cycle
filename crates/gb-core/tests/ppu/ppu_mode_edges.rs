@@ -83,7 +83,7 @@ fn mode2_to_mode3_stat_probe_matches_mooneye_counts() {
 }
 
 #[test]
-fn mode0_stat_request_can_precede_visible_hblank_while_vram_stays_blocked() {
+fn mode0_stat_request_follows_the_visible_hblank_boundary_by_one_dot() {
     let mut machine = Machine::new(
         MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
     );
@@ -94,7 +94,7 @@ fn mode0_stat_request_can_precede_visible_hblank_while_vram_stays_blocked() {
     machine.write_bus(0xFF41, 0x08);
     machine.write_bus(0xFF0F, 0x00);
 
-    step_until_line_dot(&mut machine, 248);
+    step_until_line_dot(&mut machine, 251);
 
     let drawing = machine.ppu().snapshot();
     assert_eq!(drawing.mode, PpuAccessMode::Drawing);
@@ -104,26 +104,14 @@ fn mode0_stat_request_can_precede_visible_hblank_while_vram_stays_blocked() {
 
     machine.step_t_cycle();
 
-    let stat_pretrigger = machine.ppu().snapshot();
-    assert_eq!(stat_pretrigger.mode, PpuAccessMode::Drawing);
-    assert_eq!(stat_pretrigger.line_dot, 249);
-    assert_eq!(machine.read_bus(0xFF41) & 0x03, 0x03);
-    assert_eq!(machine.read_bus(0xFF0F), 0xE2);
-    assert_eq!(machine.read_bus(0x8000), 0xFF);
-
-    step_until_line_dot(&mut machine, 251);
-
-    let late_drawing = machine.ppu().snapshot();
-    assert_eq!(late_drawing.mode, PpuAccessMode::Drawing);
-    assert_eq!(machine.read_bus(0xFF41) & 0x03, 0x03);
-    assert_eq!(machine.read_bus(0xFF0F), 0xE2);
-    assert_eq!(machine.read_bus(0x8000), 0xFF);
-
-    machine.step_t_cycle();
-
     let hblank = machine.ppu().snapshot();
     assert_eq!(hblank.mode, PpuAccessMode::HBlank);
     assert_eq!(hblank.line_dot, 252);
+    assert_eq!(machine.read_bus(0xFF0F), 0xE0);
+
+    machine.step_t_cycle();
+
+    assert_eq!(machine.ppu().snapshot().line_dot, 253);
     assert_eq!(machine.read_bus(0xFF41) & 0x03, 0x00);
     assert_eq!(machine.read_bus(0xFF0F), 0xE2);
     assert_eq!(machine.read_bus(0x8000), 0x12);

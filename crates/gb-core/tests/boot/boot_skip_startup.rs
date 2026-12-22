@@ -74,8 +74,8 @@ fn dmg0_direct_skip_and_custom_boot_share_the_verified_startup_contract() {
     assert_eq!(direct_boot.cpu.sp, 0xFFFE);
     assert_eq!(direct_boot.cpu.pc, 0x0100);
     assert_eq!(direct_boot.io.div, 0x18);
-    assert_eq!(direct_boot.io.stat, 0x83);
-    assert_eq!(direct_boot.io.ly, 0x01);
+    assert_eq!(direct_boot.io.stat, 0x81);
+    assert_eq!(direct_boot.io.ly, 0x91);
     assert_eq!(direct_boot.timer.system_counter, 0x182C);
     assert_eq!(direct_boot.apu.div_apu, 0x00);
     assert_eq!(

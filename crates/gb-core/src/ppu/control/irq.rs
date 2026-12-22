@@ -641,14 +641,10 @@ impl Ppu {
         self.runtime.stat_state.boot_power_on_ppu_phase_base_dot = 0;
         self.runtime
             .stat_state
-            .boot_power_on_ppu_phase_extends_until_vblank = false;
-        self.runtime
-            .stat_state
             .line_153_lyc0_stat_irq_pretrigger_pending = false;
         self.runtime
             .stat_state
             .dmg_stat_write_quirk_blocks_line153_lyc0 = false;
-        self.dmg_real_boot_power_on_lcd_enable_phase_active = false;
         self.runtime.reset_runtime_pipeline_state();
         self.reload_mode3_register_latches_from_mmio();
         self.runtime.panel.clear_visible_buffers();
@@ -660,11 +656,7 @@ impl Ppu {
         self.lcd_enable_pending_delay_tcycles = 0;
         self.runtime.blank_frame_active = true;
         self.ly = 0;
-        self.line_dot = if self.dmg_real_boot_power_on_lcd_enable_phase_active {
-            DMG_REAL_BOOT_POWER_ON_LCD_ENABLE_INITIAL_LINE_DOT
-        } else {
-            LCD_REENABLE_INITIAL_LINE_DOT
-        };
+        self.line_dot = LCD_REENABLE_INITIAL_LINE_DOT;
         self.lcd_restart_phase = PpuLcdRestartPhase::first_line_after_enable();
         self.runtime.stat_state.lcd_disabled_lyc_coincidence = false;
         self.runtime.stat_state.lcd_restart_raster_phase_active = true;
@@ -673,9 +665,6 @@ impl Ppu {
         self.runtime.stat_state.skip_boot_ly_read_lag_active = false;
         self.runtime.stat_state.boot_power_on_ppu_phase_active = false;
         self.runtime.stat_state.boot_power_on_ppu_phase_base_dot = 0;
-        self.runtime
-            .stat_state
-            .boot_power_on_ppu_phase_extends_until_vblank = false;
         self.runtime
             .stat_state
             .line_153_lyc0_stat_irq_pretrigger_pending = false;

@@ -35,9 +35,9 @@ This file is not a phase-progress ledger. The Phase `4` PPU work is considered c
 - Keep DMG VBlank `STAT` write quirk effects separate from ordinary LYC sources: nonzero writes can still generate the quirk pulse in VBlank/coincidence windows, and the quirk can block the repeated line-`153` `LYC=0` source without disabling the ordinary line-`153` path when no VBlank quirk occurred.
 - Do not let nonzero STAT enable writes reuse the zero-write OAM/HBlank/restart quirk windows; `gbmicrotest` LYC1 setup depends on `STAT=$40` during LCD restart line `0` not leaving IF STAT pending before the line-`1` coincidence edge.
 - Keep the DMG `WX = 0 && (SCX & 7) == 3` terminal readback seam ahead of generic terminal-tail early-HBlank publication; this is a CPU-visible `STAT` seam, not a renderer-only detail.
-- Keep the DMG reset-facing startup Mode `0` STAT IRQ phase explicit and boot-gated for `CustomBoot` and verified `RealBoot` handoff; do not leak that first-frame hidden phase into plain `SkipBoot`, PPU startup-state unit tests, pre-handoff `RealBoot`, or LCD off/on restart timing.
+- Keep the DMG reset-facing startup Mode `0` STAT IRQ phase explicit and gated to `CustomBoot`; do not leak that first-frame hidden phase into `RealBoot`, `SkipBoot`, PPU startup-state unit tests, or LCD off/on restart timing.
 - Keep the DMG direct-boot first-frame `FF44`/`FF41` CPU-bus overlay separate from the internal synthetic raster line; changing the internal machine direct-start `LY=0` state to direct-boot `LY=153` would reopen unrelated startup seams.
-- Keep DMG-family boot-facing `poweron_*` publication tables as CPU-bus overlays for early `FF41` / `FF44` reads and OAM/VRAM access; `CustomBoot` uses the synthetic frame-origin base, verified `RealBoot` uses its own handoff-relative base, and neither path should be satisfied by moving the internal raster, changing `BootController::direct_boot_state()`, changing LCD restart, or changing renderer / sprite-selection state.
+- Keep the DMG-family boot-facing `poweron_*` publication table as a `CustomBoot` CPU-bus overlay for early `FF41` / `FF44` reads and OAM/VRAM access, on its synthetic frame-origin base. `RealBoot` and `SkipBoot` must satisfy the same probes from the live raster.
 - LCD off must enter one explicit disabled state; LCD on must restart from one explicit raster-start state. The first blank frame after re-enable is panel behavior, not a delayed internal scheduler start.
 
 ### Mode 3 and fetch arbitration
@@ -62,7 +62,7 @@ This file is not a phase-progress ledger. The Phase `4` PPU work is considered c
 - Treat the activation dot as separate from the restarted window fetch.
 - Turning `LCDC.5` off mid-window must finish the current window tile before BG resumes on a tile boundary.
 - Keep `WX = 0`, `WX = 166`, and `WX = 0 && (SCX & 7) > 0` as explicit edge-case paths.
-- Keep the later-DMG `RealBoot` first-LCD-enable dot phase and `FF50`-armed Mode `0` SCX seam separate from ordinary LCD re-enable behavior; this is a boot/handoff hidden-state contract, not a generic `LCDC.7` restart rule.
+- Treat the boot ROM's LCD enable as an ordinary `LCDC.7` enable; do not add a boot-only enable dot or a handoff-armed STAT phase.
 
 ### DMA, OAM, and corruption
 

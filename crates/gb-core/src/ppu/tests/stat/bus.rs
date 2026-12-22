@@ -38,17 +38,21 @@ fn dmg_real_boot_handoff_power_on_bus_rig() -> PpuTestRig {
         wx: 0x00,
         obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
     });
-    ppu.line_dot = 392;
-    ppu.apply_dmg_real_boot_handoff_stat_irq_phase();
+    ppu.apply_skip_boot_raster_position(PpuRasterPosition {
+        ly: 153,
+        line_dot: 396,
+    });
     ppu
 }
 
+/// Ticks the live raster to the position a CPU read observes `delay_mcycles` after the first possible one.
 fn set_dmg_real_boot_handoff_power_on_delay(ppu: &mut PpuTestRig, delay_mcycles: u16) {
     let frame_dots = u32::from(DOTS_PER_SCANLINE) * u32::from(TOTAL_SCANLINES);
-    let base_dot = (153 * u32::from(DOTS_PER_SCANLINE) + 428) % frame_dots;
-    let absolute_dot = (base_dot + u32::from(delay_mcycles) * 4) % frame_dots;
-    ppu.ly = (absolute_dot / u32::from(DOTS_PER_SCANLINE)) as u8;
-    ppu.line_dot = (absolute_dot % u32::from(DOTS_PER_SCANLINE)) as u16;
+    let base_dot = 153 * u32::from(DOTS_PER_SCANLINE) + 432;
+    let target_dot = (base_dot + u32::from(delay_mcycles) * 4) % frame_dots;
+    while u32::from(ppu.ly) * u32::from(DOTS_PER_SCANLINE) + u32::from(ppu.line_dot) != target_dot {
+        ppu.tick();
+    }
 }
 
 #[test]

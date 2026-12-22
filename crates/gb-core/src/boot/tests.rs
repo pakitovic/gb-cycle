@@ -488,7 +488,7 @@ fn real_boot_power_on_state_seeds_model_specific_hidden_clock_phases() {
         .real_boot_power_on_state()
         .expect("RealBoot should expose power-on hidden clock state");
 
-    assert_eq!(startup_state.timer.system_counter, 0x0064);
+    assert_eq!(startup_state.timer.system_counter, 0x0004);
     assert_eq!(startup_state.timer.tima, 0x00);
     assert_eq!(startup_state.timer.tma, 0x00);
     assert_eq!(startup_state.timer.tac, 0x00);
@@ -497,7 +497,7 @@ fn real_boot_power_on_state_seeds_model_specific_hidden_clock_phases() {
         startup_state.serial.clock_mode,
         crate::serial::SerialClockMode::External
     );
-    assert_eq!(startup_state.serial.clock_counter, 0x0068);
+    assert_eq!(startup_state.serial.clock_counter, 0x0008);
     assert_eq!(startup_state.dma.source_page_latch, 0xFF);
     assert_eq!(startup_state.joypad.selection_bits, 0x00);
     assert_eq!(startup_state.joypad.pressed_mask, 0x00);
@@ -1141,8 +1141,8 @@ fn dmg0_skip_boot_state_uses_revision_specific_cpu_and_hwio() {
     assert_eq!(state.cpu.sp, 0xFFFE);
     assert_eq!(state.cpu.pc, 0x0100);
     assert_eq!(state.io.div, 0x18);
-    assert_eq!(state.io.stat, 0x83);
-    assert_eq!(state.io.ly, 0x01);
+    assert_eq!(state.io.stat, 0x81);
+    assert_eq!(state.io.ly, 0x91);
     assert_eq!(state.timer.system_counter, 0x182C);
 }
 
