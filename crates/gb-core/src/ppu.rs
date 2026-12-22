@@ -18,6 +18,9 @@ mod snapshot;
 mod state;
 
 use self::compat_palettes::*;
+pub(crate) use self::compat_palettes::{
+    CgbBootPaletteSearch, cgb_boot_palette_index_and_flags, cgb_boot_palette_search,
+};
 use self::helpers::*;
 use self::palette_conflicts::*;
 pub use self::snapshot::{

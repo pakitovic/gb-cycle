@@ -209,8 +209,8 @@ fn cgb_and_agb_dmg_compatible_direct_boot_use_model_specific_timer_phase() {
     agb.load_cartridge(build_dmg_compatible_test_rom(&[0x00]))
         .expect("AGB DMG-compatible test ROM should load");
 
-    assert_eq!(cgb.timer().snapshot().system_counter, 0x2674);
-    assert_eq!(agb.timer().snapshot().system_counter, 0x2678);
+    assert_eq!(cgb.timer().snapshot().system_counter, 0x2678);
+    assert_eq!(agb.timer().snapshot().system_counter, 0x267C);
     assert_eq!(cgb.read_bus(0xFF04), 0x26);
     assert_eq!(agb.read_bus(0xFF04), 0x26);
 }
@@ -1116,7 +1116,7 @@ fn cgb_real_boot_ff50_handoff_keeps_native_mode_when_boot_selects_cgb() {
 }
 
 #[test]
-fn cgb_real_boot_ff50_handoff_applies_binary_zero_licensee_timer_correction() {
+fn cgb_real_boot_ff50_handoff_keeps_the_boot_rom_timer_and_raster_phase() {
     let mut machine = Machine::new(
         MachineConfig::new(ConsoleModel::GameBoyColor).with_startup_mode(StartupMode::RealBoot),
     );
@@ -1133,7 +1133,7 @@ fn cgb_real_boot_ff50_handoff_applies_binary_zero_licensee_timer_correction() {
     let timer_after = machine.timer().snapshot();
     let ppu_after = machine.ppu().snapshot();
     assert!(!machine.boot().is_boot_rom_mapped());
-    assert_eq!(timer_after.system_counter, timer_before.wrapping_add(24));
+    assert_eq!(timer_after.system_counter, timer_before);
     assert_eq!(ppu_after.ly, ppu_before.ly);
     assert_eq!(ppu_after.line_dot, ppu_before.line_dot);
 }
@@ -3461,6 +3461,79 @@ fn cgb_family_skip_boot_enters_vblank_at_the_real_boot_raster_position() {
             assert_eq!(machine.read_bus(0xFF41), 0x81);
             assert_eq!(machine.read_bus(0xFF0F), 0xE1);
         }
+    }
+}
+
+#[test]
+fn cgb_family_skip_boot_matches_the_real_boot_handoff_for_varied_headers() {
+    // Divider and raster measured at the `FF50` unmap edge by running these same headers through `RealBoot` with the verified boot ROM of each revision; firmware is not committed, so the results are pinned here. Columns: revision, CGB flag, old licensee, new licensee, first and fourth title bytes, system counter, raster line and dot.
+    type HeaderCase = (HardwareRevision, u8, u8, [u8; 2], [u8; 2], u16, (u8, u16));
+    #[rustfmt::skip]
+    let cases: [HeaderCase; 29] = [
+        (HardwareRevision::CpuCgbE, 0x00, 0x01, [0x00, 0x00], [0xBF, 0x41], 0x28D0, (148, 352)),
+        (HardwareRevision::CpuCgbE, 0x00, 0x01, [0x00, 0x00], [0xD5, 0x41], 0x2D90, (148, 32)),
+        (HardwareRevision::CpuCgbE, 0x00, 0x01, [0x00, 0x00], [0x17, 0x41], 0x3568, (151, 192)),
+        (HardwareRevision::CpuCgbE, 0x00, 0x01, [0x00, 0x00], [0x02, 0x41], 0x34B0, (151, 8)),
+        (HardwareRevision::CpuCgbE, 0x00, 0x01, [0x00, 0x00], [0x01, 0x45], 0x3338, (147, 232)),
+        (HardwareRevision::CpuCgbE, 0x00, 0x01, [0x00, 0x00], [0xF4, 0x52], 0x3BDC, (148, 96)),
+        (HardwareRevision::CpuCgbE, 0x00, 0x01, [0x00, 0x00], [0xCC, 0x7A], 0x3608, (148, 352)),
+        (HardwareRevision::CpuCgbE, 0x00, 0x01, [0x00, 0x00], [0x81, 0x52], 0x3728, (147, 328)),
+        (HardwareRevision::CpuCgbE, 0x00, 0x01, [0x00, 0x00], [0xC7, 0x2D], 0x3EC0, (148, 352)),
+        (HardwareRevision::CpuCgbE, 0x00, 0x01, [0x00, 0x00], [0xC1, 0x41], 0x3780, (148, 352)),
+        (HardwareRevision::CpuCgbE, 0x00, 0x33, [0x30, 0x31], [0x02, 0x41], 0x34D0, (151, 8)),
+        (HardwareRevision::CpuCgbE, 0x80, 0x33, [0x30, 0x31], [0x47, 0x2D], 0x3704, (144, 164)),
+        (HardwareRevision::CpuCgbE, 0xC0, 0x01, [0x00, 0x00], [0x57, 0x41], 0x28D4, (144, 164)),
+        (HardwareRevision::CpuCgb0, 0x00, 0x00, [0x00, 0x00], [0x00, 0x00], 0x2884, (148, 352)),
+        (HardwareRevision::CpuCgb0, 0x00, 0x01, [0x00, 0x00], [0x17, 0x41], 0x3774, (151, 192)),
+        (HardwareRevision::CpuCgb0, 0x80, 0x33, [0x30, 0x39], [0x80, 0x00], 0x20C8, (144, 164)),
+        (HardwareRevision::CpuCgb0, 0x80, 0x01, [0x00, 0x00], [0x81, 0x45], 0x2FA8, (144, 164)),
+        (HardwareRevision::CpuCgbC, 0x00, 0x00, [0x00, 0x00], [0x00, 0x00], 0x2678, (148, 352)),
+        (HardwareRevision::CpuCgbC, 0x00, 0x01, [0x00, 0x00], [0x17, 0x41], 0x3568, (151, 192)),
+        (HardwareRevision::CpuCgbC, 0x80, 0x33, [0x30, 0x39], [0x80, 0x00], 0x1EBC, (144, 164)),
+        (HardwareRevision::CpuCgbC, 0x80, 0x01, [0x00, 0x00], [0x81, 0x45], 0x2D9C, (144, 164)),
+        (HardwareRevision::CpuAgb0, 0x00, 0x00, [0x00, 0x00], [0x00, 0x00], 0x267C, (148, 356)),
+        (HardwareRevision::CpuAgb0, 0x00, 0x01, [0x00, 0x00], [0x17, 0x41], 0x356C, (151, 196)),
+        (HardwareRevision::CpuAgb0, 0x80, 0x33, [0x30, 0x39], [0x80, 0x00], 0x1EC0, (144, 168)),
+        (HardwareRevision::CpuAgb0, 0x80, 0x01, [0x00, 0x00], [0x81, 0x45], 0x2DA0, (144, 168)),
+        (HardwareRevision::CpuAgbA, 0x00, 0x00, [0x00, 0x00], [0x00, 0x00], 0x267C, (148, 356)),
+        (HardwareRevision::CpuAgbA, 0x00, 0x01, [0x00, 0x00], [0x17, 0x41], 0x356C, (151, 196)),
+        (HardwareRevision::CpuAgbA, 0x80, 0x33, [0x30, 0x39], [0x80, 0x00], 0x1EC0, (144, 168)),
+        (HardwareRevision::CpuAgbA, 0x80, 0x01, [0x00, 0x00], [0x81, 0x45], 0x2DA0, (144, 168)),
+    ];
+
+    for (index, (revision, cgb_flag, old_licensee, new_licensee, title, counter, raster)) in
+        cases.into_iter().enumerate()
+    {
+        let console_model = match revision {
+            HardwareRevision::CpuAgb0 | HardwareRevision::CpuAgbA => ConsoleModel::GameBoyAdvance,
+            _ => ConsoleModel::GameBoyColor,
+        };
+        let mut rom = build_dmg_compatible_test_rom(&[0x18, 0xFE]);
+        rom[0x0134..0x0144].fill(0x00);
+        rom[0x0134] = title[0];
+        rom[0x0137] = title[1];
+        rom[0x0143] = cgb_flag;
+        rom[0x0144..0x0146].copy_from_slice(&new_licensee);
+        rom[0x014B] = old_licensee;
+
+        let mut machine = Machine::new(
+            MachineConfig::new(console_model)
+                .with_revision(revision)
+                .with_startup_mode(StartupMode::SkipBoot),
+        );
+        machine.load_cartridge(rom).expect("test ROM should load");
+
+        let ppu = machine.ppu().snapshot();
+        assert_eq!(
+            (
+                machine.timer().snapshot().system_counter,
+                (ppu.ly, ppu.line_dot)
+            ),
+            (counter, raster),
+            "header case {index}"
+        );
+        assert_eq!(machine.read_bus(0xFF44), raster.0, "header case {index}");
+        assert_eq!(machine.read_bus(0xFF41), 0x81, "header case {index}");
     }
 }
 

@@ -1041,19 +1041,6 @@ impl Ppu {
         }
     }
 
-    pub(crate) fn apply_cgb_boot_handoff_raster_correction(&mut self, t_cycles: u16) {
-        if !self.console_model.is_cgb_family() || !self.lcd_state.is_enabled() {
-            return;
-        }
-
-        debug_assert!(
-            u32::from(self.line_dot) + u32::from(t_cycles)
-                < u32::from(self.current_scanline_length())
-        );
-        self.line_dot = self.line_dot.wrapping_add(t_cycles);
-        self.stat_state.irq_line = self.compute_stat_irq_line(false);
-    }
-
     #[cfg(test)]
     pub(crate) fn tick_t_cycle(
         &mut self,

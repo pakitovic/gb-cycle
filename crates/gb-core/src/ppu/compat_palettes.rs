@@ -190,42 +190,62 @@ impl CgbCompatibilityPaletteBootInput {
     }
 }
 
-fn resolve_lookup_index(header: Option<&CartridgeHeader>) -> u8 {
-    let Some(header) = header else {
-        return CGB_COMPATIBILITY_DEFAULT_LOOKUP_INDEX;
-    };
+/// Palette id in bits `0..=4` and shuffle flags in bits `5..=7`, as the boot ROM selects them without held buttons.
+pub(crate) fn cgb_boot_palette_index_and_flags(header: Option<&CartridgeHeader>) -> u8 {
+    PALETTE_INDEXES_AND_FLAGS[usize::from(resolve_lookup_index(header))]
+}
 
-    let Some(checksum) = header.cgb_compatibility_title_checksum() else {
-        return CGB_COMPATIBILITY_DEFAULT_LOOKUP_INDEX;
-    };
+/// Steps of the boot ROM's title search, whose duration reaches the cartridge through `DIV`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CgbBootPaletteSearch {
+    pub(crate) checksum_misses: u16,
+    pub(crate) checksum_found: bool,
+    /// Rejected fourth-letter candidates, only for checksums that several titles share.
+    pub(crate) fourth_letter_misses: Option<u16>,
+    pub(crate) entry_index: Option<u8>,
+}
+
+/// Replays the title search. Returns `None` when the licensee check skips it.
+pub(crate) fn cgb_boot_palette_search(header: &CartridgeHeader) -> Option<CgbBootPaletteSearch> {
+    let checksum = header.cgb_compatibility_title_checksum()?;
     let Some(index) = TITLE_CHECKSUMS
         .iter()
         .position(|candidate| *candidate == checksum)
     else {
-        return CGB_COMPATIBILITY_DEFAULT_LOOKUP_INDEX;
+        return Some(CgbBootPaletteSearch {
+            checksum_misses: TITLE_CHECKSUMS.len() as u16,
+            checksum_found: false,
+            fourth_letter_misses: None,
+            entry_index: None,
+        });
     };
 
-    if index < TITLE_CHECKSUM_AMBIGUOUS_BASE_INDEX {
-        return index as u8;
+    let mut search = CgbBootPaletteSearch {
+        checksum_misses: index as u16,
+        checksum_found: true,
+        fourth_letter_misses: None,
+        entry_index: Some(index as u8),
+    };
+    if let Some(column) = index.checked_sub(TITLE_CHECKSUM_AMBIGUOUS_BASE_INDEX) {
+        let mut candidates = (column..TITLE_FOURTH_LETTERS.len())
+            .step_by(TITLE_FOURTH_LETTER_ROW_BYTES)
+            .enumerate();
+        let candidate_count = candidates.len();
+        let found =
+            candidates.find(|&(_, offset)| TITLE_FOURTH_LETTERS[offset] == header.title_bytes[3]);
+        search.fourth_letter_misses = Some(found.map_or(candidate_count, |(row, _)| row) as u16);
+        search.entry_index =
+            found.map(|(_, offset)| (TITLE_CHECKSUM_AMBIGUOUS_BASE_INDEX + offset) as u8);
     }
 
-    resolve_ambiguous_lookup_index(index, header.title_bytes[3])
-        .unwrap_or(CGB_COMPATIBILITY_DEFAULT_LOOKUP_INDEX)
+    Some(search)
 }
 
-fn resolve_ambiguous_lookup_index(checksum_index: usize, fourth_title_byte: u8) -> Option<u8> {
-    let column = checksum_index.checked_sub(TITLE_CHECKSUM_AMBIGUOUS_BASE_INDEX)?;
-    let mut row_offset = column;
-
-    while row_offset < TITLE_FOURTH_LETTERS.len() {
-        if TITLE_FOURTH_LETTERS[row_offset] == fourth_title_byte {
-            return Some((TITLE_CHECKSUM_AMBIGUOUS_BASE_INDEX + row_offset) as u8);
-        }
-
-        row_offset += TITLE_FOURTH_LETTER_ROW_BYTES;
-    }
-
-    None
+fn resolve_lookup_index(header: Option<&CartridgeHeader>) -> u8 {
+    header
+        .and_then(cgb_boot_palette_search)
+        .and_then(|search| search.entry_index)
+        .unwrap_or(CGB_COMPATIBILITY_DEFAULT_LOOKUP_INDEX)
 }
 
 fn palette_bytes(offset: u8) -> [u8; PALETTE_ENTRY_BYTES] {

@@ -2,7 +2,7 @@ use super::{
     Machine, MachineStepObserver, MachineStepRegion, NoopMachineStepObserver, PendingExternalEvents,
 };
 use crate::apu::Apu;
-use crate::boot::{BootController, cgb_real_boot_handoff_correction_t_cycles};
+use crate::boot::BootController;
 use crate::bus::{
     Bus, BusArbitrationState, BusIoReadView, BusIoWriteView, BusMaster, BusRequester, DmaBusState,
     DmaMemoryRegionImpact,
@@ -46,9 +46,7 @@ pub(super) struct RealBootHandoffParts<'a> {
     pub(super) ppu: &'a mut Ppu,
     pub(super) serial: &'a mut Serial,
     pub(super) speed: &'a mut SpeedController,
-    pub(super) timer: &'a mut Timer,
     pub(super) sgb_host: &'a mut SgbHost,
-    pub(super) cartridge: &'a CartridgeSlot,
     pub(super) boot: &'a BootController,
 }
 
@@ -62,9 +60,7 @@ pub(super) fn finalize_cgb_real_boot_handoff_if_needed(
         ppu,
         serial,
         speed,
-        timer,
         sgb_host,
-        cartridge,
         boot,
     } = parts;
 
@@ -92,12 +88,6 @@ pub(super) fn finalize_cgb_real_boot_handoff_if_needed(
         serial.apply_operating_mode_state(operating_mode);
         speed.apply_operating_mode_state(operating_mode);
         ppu.apply_operating_mode_state(operating_mode);
-    }
-
-    let correction_t_cycles = cgb_real_boot_handoff_correction_t_cycles(cartridge.header());
-    if correction_t_cycles != 0 {
-        timer.apply_boot_handoff_counter_correction(correction_t_cycles);
-        ppu.apply_cgb_boot_handoff_raster_correction(correction_t_cycles);
     }
 }
 
@@ -840,9 +830,7 @@ impl MachinePhaseRunner<'_> {
                                 ppu,
                                 serial,
                                 speed,
-                                timer,
                                 sgb_host,
-                                cartridge,
                                 boot,
                             },
                             boot_rom_newly_unmapped,

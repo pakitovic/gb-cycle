@@ -511,7 +511,7 @@ fn real_boot_power_on_state_seeds_model_specific_hidden_clock_phases() {
     let cgb_startup_state = cgb_real_boot
         .real_boot_power_on_state()
         .expect("CGB RealBoot should expose power-on hidden clock state");
-    assert_eq!(cgb_startup_state.timer.system_counter, 0xFFFB);
+    assert_eq!(cgb_startup_state.timer.system_counter, 0x0004);
     assert_eq!(cgb_startup_state.timer.tima, 0x00);
     assert_eq!(cgb_startup_state.timer.tma, 0x00);
     assert_eq!(cgb_startup_state.timer.tac, 0x00);
@@ -736,91 +736,33 @@ fn cgb_family_dmg_mode_boot_hl_tracks_logo_tilemap_checksum_cases() {
 }
 
 #[test]
-fn cgb_direct_start_system_counter_uses_native_non_nintendo_header_bucket() {
-    let header = test_header_with_cgb_header(0x80, 0x00, *b"00");
+fn cgb_direct_start_system_counter_uses_the_reference_header_for_a_missing_cartridge() {
+    let reference_header = test_header_with_cgb_header(0x00, 0x33, *b"ZZ");
 
-    assert_eq!(
-        direct_start_system_counter(
-            ConsoleModel::GameBoyColor,
-            HardwareRevision::CpuCgbE,
-            Some(&header)
-        ),
-        0x1E84
-    );
-}
-
-#[test]
-fn cgb_direct_start_system_counter_uses_native_binary_zero_new_licensee_header_bucket() {
-    let header = test_header_with_cgb_header(0x80, 0x33, [0x00, 0x00]);
-
-    assert_eq!(
-        direct_start_system_counter(
-            ConsoleModel::GameBoyColor,
-            HardwareRevision::CpuCgbE,
-            Some(&header)
-        ),
-        0x1E98
-    );
-    assert_eq!(cgb_real_boot_handoff_correction_t_cycles(Some(&header)), 24);
-}
-
-#[test]
-fn cgb_direct_start_system_counter_keeps_mooneye_baseline_for_missing_or_dmg_headers() {
-    let dmg_compatible_header = test_header_with_cgb_header(0x00, 0x33, *b"ZZ");
-    let cgb_new_licensee_header = test_header_with_cgb_header(0x80, 0x33, *b"00");
-    let cgb_nintendo_header = test_header_with_cgb_header(0x80, 0x01, *b"00");
-
-    assert_eq!(
-        direct_start_system_counter(ConsoleModel::GameBoyColor, HardwareRevision::CpuCgbE, None),
-        0x2674
-    );
-    assert_eq!(
-        direct_start_system_counter(
-            ConsoleModel::GameBoyColor,
-            HardwareRevision::CpuCgbE,
-            Some(&dmg_compatible_header)
-        ),
-        0x2674
-    );
-    assert_eq!(
-        direct_start_system_counter(
-            ConsoleModel::GameBoyColor,
-            HardwareRevision::CpuCgbE,
-            Some(&cgb_new_licensee_header)
-        ),
-        0x2674
-    );
-    assert_eq!(
-        direct_start_system_counter(
-            ConsoleModel::GameBoyColor,
-            HardwareRevision::CpuCgbE,
-            Some(&cgb_nintendo_header)
-        ),
-        0x2674
-    );
-}
-
-#[test]
-fn cgb0_direct_start_system_counter_uses_early_boot_handoff_bucket() {
-    let dmg_compatible_header = test_header_with_cgb_header(0x00, 0x33, *b"ZZ");
-    let native_header = test_header_with_cgb_header(0x80, 0x00, *b"00");
-
-    assert_eq!(
-        direct_start_system_counter(
+    for (console_model, revision, expected) in [
+        (
             ConsoleModel::GameBoyColor,
             HardwareRevision::CpuCgb0,
-            Some(&dmg_compatible_header)
+            0x2880,
         ),
-        0x2880
-    );
-    assert_eq!(
-        direct_start_system_counter(
+        (
             ConsoleModel::GameBoyColor,
-            HardwareRevision::CpuCgb0,
-            Some(&native_header)
+            HardwareRevision::CpuCgbE,
+            0x2674,
         ),
-        0x2880
-    );
+        (
+            ConsoleModel::GameBoyAdvance,
+            HardwareRevision::CpuAgbA,
+            0x2678,
+        ),
+    ] {
+        for header in [None, Some(&reference_header)] {
+            assert_eq!(
+                direct_start_system_counter(console_model, revision, header),
+                expected
+            );
+        }
+    }
 }
 
 #[test]
@@ -848,7 +790,7 @@ fn cgb_skip_and_custom_boot_share_header_derived_timer_for_native_non_nintendo_r
         .expect("CustomBoot should expose the direct machine startup state");
 
     for startup_state in [&direct_boot, &machine_skip_boot, &machine_custom_boot] {
-        assert_eq!(startup_state.timer.system_counter, 0x1E84);
+        assert_eq!(startup_state.timer.system_counter, 0x1E9C);
         assert_eq!(startup_state.io.div, 0x1E);
         assert_eq!(startup_state.apu.div_apu, 0x00);
         assert_eq!(startup_state.apu.startup_silent_channel_mask, 0x01);

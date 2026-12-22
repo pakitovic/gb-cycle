@@ -1,3 +1,6 @@
+mod cgb_handoff;
+
+use self::cgb_handoff::{cgb_direct_start_raster_position, cgb_direct_start_system_counter};
 use crate::apu::{ApuStartupState, WaveRamStartupPolicy, div_apu_phase_from_system_counter};
 use crate::bus::BootRomBusState;
 use crate::cartridge::{CartridgeHeader, CartridgeSlot};
@@ -847,10 +850,7 @@ impl BootController {
 
         Some(BootRealBootPowerOnState {
             timer: TimerStartupState {
-                system_counter: real_boot_power_on_system_counter(
-                    self.console_model,
-                    self.revision,
-                ),
+                system_counter: REAL_BOOT_POWER_ON_SYSTEM_COUNTER,
                 tima: 0x00,
                 tma: 0x00,
                 tac: 0x00,
@@ -1479,19 +1479,6 @@ const SGB_BOOT_JR_NOT_TAKEN_T_CYCLES: u32 = 4;
 const SGB_BOOT_PACKET_EPILOGUE_T_CYCLES: u32 = 10 * 4;
 // NR13/NR14 writes and the jump through the `FF50` unmap.
 const SGB_BOOT_LAST_PACKET_TO_HANDOFF_T_CYCLES: u32 = 19 * 4;
-// Mooneye's `boot_div-cgb0.gb` validates the early CGB0 boot ROM handoff phase exposed by `cgb0_boot.bin`.
-const CGB0_DIRECT_BOOT_SYSTEM_COUNTER: u16 = 0x2880;
-// Mooneye's `boot_div-cgbABCDE.gb` is a DMG-compatible CGB header and owns the fallback direct-start phase.
-const CGB_DEFAULT_DIRECT_BOOT_SYSTEM_COUNTER: u16 = 0x2674;
-// Mooneye's `boot_div-A.gb` validates the AGB CGB-compatible boot ROM handoff phase for DMG-compatible headers.
-const AGB_DMG_COMPATIBLE_DIRECT_BOOT_SYSTEM_COUNTER: u16 = 0x2678;
-// Ashiepaws `bully.gb` is a native-CGB, non-Nintendo old-licensee header. This value matches gb-cycle's observed standard `cgb_boot.bin` handoff phase for that bucket; the complete CGB header table is tracked as follow-up documentation debt.
-const CGB_NATIVE_NON_NINTENDO_DIRECT_BOOT_SYSTEM_COUNTER: u16 = 0x1E84;
-// Nitro2k01 `whichboot.gb` is a native-CGB old-licensee `$33` header with binary-zero new-licensee bytes. Its hardware-facing timing reference identifies a distinct CGB boot-entry bucket one final boot-ROM IF-poll period after gb-cycle's raw `cgb_boot.bin` handoff for that header.
-const CGB_NATIVE_BINARY_ZERO_NEW_LICENSEE_DIRECT_BOOT_SYSTEM_COUNTER: u16 = 0x1E98;
-const CGB_NATIVE_BINARY_ZERO_NEW_LICENSEE_HANDOFF_CORRECTION_T_CYCLES: u16 = 24;
-const OLD_LICENSEE_NINTENDO: u8 = 0x01;
-const OLD_LICENSEE_USE_NEW_LICENSEE_CODE: u8 = 0x33;
 /// Internal raster position at the `FF50` unmap edge of `dmg_boot.bin` and `mgb_boot.bin`. Unlike the SGB transfer, their duration does not depend on the cartridge header.
 const DMG_BOOT_HANDOFF_RASTER_POSITION: PpuRasterPosition = PpuRasterPosition {
     ly: 153,
@@ -1502,23 +1489,11 @@ const DMG0_BOOT_HANDOFF_RASTER_POSITION: PpuRasterPosition = PpuRasterPosition {
     ly: 145,
     line_dot: 92,
 };
-/// Internal raster position at the `FF50` unmap edge of `cgb0_boot.bin`, `cgb_boot.bin`, and `cgbE_boot.bin` for native CGB headers. The boot ROM waits for VBlank after the header-dependent work, so every native header hands off at the same position.
-const CGB_NATIVE_BOOT_HANDOFF_RASTER_POSITION: PpuRasterPosition = PpuRasterPosition {
-    ly: 144,
-    line_dot: 164,
-};
-/// Internal raster position at the `FF50` unmap edge of the same images for DMG-compatible headers whose title does not select a dedicated compatibility palette, the bucket that `CGB_DEFAULT_DIRECT_BOOT_SYSTEM_COUNTER` models.
-const CGB_DMG_COMPATIBLE_BOOT_HANDOFF_RASTER_POSITION: PpuRasterPosition = PpuRasterPosition {
-    ly: 148,
-    line_dot: 352,
-};
-// `cgb_agb0_boot.bin` and `cgb_agb_boot.bin` execute one extra M-cycle (`INC B`) before the handoff.
-const AGB_BOOT_HANDOFF_EXTRA_DOTS: u16 = 4;
 // VBlank with `LYC=$00` not matching.
 const CGB_BOOT_HANDOFF_STAT: u8 = 0x81;
-const DMG_FAMILY_REAL_BOOT_POWER_ON_SYSTEM_COUNTER: u16 = 0x0004;
+// Shared by every model: with this seed the DMG, SGB, and CGB-family boot ROMs all reach the handoff counter their `boot_div` tests expect.
+const REAL_BOOT_POWER_ON_SYSTEM_COUNTER: u16 = 0x0004;
 const DMG_FAMILY_REAL_BOOT_POWER_ON_SERIAL_CLOCK_COUNTER: u16 = 0x0008;
-const CGB_REAL_BOOT_POWER_ON_SYSTEM_COUNTER: u16 = 0xFFFB;
 const DMG_FAMILY_SYNTHETIC_SKIP_BOOT_SYSTEM_COUNTER: u16 =
     ((dmg_family_synthetic_skip_boot_io_snapshot().div as u16) << 8)
         | (DMG_FAMILY_SKIP_BOOT_SYSTEM_COUNTER_LOW as u16);
@@ -1552,11 +1527,9 @@ fn direct_start_system_counter(
         ConsoleModel::GameBoy | ConsoleModel::GameBoyPocket | ConsoleModel::GameBoyLight => {
             DMG_FAMILY_SYNTHETIC_SKIP_BOOT_SYSTEM_COUNTER
         }
-        ConsoleModel::GameBoyColor if matches!(revision, HardwareRevision::CpuCgb0) => {
-            CGB0_DIRECT_BOOT_SYSTEM_COUNTER
+        ConsoleModel::GameBoyColor | ConsoleModel::GameBoyAdvance => {
+            cgb_direct_start_system_counter(console_model, revision, header)
         }
-        ConsoleModel::GameBoyColor => cgb_direct_start_system_counter(header),
-        ConsoleModel::GameBoyAdvance => agb_direct_start_system_counter(header),
     }
 }
 
@@ -1619,75 +1592,6 @@ fn sgb_boot_polled_ly(t_cycles: u32) -> u32 {
         % SGB_BOOT_LINES_PER_FRAME
 }
 
-fn cgb_direct_start_system_counter(header: Option<&CartridgeHeader>) -> u16 {
-    let Some(header) = header else {
-        return CGB_DEFAULT_DIRECT_BOOT_SYSTEM_COUNTER;
-    };
-
-    if !header.cgb_flag.enables_cgb_native_mode() {
-        return CGB_DEFAULT_DIRECT_BOOT_SYSTEM_COUNTER;
-    }
-
-    if cgb_native_binary_zero_new_licensee_boot_bucket(Some(header)) {
-        return CGB_NATIVE_BINARY_ZERO_NEW_LICENSEE_DIRECT_BOOT_SYSTEM_COUNTER;
-    }
-
-    if matches!(
-        header.old_licensee_code,
-        OLD_LICENSEE_NINTENDO | OLD_LICENSEE_USE_NEW_LICENSEE_CODE
-    ) {
-        return CGB_DEFAULT_DIRECT_BOOT_SYSTEM_COUNTER;
-    }
-
-    CGB_NATIVE_NON_NINTENDO_DIRECT_BOOT_SYSTEM_COUNTER
-}
-
-fn agb_direct_start_system_counter(header: Option<&CartridgeHeader>) -> u16 {
-    let Some(header) = header else {
-        return CGB_DEFAULT_DIRECT_BOOT_SYSTEM_COUNTER;
-    };
-
-    if !header.cgb_flag.enables_cgb_native_mode() {
-        return AGB_DMG_COMPATIBLE_DIRECT_BOOT_SYSTEM_COUNTER;
-    }
-
-    cgb_direct_start_system_counter(Some(header))
-}
-
-fn cgb_direct_start_raster_position(
-    console_model: ConsoleModel,
-    header: Option<&CartridgeHeader>,
-) -> PpuRasterPosition {
-    let mut position = if header.is_some_and(|header| header.cgb_flag.enables_cgb_native_mode()) {
-        CGB_NATIVE_BOOT_HANDOFF_RASTER_POSITION
-    } else {
-        CGB_DMG_COMPATIBLE_BOOT_HANDOFF_RASTER_POSITION
-    };
-    if console_model == ConsoleModel::GameBoyAdvance {
-        position.line_dot += AGB_BOOT_HANDOFF_EXTRA_DOTS;
-    }
-
-    position
-}
-
-pub(crate) fn cgb_real_boot_handoff_correction_t_cycles(header: Option<&CartridgeHeader>) -> u16 {
-    if cgb_native_binary_zero_new_licensee_boot_bucket(header) {
-        CGB_NATIVE_BINARY_ZERO_NEW_LICENSEE_HANDOFF_CORRECTION_T_CYCLES
-    } else {
-        0
-    }
-}
-
-fn cgb_native_binary_zero_new_licensee_boot_bucket(header: Option<&CartridgeHeader>) -> bool {
-    let Some(header) = header else {
-        return false;
-    };
-
-    header.cgb_flag.enables_cgb_native_mode()
-        && header.old_licensee_code == OLD_LICENSEE_USE_NEW_LICENSEE_CODE
-        && header.new_licensee_code == [0x00, 0x00]
-}
-
 const fn div_from_system_counter(system_counter: u16) -> u8 {
     (system_counter >> 8) as u8
 }
@@ -1704,20 +1608,6 @@ const fn verified_boot_entry_div_apu(
         ConsoleModel::GameBoy | ConsoleModel::GameBoyPocket | ConsoleModel::GameBoyLight => 0x01,
         ConsoleModel::GameBoyColor | ConsoleModel::GameBoyAdvance => {
             div_apu_phase_from_system_counter(system_counter)
-        }
-    }
-}
-
-const fn real_boot_power_on_system_counter(
-    console_model: ConsoleModel,
-    _revision: HardwareRevision,
-) -> u16 {
-    match console_model {
-        ConsoleModel::GameBoy | ConsoleModel::GameBoyPocket | ConsoleModel::GameBoyLight => {
-            DMG_FAMILY_REAL_BOOT_POWER_ON_SYSTEM_COUNTER
-        }
-        ConsoleModel::GameBoyColor | ConsoleModel::GameBoyAdvance => {
-            CGB_REAL_BOOT_POWER_ON_SYSTEM_COUNTER
         }
     }
 }
