@@ -104,6 +104,8 @@ pub(crate) fn run_command(
     let mut executed_tcycles = 0_u64;
     let mut completed_frames = 0_u32;
     let mut at_frame_origin = machine.at_frame_origin();
+    // DMG-family skip-boot enters the cartridge late on line 153. That VBlank tail draws nothing, so it does not count as a completed frame.
+    let mut visible_scanline_seen = machine.on_visible_scanline();
     let mut boot_rom_was_mapped = machine.is_boot_rom_mapped();
     let mut completed_frames_at_boot_handoff = None;
     let mut serial_byte_count = 0_usize;
@@ -160,7 +162,7 @@ pub(crate) fn run_command(
         }
 
         let now_at_frame_origin = machine.at_frame_origin();
-        if now_at_frame_origin && !at_frame_origin {
+        if now_at_frame_origin && !at_frame_origin && visible_scanline_seen {
             completed_frames += 1;
             if matches!(options.save_policy, SavePolicy::OnWrite)
                 && let Some(save_session) = &mut save_session
@@ -169,6 +171,7 @@ pub(crate) fn run_command(
             }
         }
         at_frame_origin = now_at_frame_origin;
+        visible_scanline_seen |= machine.on_visible_scanline();
     }
     let benchmark_elapsed = benchmark_started_at.map(|started_at| started_at.elapsed());
 

@@ -317,6 +317,13 @@ fn run_print_sequence(machine: &mut Machine<TraceSummaryBuffer>) {
     assert_eq!(serial_transfer_byte(machine, 0x00), 0x04);
 }
 
+/// DMG `SkipBoot` starts in the boot ROM handoff VBlank, so whole-frame expectations need the machine at a frame origin first.
+fn step_to_frame_origin(machine: &mut super::DesktopEmulationSession) {
+    while machine.ppu().ly() != 0 || machine.ppu().line_dot() != 0 {
+        machine.step_t_cycle();
+    }
+}
+
 fn dmg_skip_boot_summary_machine() -> Machine<TraceSummaryBuffer> {
     Machine::new_summary(
         MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),

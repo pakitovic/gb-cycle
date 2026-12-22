@@ -16,6 +16,7 @@ fn mode2_selection_on_the_live_machine_preserves_oam_order_and_caps_at_ten_entri
     }
     seed_oam_entry(&mut machine, 20, 8, 24, 0x99, 0);
 
+    step_until_position(&mut machine, 0, 0);
     for _ in 0..80 {
         machine.step_t_cycle();
     }
@@ -45,6 +46,7 @@ fn mode2_selection_uses_live_lcdc2_on_the_machine_timeline() {
     seed_oam_entry(&mut machine, 0, 0, 24, 0x10, 0);
     seed_oam_entry(&mut machine, 1, 1, 32, 0x11, 0);
 
+    step_until_position(&mut machine, 0, 0);
     machine.step_t_cycle();
     machine.step_t_cycle();
     assert!(machine.ppu().snapshot().selected_sprites.is_empty());

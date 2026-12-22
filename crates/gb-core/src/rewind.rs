@@ -517,6 +517,15 @@ mod tests {
         machine
     }
 
+    /// `SkipBoot` hands off late on line 153, so the first frame origin comes a few dots after startup.
+    fn test_machine_at_frame_origin() -> Machine {
+        let mut machine = test_machine();
+        while !machine_is_rewind_frame_boundary(&machine) {
+            machine.step_t_cycle();
+        }
+        machine
+    }
+
     fn test_machine_with_rom(rom: Vec<u8>) -> Machine {
         let mut machine = Machine::new(
             MachineConfig::new(ConsoleModel::GameBoy)
@@ -854,7 +863,7 @@ mod tests {
 
     #[test]
     fn frame_boundary_tracker_reports_frame_origin_crossings_without_recording_policy() {
-        let mut machine = test_machine();
+        let mut machine = test_machine_at_frame_origin();
         let mut tracker = MachineRewindFrameBoundaryTracker::new();
 
         assert!(machine_is_rewind_frame_boundary(&machine));
@@ -873,7 +882,7 @@ mod tests {
 
     #[test]
     fn frame_boundary_tracker_reports_ly_wraps_between_observations() {
-        let machine = test_machine();
+        let machine = test_machine_at_frame_origin();
         assert!(machine_is_rewind_frame_boundary(&machine));
 
         let mut dot_tracker = MachineRewindFrameBoundaryTracker {

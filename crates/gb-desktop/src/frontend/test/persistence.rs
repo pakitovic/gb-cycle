@@ -840,6 +840,7 @@ fn fast_forward_runtime_step_advances_multiple_emulated_frames() {
     harness.session.config.fast_forward.speed_multiplier = 4;
     harness.runtime.fast_forward_hotkey_active = true;
 
+    super::step_to_frame_origin(&mut harness.machine);
     let before_t_cycle = harness.machine.primary_machine().next_t_cycle().get();
     let (result, fast_forwarded_frames) = {
         let mut context = super::super::FrontendActionContext {

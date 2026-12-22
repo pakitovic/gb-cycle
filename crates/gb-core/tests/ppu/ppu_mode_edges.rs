@@ -139,6 +139,7 @@ fn entering_vblank_can_raise_vblank_and_mode1_stat_together() {
         .expect("NoMBC idle ROM should load");
 
     machine.write_bus(0xFF45, 0xFF);
+    step_until_position(&mut machine, 0, 0);
     step_until_line_dot(&mut machine, 80);
     machine.write_bus(0xFF41, 0x10);
     machine.write_bus(0xFF0F, 0x00);
