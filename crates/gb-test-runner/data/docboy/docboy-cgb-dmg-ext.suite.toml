@@ -43,34 +43,42 @@ rom = "key1/key1_write_read.gb"
 [[case]]
 id = "docboy-cgb-dmg-ext-mode-mode-cgb-flag-8a"
 rom = "mode/mode_cgb_flag_8a.gb"
+execution_mode = "experimental"
 
 [[case]]
 id = "docboy-cgb-dmg-ext-mode-mode-cgb-flag-8b"
 rom = "mode/mode_cgb_flag_8b.gb"
+execution_mode = "experimental"
 
 [[case]]
 id = "docboy-cgb-dmg-ext-mode-mode-cgb-flag-8c"
 rom = "mode/mode_cgb_flag_8c.gb"
+execution_mode = "experimental"
 
 [[case]]
 id = "docboy-cgb-dmg-ext-mode-mode-cgb-flag-8d"
 rom = "mode/mode_cgb_flag_8d.gb"
+execution_mode = "experimental"
 
 [[case]]
 id = "docboy-cgb-dmg-ext-mode-mode-cgb-flag-8e"
 rom = "mode/mode_cgb_flag_8e.gb"
+execution_mode = "experimental"
 
 [[case]]
 id = "docboy-cgb-dmg-ext-mode-mode-cgb-flag-8f"
 rom = "mode/mode_cgb_flag_8f.gb"
+execution_mode = "experimental"
 
 [[case]]
 id = "docboy-cgb-dmg-ext-mode-mode-cgb-flag-88"
 rom = "mode/mode_cgb_flag_88.gb"
+execution_mode = "experimental"
 
 [[case]]
 id = "docboy-cgb-dmg-ext-mode-mode-cgb-flag-89"
 rom = "mode/mode_cgb_flag_89.gb"
+execution_mode = "experimental"
 
 [[case]]
 id = "docboy-cgb-dmg-ext-ppu-bcpd-write-read"

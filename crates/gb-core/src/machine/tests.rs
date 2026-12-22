@@ -1466,7 +1466,7 @@ fn cgb_hdma_active_block_publishes_video_bus_conflict_to_cpu_vram_access() {
         MachineConfig::new(ConsoleModel::GameBoyColor).with_startup_mode(StartupMode::SkipBoot),
     );
     machine
-        .load_cartridge(build_cgb_native_test_rom(&[0x00, 0x00, 0x00]))
+        .load_cartridge(build_cgb_native_test_rom(&[0x18, 0xFE]))
         .expect("CGB native HDMA bus-conflict test ROM should load");
 
     for offset in 0..0x10u16 {
@@ -3421,6 +3421,46 @@ fn dmg_and_mgb_skip_boot_enter_line_153_at_the_real_boot_raster_position() {
         step_t_cycles(&mut machine, 60);
         let ppu = machine.ppu().snapshot();
         assert_eq!((ppu.ly, ppu.line_dot), (0, 0));
+    }
+}
+
+#[test]
+fn cgb_family_skip_boot_enters_vblank_at_the_real_boot_raster_position() {
+    // Measured at the `FF50` unmap edge of the verified `cgb0_boot.bin`, `cgb_boot.bin`, `cgbE_boot.bin`, and `cgb_agb*_boot.bin` images.
+    for (console_model, revision, extra_dots) in [
+        (ConsoleModel::GameBoyColor, HardwareRevision::CpuCgb0, 0),
+        (ConsoleModel::GameBoyColor, HardwareRevision::CpuCgbC, 0),
+        (ConsoleModel::GameBoyColor, HardwareRevision::CpuCgbE, 0),
+        (ConsoleModel::GameBoyAdvance, HardwareRevision::CpuAgb0, 4),
+        (ConsoleModel::GameBoyAdvance, HardwareRevision::CpuAgbA, 4),
+    ] {
+        for (rom, line, dot) in [
+            (build_cgb_native_test_rom(&[0x18, 0xFE]), 144, 164),
+            (
+                build_cgb_native_binary_zero_new_licensee_test_rom(&[0x18, 0xFE]),
+                144,
+                164,
+            ),
+            (build_dmg_compatible_test_rom(&[0x18, 0xFE]), 148, 352),
+        ] {
+            let mut machine = Machine::new(
+                MachineConfig::new(console_model)
+                    .with_revision(revision)
+                    .with_startup_mode(StartupMode::SkipBoot),
+            );
+            machine.load_cartridge(rom).expect("test ROM should load");
+
+            let ppu = machine.ppu().snapshot();
+            assert_eq!(
+                (ppu.ly, ppu.line_dot),
+                (line, dot + extra_dots),
+                "{revision:?}"
+            );
+            assert_eq!(ppu.mode, PpuAccessMode::VBlank);
+            assert_eq!(machine.read_bus(0xFF44), line);
+            assert_eq!(machine.read_bus(0xFF41), 0x81);
+            assert_eq!(machine.read_bus(0xFF0F), 0xE1);
+        }
     }
 }
 
