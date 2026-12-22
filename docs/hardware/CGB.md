@@ -70,7 +70,7 @@ CGB-only MMIO must be routed through typed owners, not through generic `FFxx` st
 
 - CGB and AGB CGB-compatible `RealBoot` map firmware through the non-contiguous CGB windows `0000-00FF` and `0200-08FF`, while `0100-01FF` remains cartridge/header-visible until boot unmaps.
 - CGB and AGB CGB-compatible `RealBoot` do not preselect native or compatibility mode before firmware executes. The boot ROM writes `KEY0`; the `FF50` handoff locks the boot-written value and updates machine, bus, speed, and PPU operating-mode state together.
-- `SkipBoot` and `CustomBoot` synthesize centralized post-boot CGB state from the cartridge header and startup policy. Header-aware CPU registers, timer/DIV buckets, palette seed, `KEY0` lock state, CGB memory residue, wave RAM policy, and custom-boot raster phase belong in [`BOOT-ROM.md`](BOOT-ROM.md), not in local runner overlays.
+- `SkipBoot` and `CustomBoot` synthesize centralized post-boot CGB state from the cartridge header and startup policy. Header-aware CPU registers, timer/DIV buckets, palette seed, `KEY0` lock state, CGB memory residue, wave RAM policy, and the header-derived raster phase belong in [`BOOT-ROM.md`](BOOT-ROM.md), not in local runner overlays.
 - Direct-start CGB-family mode selection uses the canonical parsed cartridge header and heuristic policy, not ad hoc reads of raw `0x0143` in unrelated subsystems. AGB direct start additionally sets `B.bit0` for GBA-enhanced software detection while keeping `C=0`.
 
 ## APU, serial, infrared, and link contract

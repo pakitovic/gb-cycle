@@ -192,7 +192,7 @@ fn cgb_custom_boot_uses_cartridge_entry_timer_and_raster_phase() {
 
     assert_eq!(machine.timer().snapshot().system_counter, 0x1E98);
     assert_eq!(machine.ppu().snapshot().ly, 0x90);
-    assert_eq!(machine.ppu().snapshot().line_dot, 173);
+    assert_eq!(machine.ppu().snapshot().line_dot, 164);
 }
 
 #[test]
@@ -3465,7 +3465,7 @@ fn cgb_family_skip_boot_enters_vblank_at_the_real_boot_raster_position() {
 }
 
 #[test]
-fn cgb_family_skip_boot_matches_the_real_boot_handoff_for_varied_headers() {
+fn cgb_family_direct_boot_matches_the_real_boot_handoff_for_varied_headers() {
     // Divider and raster measured at the `FF50` unmap edge by running these same headers through `RealBoot` with the verified boot ROM of each revision; firmware is not committed, so the results are pinned here. Columns: revision, CGB flag, old licensee, new licensee, first and fourth title bytes, system counter, raster line and dot.
     type HeaderCase = (HardwareRevision, u8, u8, [u8; 2], [u8; 2], u16, (u8, u16));
     #[rustfmt::skip]
@@ -3516,29 +3516,45 @@ fn cgb_family_skip_boot_matches_the_real_boot_handoff_for_varied_headers() {
         rom[0x0144..0x0146].copy_from_slice(&new_licensee);
         rom[0x014B] = old_licensee;
 
-        let mut machine = Machine::new(
-            MachineConfig::new(console_model)
-                .with_revision(revision)
-                .with_startup_mode(StartupMode::SkipBoot),
-        );
-        machine.load_cartridge(rom).expect("test ROM should load");
+        let mut entry_states = Vec::new();
+        for startup_mode in [StartupMode::SkipBoot, StartupMode::CustomBoot] {
+            let mut machine = Machine::new(
+                MachineConfig::new(console_model)
+                    .with_revision(revision)
+                    .with_startup_mode(startup_mode),
+            );
+            machine
+                .load_cartridge(rom.clone())
+                .expect("test ROM should load");
 
-        let ppu = machine.ppu().snapshot();
+            let ppu = machine.ppu().snapshot();
+            let case = format!("header case {index}, {startup_mode:?}");
+            assert_eq!(
+                (
+                    machine.timer().snapshot().system_counter,
+                    (ppu.ly, ppu.line_dot)
+                ),
+                (counter, raster),
+                "{case}"
+            );
+            assert_eq!(machine.read_bus(0xFF44), raster.0, "{case}");
+            assert_eq!(machine.read_bus(0xFF41), 0x81, "{case}");
+            entry_states.push((
+                machine.cpu().snapshot(),
+                machine.ppu().snapshot(),
+                machine.apu().snapshot(),
+                machine.timer().snapshot(),
+            ));
+        }
         assert_eq!(
-            (
-                machine.timer().snapshot().system_counter,
-                (ppu.ly, ppu.line_dot)
-            ),
-            (counter, raster),
-            "header case {index}"
+            entry_states[0], entry_states[1],
+            "header case {index}: both direct-start modes must enter in the same state"
         );
-        assert_eq!(machine.read_bus(0xFF44), raster.0, "header case {index}");
-        assert_eq!(machine.read_bus(0xFF41), 0x81, "header case {index}");
     }
 }
 
 #[test]
-fn custom_boot_uses_the_boot_rom_raster_handoff_only_on_dmg0() {
+fn dmg_family_custom_boot_uses_the_boot_rom_raster_handoff_only_on_dmg0() {
     let handheld = MachineConfig::new(ConsoleModel::GameBoy);
     let sgb = MachineConfig::new(ConsoleModel::GameBoy).with_sgb_profile(SgbHostProfile::SgbNtsc);
     let dmg0 = handheld.clone().with_revision(HardwareRevision::DmgCpu0);

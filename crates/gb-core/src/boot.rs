@@ -892,16 +892,19 @@ impl BootController {
         Some(self.build_skip_boot_state(cartridge, io, apu, system_counter))
     }
 
-    /// Raster position at which the boot ROM hands off to the cartridge, for the `SkipBoot` profiles.
+    /// Raster position at which the boot ROM hands off to the cartridge, for the direct-start profiles that model it.
     ///
-    /// DMG0 also uses it for `CustomBoot`. The other `CustomBoot` profiles keep their direct-start raster.
+    /// Every `SkipBoot` profile does. `CustomBoot` does on the CGB family and DMG0; its later-DMG, MGB, and SGB profiles keep the synthetic line `0`, dot `0` raster.
     pub(crate) fn skip_boot_raster_position(
         &self,
         cartridge: Option<&CartridgeSlot>,
     ) -> Option<PpuRasterPosition> {
         let dmg0 = self.revision == HardwareRevision::DmgCpu0 && self.sgb_profile.is_none();
-        let models_handoff = self.startup_mode == StartupMode::SkipBoot
-            || (dmg0 && self.startup_mode == StartupMode::CustomBoot);
+        let models_handoff = match self.startup_mode {
+            StartupMode::SkipBoot => true,
+            StartupMode::CustomBoot => dmg0 || self.console_model.is_cgb_family(),
+            StartupMode::RealBoot => false,
+        };
         if !models_handoff {
             return None;
         }

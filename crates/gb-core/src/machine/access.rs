@@ -260,11 +260,6 @@ impl<S: TraceSink> Machine<S> {
                 // DMG-family CustomBoot exposes reset-facing PPU publication only through CPU-bus reads; ordinary SkipBoot keeps the plain cartridge-entry HWIO snapshot used by Mooneye boot_hwio.
                 self.ppu.apply_dmg_skip_boot_stat_irq_startup_phase();
             }
-            if self.config.console_model.is_cgb_family()
-                && self.config.startup_mode == StartupMode::CustomBoot
-            {
-                self.ppu.apply_cgb_custom_boot_entry_phase();
-            }
             if let Some(position) = self.boot.skip_boot_raster_position(Some(&self.cartridge)) {
                 self.ppu.apply_skip_boot_raster_position(position);
             }
