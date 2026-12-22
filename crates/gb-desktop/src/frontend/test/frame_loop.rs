@@ -192,6 +192,7 @@ fn step_until_next_frame_releases_pending_mbc3_ticks_during_emulation() {
         .expect("MBC3 RTC cartridge should load");
     machine.advance_cartridge_rtc_crystal_ticks(32_767);
     harness.machine = super::super::DesktopEmulationSession::new_single(machine);
+    super::step_to_frame_origin(&mut harness.machine);
     harness.runtime.rtc_sync = super::super::HostRtcSync::new(SystemTime::now());
     harness.runtime.rtc_sync.pending_mbc3_clock_ticks = 1;
 
@@ -322,6 +323,7 @@ fn step_until_next_frame_returns_profile_requests_for_sampled_frames() {
         },
     );
     harness.performance_counter.presented_frames_total = 1;
+    super::step_to_frame_origin(&mut harness.machine);
     let FrontendHarness {
         event_pump,
         canvas,

@@ -1,3 +1,4 @@
+use crate::framebuffer::FRAMEBUFFER_HEIGHT;
 use gb_core::{
     CartridgeDiagnostic, CartridgeLoadError, CartridgePersistentStateError, CartridgeSlot,
     JoypadButton, Machine, MachineConfig, MachineSaveState, MachineSaveStateRestoreError,
@@ -61,6 +62,13 @@ impl CliMachine {
         match self {
             Self::Buffered(machine) => machine.ppu().ly() == 0 && machine.ppu().line_dot() == 0,
             Self::Summary(machine) => machine.ppu().ly() == 0 && machine.ppu().line_dot() == 0,
+        }
+    }
+
+    pub(crate) fn on_visible_scanline(&self) -> bool {
+        match self {
+            Self::Buffered(machine) => usize::from(machine.ppu().ly()) < FRAMEBUFFER_HEIGHT,
+            Self::Summary(machine) => usize::from(machine.ppu().ly()) < FRAMEBUFFER_HEIGHT,
         }
     }
 

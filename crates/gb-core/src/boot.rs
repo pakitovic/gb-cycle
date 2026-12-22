@@ -890,13 +890,22 @@ impl BootController {
         Some(self.build_skip_boot_state(cartridge, io, apu, system_counter))
     }
 
-    /// Raster position at which the SGB/SGB2 boot ROM hands off to the cartridge, for the `SkipBoot` startup path only.
-    pub(crate) fn sgb_skip_boot_raster_position(
+    /// Raster position at which the boot ROM hands off to the cartridge, for the DMG-family `SkipBoot` profiles that model it.
+    ///
+    /// DMG0 keeps its own direct-boot publication phase and CGB-family models keep their direct-start raster.
+    pub(crate) fn skip_boot_raster_position(
         &self,
         cartridge: Option<&CartridgeSlot>,
     ) -> Option<PpuRasterPosition> {
-        (self.sgb_profile.is_some() && self.startup_mode == StartupMode::SkipBoot)
-            .then(|| sgb_direct_start_raster_position(cartridge))
+        if self.startup_mode != StartupMode::SkipBoot || !self.console_model.is_dmg_family() {
+            return None;
+        }
+
+        if self.sgb_profile.is_some() {
+            return Some(sgb_direct_start_raster_position(cartridge));
+        }
+
+        (self.revision != HardwareRevision::DmgCpu0).then_some(DMG_BOOT_HANDOFF_RASTER_POSITION)
     }
 
     pub fn snapshot(&self) -> BootSnapshot {
@@ -1451,6 +1460,11 @@ const CGB_NATIVE_BINARY_ZERO_NEW_LICENSEE_DIRECT_BOOT_SYSTEM_COUNTER: u16 = 0x1E
 const CGB_NATIVE_BINARY_ZERO_NEW_LICENSEE_HANDOFF_CORRECTION_T_CYCLES: u16 = 24;
 const OLD_LICENSEE_NINTENDO: u8 = 0x01;
 const OLD_LICENSEE_USE_NEW_LICENSEE_CODE: u8 = 0x33;
+/// Internal raster position at the `FF50` unmap edge of `dmg_boot.bin` and `mgb_boot.bin`. Unlike the SGB transfer, their duration does not depend on the cartridge header.
+const DMG_BOOT_HANDOFF_RASTER_POSITION: PpuRasterPosition = PpuRasterPosition {
+    ly: 153,
+    line_dot: 392,
+};
 const DMG_FAMILY_REAL_BOOT_POWER_ON_SYSTEM_COUNTER: u16 = 0x0064;
 const DMG_FAMILY_REAL_BOOT_POWER_ON_SERIAL_CLOCK_COUNTER: u16 = 0x0068;
 const CGB_REAL_BOOT_POWER_ON_SYSTEM_COUNTER: u16 = 0xFFFB;

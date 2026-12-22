@@ -335,6 +335,7 @@ fn live_machine_bus_access_uses_the_current_ppu_mode_from_the_raster_state() {
         MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
     );
 
+    step_until_position(&mut machine, 0, 0);
     machine.step_t_cycle();
     assert_eq!(machine.ppu().snapshot().mode, PpuAccessMode::OamScan);
     assert_eq!(machine.read_bus(0xFE00), 0xFF);
@@ -357,11 +358,15 @@ fn skip_boot_ppu_state_continues_from_the_published_snapshot_on_the_shared_timel
 
     let startup = machine.ppu().snapshot();
     assert_eq!(startup.mode, PpuAccessMode::VBlank);
-    assert_eq!(startup.ly, 0);
-    assert_eq!(startup.line_dot, 0);
+    assert_eq!(startup.ly, 153);
+    assert_eq!(startup.line_dot, 392);
+    assert_eq!(machine.read_bus(0xFF44), 0x00);
+    assert_eq!(machine.read_bus(0xFF41), 0x85);
     assert_eq!(startup.lcd_state, PpuLcdState::Enabled);
     assert_eq!(startup.visible_output, PpuVisibleOutputState::Driving);
 
+    step_until_position(&mut machine, 0, 0);
+    assert_eq!(machine.scheduler().next_t_cycle().get(), 64);
     machine.step_t_cycle();
 
     let after_first_dot = machine.ppu().snapshot();
@@ -382,6 +387,7 @@ fn bg_only_mode3_produces_visible_pixels_from_vram_on_the_machine_timeline() {
     seed_bg_tilemap_entry(&mut machine, 0, 0, 0);
     seed_bg_tilemap_entry(&mut machine, 1, 0, 1);
 
+    step_until_position(&mut machine, 0, 0);
     step_until_line_dot(&mut machine, 252);
 
     let snapshot = machine.ppu().snapshot();
@@ -424,6 +430,7 @@ fn scx_discard_keeps_vram_blocked_until_the_variable_mode3_end() {
     machine.write_bus(0x8000, 0x12);
     machine.write_bus(0xFF43, 0x07);
 
+    step_until_position(&mut machine, 0, 0);
     step_until_line_dot(&mut machine, 252);
 
     let extended_drawing = machine.ppu().snapshot();
@@ -454,6 +461,7 @@ fn window_starts_mid_scanline_on_the_live_machine_without_recomputing_the_bg_pre
     seed_bg_tilemap_entry(&mut machine, 0, 0, 0);
     seed_window_tilemap_entry(&mut machine, 0, 0, 1);
 
+    step_until_position(&mut machine, 0, 0);
     step_until_line_dot(&mut machine, 270);
 
     let snapshot = machine.ppu().snapshot();
@@ -512,6 +520,7 @@ fn live_machine_obj_fetch_stretches_mode3_and_keeps_vram_blocked_until_hblank() 
     seed_bg_tile_row(&mut machine, 0, 0, 0x00, 0xFF);
     machine.write_bus(0xFF40, 0x82);
 
+    step_until_position(&mut machine, 0, 0);
     step_until_line_dot(&mut machine, 252);
 
     let drawing = machine.ppu().snapshot();
