@@ -1,8 +1,6 @@
 use super::snapshot::*;
 use super::*;
 
-const CGB_BOOT_ENTRY_LINE_DOT: u16 = 173;
-
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct PpuMode3LiveBackgroundWriteRoute {
     register: PpuMode3LiveBackgroundRegister,
@@ -1028,15 +1026,6 @@ impl Ppu {
             self.startup_mode_latch = None;
             // The boot ROM enabled the LCD, and its raster phase lasts until the LCD turns off.
             self.stat_state.lcd_restart_raster_phase_active = true;
-            self.stat_state.irq_line = self.compute_stat_irq_line(false);
-        }
-    }
-
-    pub(crate) fn apply_cgb_custom_boot_entry_phase(&mut self) {
-        if self.console_model.is_cgb_family() && self.lcd_state.is_enabled() {
-            self.ly = VISIBLE_SCANLINES;
-            self.line_dot = CGB_BOOT_ENTRY_LINE_DOT;
-            self.startup_mode_latch = None;
             self.stat_state.irq_line = self.compute_stat_irq_line(false);
         }
     }
