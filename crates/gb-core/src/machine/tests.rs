@@ -3146,6 +3146,85 @@ fn sgb_real_boot_handoff_does_not_let_boot_packets_absorb_cartridge_commands() {
 }
 
 #[test]
+fn sgb_real_boot_handoff_reads_follow_the_live_raster() {
+    // Firmware is not committed, so this synthetic image reproduces only the SGB handoff phase: enable the LCD, wait for line 153, and unmap through `FF50` near the dot range measured with the verified `sgb_boot.bin`.
+    let mut boot_rom = vec![0x00; 0x100];
+    boot_rom[..0x12].copy_from_slice(&[
+        0x3E, 0x91, // ld a, $91
+        0xE0, 0x40, // ldh [$FF40], a
+        0xF0, 0x44, // ldh a, [$FF44]
+        0xFE, 0x98, // cp 152
+        0x20, 0xFA, // jr nz, -6
+        0x06, 0x21, // ld b, 33
+        0x05, // dec b
+        0x20, 0xFD, // jr nz, -3
+        0xC3, 0xFC, 0x00, // jp $00FC
+    ]);
+    boot_rom[0xFC..].copy_from_slice(&[
+        0x3E, 0x01, // ld a, 1
+        0xE0, 0x50, // ldh [$FF50], a
+    ]);
+
+    for ((profile, asset), nops) in [
+        (SgbHostProfile::SgbNtsc, BootRomAssetKind::Sgb),
+        (SgbHostProfile::Sgb2Ntsc, BootRomAssetKind::Sgb2),
+    ]
+    .into_iter()
+    .flat_map(|profile| (0..3).map(move |nops| (profile, nops)))
+    {
+        // The publication table only affects CPU bus reads, so the cartridge polls `LY` itself: xor a, then an unrolled run of ldh a, [$FF44]. Each poll takes three M-cycles, so three phases cover every M-cycle.
+        let mut rom = build_sgb_test_rom(&[0xC3, 0x50, 0x01]); // jp $0150
+        rom[0x0150] = 0xAF;
+        rom[0x0151..][..nops].fill(0x00);
+        for poll in rom[0x0151 + nops..].as_chunks_mut::<2>().0[..160].iter_mut() {
+            *poll = [0xF0, 0x44];
+        }
+
+        let assets = BootRomAssets::none()
+            .with_asset_bytes(asset, boot_rom.clone())
+            .expect("synthetic SGB boot ROM image should validate");
+        let mut machine = Machine::new_summary(
+            MachineConfig::new(ConsoleModel::GameBoy)
+                .with_sgb_profile(profile)
+                .with_startup_mode(StartupMode::RealBoot)
+                .with_boot_rom_assets(assets),
+        );
+        machine
+            .load_cartridge(rom)
+            .expect("supported SGB NoMBC image should load");
+
+        for _ in 0..200_000 {
+            if !machine.boot().is_boot_rom_mapped() {
+                break;
+            }
+            machine.step_t_cycle();
+        }
+        assert!(!machine.boot().is_boot_rom_mapped());
+        let handoff = machine.ppu().snapshot();
+        assert_eq!(handoff.ly, 153, "{profile:?}");
+        assert!(
+            (132..=160).contains(&handoff.line_dot),
+            "{profile:?} handoff dot {}",
+            handoff.line_dot
+        );
+
+        // Skip the jump and xor a, then stop inside the unrolled polls, before the raster reaches line 4.
+        for _ in 0..24 {
+            machine.step_t_cycle();
+        }
+        let mut published = Vec::new();
+        for _ in 0..456 * 4 {
+            machine.step_t_cycle();
+            let ly = machine.cpu().snapshot().registers.a;
+            if published.last() != Some(&ly) {
+                published.push(ly);
+            }
+        }
+        assert_eq!(published, [0, 1, 2, 3], "{profile:?} phase {nops}");
+    }
+}
+
+#[test]
 fn sgb_skip_boot_divider_phase_matches_real_boot_handoff_for_varied_headers() {
     // Expected counters were measured at the `FF50` unmap edge by running these same images through `RealBoot` with the verified `sgb_boot.bin`; firmware is not committed, so the results are pinned here.
     type HeaderByte = fn(u16) -> u8;
