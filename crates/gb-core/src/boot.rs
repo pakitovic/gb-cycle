@@ -829,6 +829,7 @@ impl BootController {
         let mut io =
             verified_boot_entry_io_snapshot(self.console_model, self.revision, self.sgb_profile);
         io.div = div_from_system_counter(system_counter);
+        self.apply_cgb_handoff_raster_io(cartridge, &mut io);
         let apu = build_verified_boot_entry_apu_state(
             self.console_model,
             self.revision,
@@ -885,14 +886,15 @@ impl BootController {
         let mut io =
             synthetic_skip_boot_io_snapshot(self.console_model, self.revision, self.sgb_profile);
         io.div = div_from_system_counter(system_counter);
+        self.apply_cgb_handoff_raster_io(cartridge, &mut io);
         let apu = build_skip_boot_apu_state(self.console_model, self.revision, system_counter, io);
 
         Some(self.build_skip_boot_state(cartridge, io, apu, system_counter))
     }
 
-    /// Raster position at which the boot ROM hands off to the cartridge, for the DMG-family `SkipBoot` profiles.
+    /// Raster position at which the boot ROM hands off to the cartridge, for the `SkipBoot` profiles.
     ///
-    /// DMG0 also uses it for `CustomBoot`. CGB-family models and the other `CustomBoot` profiles keep their direct-start raster.
+    /// DMG0 also uses it for `CustomBoot`. The other `CustomBoot` profiles keep their direct-start raster.
     pub(crate) fn skip_boot_raster_position(
         &self,
         cartridge: Option<&CartridgeSlot>,
@@ -900,8 +902,15 @@ impl BootController {
         let dmg0 = self.revision == HardwareRevision::DmgCpu0 && self.sgb_profile.is_none();
         let models_handoff = self.startup_mode == StartupMode::SkipBoot
             || (dmg0 && self.startup_mode == StartupMode::CustomBoot);
-        if !models_handoff || !self.console_model.is_dmg_family() {
+        if !models_handoff {
             return None;
+        }
+
+        if self.console_model.is_cgb_family() {
+            return Some(cgb_direct_start_raster_position(
+                self.console_model,
+                cartridge.and_then(CartridgeSlot::header),
+            ));
         }
 
         if self.sgb_profile.is_some() {
@@ -913,6 +922,20 @@ impl BootController {
         } else {
             DMG_BOOT_HANDOFF_RASTER_POSITION
         })
+    }
+
+    /// The CGB-family boot ROMs hand off inside VBlank on a header-dependent line, so `LY` and `STAT` follow the raster position.
+    fn apply_cgb_handoff_raster_io(
+        &self,
+        cartridge: Option<&CartridgeSlot>,
+        io: &mut BootIoSnapshot,
+    ) {
+        if self.console_model.is_cgb_family()
+            && let Some(position) = self.skip_boot_raster_position(cartridge)
+        {
+            io.ly = position.ly;
+            io.stat = CGB_BOOT_HANDOFF_STAT;
+        }
     }
 
     pub fn snapshot(&self) -> BootSnapshot {
@@ -1479,6 +1502,20 @@ const DMG0_BOOT_HANDOFF_RASTER_POSITION: PpuRasterPosition = PpuRasterPosition {
     ly: 145,
     line_dot: 92,
 };
+/// Internal raster position at the `FF50` unmap edge of `cgb0_boot.bin`, `cgb_boot.bin`, and `cgbE_boot.bin` for native CGB headers. The boot ROM waits for VBlank after the header-dependent work, so every native header hands off at the same position.
+const CGB_NATIVE_BOOT_HANDOFF_RASTER_POSITION: PpuRasterPosition = PpuRasterPosition {
+    ly: 144,
+    line_dot: 164,
+};
+/// Internal raster position at the `FF50` unmap edge of the same images for DMG-compatible headers whose title does not select a dedicated compatibility palette, the bucket that `CGB_DEFAULT_DIRECT_BOOT_SYSTEM_COUNTER` models.
+const CGB_DMG_COMPATIBLE_BOOT_HANDOFF_RASTER_POSITION: PpuRasterPosition = PpuRasterPosition {
+    ly: 148,
+    line_dot: 352,
+};
+// `cgb_agb0_boot.bin` and `cgb_agb_boot.bin` execute one extra M-cycle (`INC B`) before the handoff.
+const AGB_BOOT_HANDOFF_EXTRA_DOTS: u16 = 4;
+// VBlank with `LYC=$00` not matching.
+const CGB_BOOT_HANDOFF_STAT: u8 = 0x81;
 const DMG_FAMILY_REAL_BOOT_POWER_ON_SYSTEM_COUNTER: u16 = 0x0004;
 const DMG_FAMILY_REAL_BOOT_POWER_ON_SERIAL_CLOCK_COUNTER: u16 = 0x0008;
 const CGB_REAL_BOOT_POWER_ON_SYSTEM_COUNTER: u16 = 0xFFFB;
@@ -1615,6 +1652,22 @@ fn agb_direct_start_system_counter(header: Option<&CartridgeHeader>) -> u16 {
     }
 
     cgb_direct_start_system_counter(Some(header))
+}
+
+fn cgb_direct_start_raster_position(
+    console_model: ConsoleModel,
+    header: Option<&CartridgeHeader>,
+) -> PpuRasterPosition {
+    let mut position = if header.is_some_and(|header| header.cgb_flag.enables_cgb_native_mode()) {
+        CGB_NATIVE_BOOT_HANDOFF_RASTER_POSITION
+    } else {
+        CGB_DMG_COMPATIBLE_BOOT_HANDOFF_RASTER_POSITION
+    };
+    if console_model == ConsoleModel::GameBoyAdvance {
+        position.line_dot += AGB_BOOT_HANDOFF_EXTRA_DOTS;
+    }
+
+    position
 }
 
 pub(crate) fn cgb_real_boot_handoff_correction_t_cycles(header: Option<&CartridgeHeader>) -> u16 {

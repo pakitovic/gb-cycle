@@ -61,7 +61,26 @@ fn cgb_native_machine() -> Machine {
     machine
         .load_cartridge(rom)
         .expect("CGB native test ROM should load");
+    step_until_first_frame_origin(&mut machine);
     machine
+}
+
+/// The boot ROM hands off to the cartridge inside VBlank, so the first visible line starts some lines later.
+fn step_until_first_frame_origin(machine: &mut Machine) {
+    let mut stepped_t_cycles = 0u32;
+    while (
+        machine.ppu().snapshot().ly,
+        machine.ppu().snapshot().line_dot,
+    ) != (0, 0)
+    {
+        machine.step_t_cycle();
+        stepped_t_cycles += 1;
+        assert!(
+            stepped_t_cycles < 5_000,
+            "did not reach the first frame origin in time; last snapshot={:?}",
+            machine.ppu().snapshot()
+        );
+    }
 }
 
 fn cgb_dmg_ext_machine() -> Machine {
@@ -121,7 +140,13 @@ fn write_cgb_vram_bank(machine: &mut Machine, bank: u8, address: u16, value: u8)
 }
 
 fn run_live_bgp_write_prefix(config: MachineConfig) -> (Vec<u8>, Vec<u8>) {
+    let mut rom = build_test_rom(&[0x18, 0xFE], 0x00);
+    rom[0x0143] = 0x00;
     let mut machine = Machine::new(config);
+    machine
+        .load_cartridge(rom)
+        .expect("DMG-compatible test ROM should load");
+    step_until_first_frame_origin(&mut machine);
     machine.write_bus(0xFF40, 0x91);
     machine.write_bus(0xFF42, 0x00);
     machine.write_bus(0xFF43, 0x00);
