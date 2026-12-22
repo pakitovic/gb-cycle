@@ -1,4 +1,4 @@
-use crate::model::ConsoleModel;
+use crate::model::{ConsoleModel, HardwareRevision};
 use crate::speed::CgbSpeedMode;
 
 use super::super::common::{
@@ -33,6 +33,7 @@ impl Channel2State {
         register: Channel2Register,
         value: u8,
         console_model: ConsoleModel,
+        revision: HardwareRevision,
         speed_mode: CgbSpeedMode,
         next_frame_sequencer_step: u8,
     ) {
@@ -40,9 +41,13 @@ impl Channel2State {
             Channel2Register::Nr21 => self.write_nr21(value),
             Channel2Register::Nr22 => self.write_nr22(value, console_model),
             Channel2Register::Nr23 => self.write_nr23(value, console_model),
-            Channel2Register::Nr24 => {
-                self.write_nr24(value, console_model, speed_mode, next_frame_sequencer_step)
-            }
+            Channel2Register::Nr24 => self.write_nr24(
+                value,
+                console_model,
+                revision,
+                speed_mode,
+                next_frame_sequencer_step,
+            ),
         }
     }
 
@@ -93,6 +98,7 @@ impl Channel2State {
         &mut self,
         value: u8,
         console_model: ConsoleModel,
+        revision: HardwareRevision,
         speed_mode: CgbSpeedMode,
         next_frame_sequencer_step: u8,
     ) {
@@ -117,8 +123,8 @@ impl Channel2State {
         }
 
         self.pulse.length_enabled = write_plan.context.length_enabled;
-        self.pulse.apply_extra_length_clocking_on_enable(
-            console_model,
+        self.pulse.apply_extra_length_clocking_on_nrx4_write(
+            revision,
             write_plan.was_length_enabled,
             write_plan.context.next_step_clocks_length,
             write_plan.context.trigger,

@@ -362,7 +362,12 @@ fn dmg_channel_3_retrigger_corrupts_wave_ram_byte_zero_two_t_cycles_before_the_n
     channel.sample_index = 1;
     channel.period_timer = 2;
 
-    channel.write_nr34(CHANNEL_TRIGGER_BIT, ConsoleModel::GameBoy, 0);
+    channel.write_nr34(
+        CHANNEL_TRIGGER_BIT,
+        ConsoleModel::GameBoy,
+        HardwareRevision::DmgCpuC,
+        0,
+    );
 
     assert_eq!(channel.wave_ram[0], 0x11);
     assert_eq!(channel.wave_ram[1], 0x11);
@@ -380,7 +385,12 @@ fn dmg_channel_3_retrigger_corrupts_wave_ram_from_the_next_aligned_four_byte_blo
     channel.sample_index = 7;
     channel.period_timer = 2;
 
-    channel.write_nr34(CHANNEL_TRIGGER_BIT, ConsoleModel::GameBoy, 0);
+    channel.write_nr34(
+        CHANNEL_TRIGGER_BIT,
+        ConsoleModel::GameBoy,
+        HardwareRevision::DmgCpuC,
+        0,
+    );
 
     assert_eq!(channel.wave_ram[0], 0x44);
     assert_eq!(channel.wave_ram[1], 0x55);
@@ -398,7 +408,12 @@ fn channel_3_retrigger_corruption_is_gated_to_dmg_family_behavior() {
     channel.sample_index = 7;
     channel.period_timer = 2;
 
-    channel.write_nr34(CHANNEL_TRIGGER_BIT, ConsoleModel::GameBoyColor, 0);
+    channel.write_nr34(
+        CHANNEL_TRIGGER_BIT,
+        ConsoleModel::GameBoyColor,
+        HardwareRevision::CpuCgbE,
+        0,
+    );
 
     assert_eq!(
         channel.wave_ram,
@@ -419,7 +434,12 @@ fn dmg_channel_3_retrigger_corruption_requires_the_two_t_cycle_window() {
     channel.sample_index = 7;
     channel.period_timer = 1;
 
-    channel.write_nr34(CHANNEL_TRIGGER_BIT, ConsoleModel::GameBoy, 0);
+    channel.write_nr34(
+        CHANNEL_TRIGGER_BIT,
+        ConsoleModel::GameBoy,
+        HardwareRevision::DmgCpuC,
+        0,
+    );
 
     assert_eq!(
         channel.wave_ram,
