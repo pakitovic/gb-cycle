@@ -156,14 +156,88 @@ fn agb_unusable_extra_oam_reads_use_the_cgb_e_address_derived_values() {
 }
 
 #[test]
-fn cgb_c_unusable_extra_oam_keeps_deferred_revision_placeholder() {
-    let mut bus = Bus::new_with_revision(ConsoleModel::GameBoyColor, HardwareRevision::CpuCgbC);
+fn cgb_0_to_c_extra_oam_ignores_address_bits_3_and_4() {
+    for revision in [
+        HardwareRevision::CpuCgb0,
+        HardwareRevision::CpuCgbA,
+        HardwareRevision::CpuCgbB,
+        HardwareRevision::CpuCgbC,
+    ] {
+        let mut bus = Bus::new_with_revision(ConsoleModel::GameBoyColor, revision);
+
+        // `which.gb` sequence: the FEB8 write lands on the FEA0 byte.
+        bus.write(0xFEA0, 0x55);
+        bus.write(0xFEB8, 0x44);
+        bus.write(0xFEC7, 0x12);
+        bus.write(0xFEFF, 0x34);
+
+        for address in [0xFEA0, 0xFEA8, 0xFEB0, 0xFEB8] {
+            assert_eq!(bus.read(address), 0x44, "{revision:?} {address:#06x}");
+        }
+        assert_eq!(bus.read(0xFEDF), 0x12, "{revision:?}");
+        assert_eq!(bus.read(0xFEE7), 0x34, "{revision:?}");
+        assert_eq!(bus.read(0xFEA1), EXTRA_OAM_POWER_ON_VALUE, "{revision:?}");
+    }
+}
+
+#[test]
+fn cgb_d_extra_oam_folds_only_the_upper_four_rows() {
+    let mut bus = Bus::new_with_revision(ConsoleModel::GameBoyColor, HardwareRevision::CpuCgbD);
 
     bus.write(0xFEA0, 0x55);
+    bus.write(0xFEB8, 0x44);
+    bus.write(0xFEC3, 0x12);
 
-    let descriptor = bus.describe_unusable_area(0xFEA0).unwrap();
-    assert_eq!(descriptor.runtime_fallback_read_value(), BLOCKED_READ_VALUE);
-    assert_eq!(bus.read(0xFEA0), BLOCKED_READ_VALUE);
+    assert_eq!(bus.read(0xFEA0), 0x55);
+    assert_eq!(bus.read(0xFEB8), 0x44);
+    for address in [0xFEC3, 0xFED3, 0xFEE3, 0xFEF3] {
+        assert_eq!(bus.read(address), 0x12, "address {address:#06x}");
+    }
+    assert_eq!(bus.read(0xFEB3), EXTRA_OAM_POWER_ON_VALUE);
+}
+
+#[test]
+fn cgb_extra_oam_storage_is_not_reachable_while_oam_is_blocked() {
+    let bus = Bus::new_with_revision(ConsoleModel::GameBoyColor, HardwareRevision::CpuCgbD);
+    let ppu_blocked =
+        BusArbitrationState::default().with_ppu(PpuBusState::lcd_enabled(PpuAccessMode::Drawing));
+    let dma_blocked = BusArbitrationState::default().with_dma(DmaBusState::video_bus_blocked(
+        Some(DmaMemoryRegionImpact::Oam),
+    ));
+
+    for (state, reason) in [
+        (ppu_blocked, BusBlockReason::UnusableRegionDuringOamBlock),
+        (
+            dma_blocked,
+            BusBlockReason::UnusableRegionDuringDmaVideoBusConflict,
+        ),
+    ] {
+        assert_eq!(
+            bus.resolve_access(BusAccessKind::Write, 0xFEA0, &state, None)
+                .disposition(),
+            BusAccessDisposition::IgnoredWrite { reason }
+        );
+        assert_eq!(
+            bus.resolve_access(BusAccessKind::Read, 0xFEA0, &state, None)
+                .disposition(),
+            BusAccessDisposition::BlockedRead {
+                value: BLOCKED_READ_VALUE,
+                reason,
+            }
+        );
+    }
+}
+
+#[test]
+fn cgb_extra_oam_round_trips_through_bus_save_state() {
+    let mut bus = Bus::new_with_revision(ConsoleModel::GameBoyColor, HardwareRevision::CpuCgbD);
+    bus.write(0xFEA5, 0x5A);
+    let state = bus.capture_save_state();
+    bus.write(0xFEA5, 0x00);
+
+    bus.restore_save_state(&state);
+
+    assert_eq!(bus.read(0xFEA5), 0x5A);
 }
 
 #[test]

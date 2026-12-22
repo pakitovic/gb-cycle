@@ -39,10 +39,13 @@ const CGB_WRAM_LEN: usize = 0x8000;
 #[cfg(test)]
 const VRAM_LEN: usize = DMG_VRAM_LEN;
 const OAM_LEN: usize = 0x00A0;
+const EXTRA_OAM_LEN: usize = 0x0060;
 const HRAM_LEN: usize = 0x007F;
 
 const BLOCKED_READ_VALUE: u8 = 0xFF;
 const DMG_UNUSABLE_READ_VALUE: u8 = 0x00;
+/// Hardware powers this RAM up with undefined bytes; the core uses a fixed value to stay deterministic.
+const EXTRA_OAM_POWER_ON_VALUE: u8 = 0x00;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DebugWramAddressSample {

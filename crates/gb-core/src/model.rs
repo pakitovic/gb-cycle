@@ -50,7 +50,7 @@ impl ConsoleModel {
         match self {
             Self::GameBoy => HardwareRevision::DmgCpuC,
             Self::GameBoyPocket | Self::GameBoyLight => HardwareRevision::CpuMgb,
-            Self::GameBoyColor => HardwareRevision::CpuCgbD,
+            Self::GameBoyColor => HardwareRevision::CpuCgbE,
             Self::GameBoyAdvance => HardwareRevision::CpuAgbA,
         }
     }

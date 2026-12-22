@@ -122,7 +122,7 @@ pub struct UnusableAreaInfo {
     read_profile: UnusableAreaReadProfile,
     write_profile: UnusableAreaWriteProfile,
     runtime_fallback_read_value: u8,
-    runtime_fallback_writes_ignored: bool,
+    storage_offset: Option<u16>,
 }
 
 impl UnusableAreaInfo {
@@ -131,14 +131,14 @@ impl UnusableAreaInfo {
         read_profile: UnusableAreaReadProfile,
         write_profile: UnusableAreaWriteProfile,
         runtime_fallback_read_value: u8,
-        runtime_fallback_writes_ignored: bool,
+        storage_offset: Option<u16>,
     ) -> Self {
         Self {
             address,
             read_profile,
             write_profile,
             runtime_fallback_read_value,
-            runtime_fallback_writes_ignored,
+            storage_offset,
         }
     }
 
@@ -154,12 +154,18 @@ impl UnusableAreaInfo {
         self.write_profile
     }
 
+    /// Readback when no backing byte exists, or the deterministic power-on value when [`Self::storage_offset`] is `Some`.
     pub const fn runtime_fallback_read_value(self) -> u8 {
         self.runtime_fallback_read_value
     }
 
     pub const fn runtime_fallback_writes_ignored(self) -> bool {
-        self.runtime_fallback_writes_ignored
+        self.storage_offset.is_none()
+    }
+
+    /// Returns the extra-OAM backing byte selected after revision-specific address masking.
+    pub const fn storage_offset(self) -> Option<u16> {
+        self.storage_offset
     }
 }
 

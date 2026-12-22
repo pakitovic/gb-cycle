@@ -6,8 +6,8 @@ use crate::ppu::{PpuAccessMode, PpuBusState};
 use super::DmaMemoryRegionImpact;
 use super::{
     BLOCKED_READ_VALUE, Bus, BusAccessDisposition, BusAccessKind, BusBlockReason, BusMaster,
-    BusRequester, CGB_VRAM_LEN, DMG_VRAM_LEN, DmaBusState, DmaCpuAccessPolicy, OAM_LEN, OamBusView,
-    VramBusView,
+    BusRequester, CGB_VRAM_LEN, DMG_VRAM_LEN, DmaBusState, DmaCpuAccessPolicy, EXTRA_OAM_LEN,
+    EXTRA_OAM_POWER_ON_VALUE, OAM_LEN, OamBusView, VramBusView,
 };
 
 type BusMasterMask = u16;
@@ -16,13 +16,21 @@ type BusMasterMask = u16;
 pub(crate) struct OamDomain {
     #[serde(with = "serde_big_array::BigArray")]
     bytes: [u8; OAM_LEN],
+    /// CGB 0-D storage behind `FEA0-FEFF`; the router owns the revision-specific address masking.
+    #[serde(with = "serde_big_array::BigArray", default = "power_on_extra_oam")]
+    extra_bytes: [u8; EXTRA_OAM_LEN],
     acquired_by: BusMasterMask,
+}
+
+const fn power_on_extra_oam() -> [u8; EXTRA_OAM_LEN] {
+    [EXTRA_OAM_POWER_ON_VALUE; EXTRA_OAM_LEN]
 }
 
 impl OamDomain {
     pub(crate) fn new() -> Self {
         Self {
             bytes: [0; OAM_LEN],
+            extra_bytes: power_on_extra_oam(),
             acquired_by: 0,
         }
     }
@@ -41,6 +49,14 @@ impl OamDomain {
 
     pub(crate) fn write(&mut self, offset: usize, value: u8) {
         self.bytes[offset] = value;
+    }
+
+    pub(crate) fn read_extra(&self, offset: usize) -> u8 {
+        self.extra_bytes[offset]
+    }
+
+    pub(crate) fn write_extra(&mut self, offset: usize, value: u8) {
+        self.extra_bytes[offset] = value;
     }
 
     pub(crate) fn bytes(&self) -> &[u8] {

@@ -3,7 +3,9 @@ use super::map::{
     IoRegisterInfo, IoRegisterKind, IoRegisterOwner, UnusableAreaInfo, UnusableAreaReadProfile,
     UnusableAreaWriteProfile,
 };
-use super::{BLOCKED_READ_VALUE, BusAccessKind, BusArbitrationState, DMG_UNUSABLE_READ_VALUE};
+use super::{
+    BusAccessKind, BusArbitrationState, DMG_UNUSABLE_READ_VALUE, EXTRA_OAM_POWER_ON_VALUE,
+};
 use crate::model::{ConsoleModel, HardwareRevision};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -40,6 +42,23 @@ const fn non_functional_io(
 const fn cgb_e_extra_oam_read_value(address: u16) -> u8 {
     let low_address = address as u8;
     (low_address & 0xF0) | (low_address >> 4)
+}
+
+/// Resolves the extra-OAM backing byte selected by `address` on the CGB revisions that keep RAM behind `FEA0-FEFF`.
+///
+/// CGB 0/A/B/C ignore address bits 3 and 4. CGB D decodes `FEA0-FEBF` fully and folds `FEC0-FEFF` onto one 16-byte row. CGB E and AGB have no storage here.
+const fn cgb_extra_oam_storage_offset(revision: HardwareRevision, address: u16) -> Option<u16> {
+    let low_address = address & 0x00FF;
+    let effective_address = match revision {
+        HardwareRevision::CpuCgb0
+        | HardwareRevision::CpuCgbA
+        | HardwareRevision::CpuCgbB
+        | HardwareRevision::CpuCgbC => low_address & !0x18,
+        HardwareRevision::CpuCgbD if low_address >= 0xC0 => low_address | 0xF0,
+        HardwareRevision::CpuCgbD => low_address,
+        _ => return None,
+    };
+    Some(effective_address - 0xA0)
 }
 
 impl AddressRouter {
@@ -607,7 +626,7 @@ impl AddressRouter {
                     UnusableAreaReadProfile::DmgFamilyFixedZero,
                     UnusableAreaWriteProfile::Ignored,
                     DMG_UNUSABLE_READ_VALUE,
-                    true,
+                    None,
                 )
             }
             ConsoleModel::GameBoyColor | ConsoleModel::GameBoyAdvance => {
@@ -615,14 +634,14 @@ impl AddressRouter {
                     HardwareRevision::CpuCgbE
                     | HardwareRevision::CpuAgb0
                     | HardwareRevision::CpuAgbA => cgb_e_extra_oam_read_value(address),
-                    _ => BLOCKED_READ_VALUE,
+                    _ => EXTRA_OAM_POWER_ON_VALUE,
                 };
                 UnusableAreaInfo::new(
                     address,
                     UnusableAreaReadProfile::CgbRevisionDependent,
                     UnusableAreaWriteProfile::CgbRevisionDependentRam,
                     fallback_read_value,
-                    true,
+                    cgb_extra_oam_storage_offset(revision, address),
                 )
             }
         })

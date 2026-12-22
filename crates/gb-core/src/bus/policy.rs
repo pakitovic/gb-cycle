@@ -124,10 +124,10 @@ impl Bus {
         if requester == BusRequester::Cpu
             && state.dma.cpu_access_policy() == DmaCpuAccessPolicy::VideoBusBlocked
         {
-            return Some(BusAccessDisposition::BlockedRead {
-                value: BLOCKED_READ_VALUE,
-                reason: BusBlockReason::UnusableRegionDuringDmaVideoBusConflict,
-            });
+            return Some(self.block_access(
+                kind,
+                BusBlockReason::UnusableRegionDuringDmaVideoBusConflict,
+            ));
         }
 
         if requester == BusRequester::Cpu
@@ -137,10 +137,7 @@ impl Bus {
                 PpuAccessMode::OamScan | PpuAccessMode::Drawing
             )
         {
-            return Some(BusAccessDisposition::BlockedRead {
-                value: BLOCKED_READ_VALUE,
-                reason: BusBlockReason::UnusableRegionDuringOamBlock,
-            });
+            return Some(self.block_access(kind, BusBlockReason::UnusableRegionDuringOamBlock));
         }
 
         None

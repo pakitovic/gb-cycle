@@ -125,14 +125,15 @@ Even in a DMG-only implementation, treat VRAM, WRAM, OAM, cartridge space, HRAM,
 - This region must not be modeled as free RAM.
 - The nominal decode may stay as one `Unusable` region, but the public bus contract should also expose a model-aware unusable-area descriptor so `DMG` and future `CGB` revision-specific behavior are not collapsed into one fake readback rule.
 - For the current repo baseline on `DMG0`, `DMG`, and `MGB`, reads should return `0x00` outside OAM-blocked periods and `0xFF` during OAM-blocked periods, including ordinary PPU Mode `2/3` OAM blocking and DMA-published video-bus conflicts that also block OAM.
-- `ConsoleModel::GameBoyColor` and `ConsoleModel::GameBoyAdvance` publish that the non-blocked readback is revision-dependent; `CpuCgbE`, `CpuAgb0`, and `CpuAgbA` currently return an address-derived extra-OAM pattern `(low_address & 0xF0) | (low_address >> 4)`, so `FEA0` and `FEA1` read as `0xAA`, `FEB8` reads as `0xBB`, and `FEFF` reads as `0xFF`.
-- `ConsoleModel::GameBoyColor` should also publish that the nominal write or backing-storage contract is revision-dependent, because early CGB revisions expose a masked RAM-like area there; the implemented `CpuCgbE` path ignores writes and recomputes the readback from the address.
-- `CpuCgbC` and `CpuCgbD` still use a documented blocked-read placeholder for this range until concrete revision-specific storage/mirroring evidence is modeled; do not infer those earlier revisions from the CGB-E fallback.
+- `ConsoleModel::GameBoyColor` and `ConsoleModel::GameBoyAdvance` publish that the non-blocked readback is revision-dependent; `CpuCgbE`, `CpuAgb0`, and `CpuAgbA` return an address-derived extra-OAM pattern `(low_address & 0xF0) | (low_address >> 4)`, so `FEA0` and `FEA1` read as `0xAA`, `FEB8` reads as `0xBB`, and `FEFF` reads as `0xFF`.
+- `ConsoleModel::GameBoyColor` also publishes that the nominal write or backing-storage contract is revision-dependent: `CpuCgbE`, `CpuAgb0`, and `CpuAgbA` ignore writes and recompute the readback from the address, while CGB 0-D keep real RAM there, separate from ordinary OAM and reached through a revision-specific address mask.
+- `CpuCgb0`, `CpuCgbA`, `CpuCgbB`, and `CpuCgbC` ignore address bits `3` and `4` (`address & ~0x18`), so `FEB8` aliases `FEA0`. `CpuCgbD` decodes `FEA0-FEBF` fully and folds `FEC0-FEFF` onto one `16`-byte row (`address | 0xF0`). This masking follows SameBoy and is the behavior `which.gb` uses to tell CGB A/B/C, D, and E apart.
+- Extra-OAM RAM obeys the same OAM blocking as the rest of this range: during PPU Mode `2/3` or a DMA video-bus conflict, reads return `0xFF` and writes are ignored. Hardware power-on contents are undefined; the core starts at `0x00` for determinism, and save states preserve the bytes.
 - If later model coverage or hardware evidence requires refinement for a specific revision, keep that change model-gated here rather than falling back to generic RAM semantics.
 - On affected DMG-family hardware during the specific Mode `2` OAM-scan block, reads from this range should also enter the same OAM-corruption trigger path used for OAM reads.
 - Other causes of temporary OAM unavailability must not be treated as an automatic OAM-corruption trigger for `FEA0-FEFF`; the bug hook belongs to the Mode `2` path.
 - The region should stay explicitly connected to later OAM corruption bug work rather than being treated as unrelated filler space.
-- Writes here should not behave like ordinary RAM writes.
+- Outside the CGB 0-D extra-OAM storage above, writes here must be ignored.
 
 ### MMIO `0xFF00-0xFF7F`
 
