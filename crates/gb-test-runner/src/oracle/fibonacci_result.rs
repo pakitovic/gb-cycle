@@ -1,4 +1,7 @@
-use super::catalog::{CpuObservation, OracleConfig, OracleObservations, OracleOutcome, OracleStep};
+use super::catalog::{
+    CPU_OBSERVATION_WINDOW_BACKTRACK, CpuObservation, OracleConfig, OracleObservations,
+    OracleOutcome, OracleStep,
+};
 
 const MAGIC_BREAKPOINT_OPCODE: u8 = 0x40;
 const LEGACY_MAGIC_BREAKPOINT_OPCODE: u8 = 0xED;
@@ -7,6 +10,10 @@ const FAIL_SIGNATURE: [u8; 6] = [0x42; 6];
 const BREAKPOINT_HALT_BYTES: [u8; 2] = [0x40, 0x76];
 const NOP_PADDED_TERMINAL_LOOP_BYTES: [u8; 4] = [0x40, 0x00, 0x18, 0xFD];
 const COMPACT_TERMINAL_LOOP_BYTES: [u8; 3] = [0x40, 0x18, 0xFE];
+/// `LD L,$22; LD B,B; JP`: the end of the AGE pass epilogue.
+const AGE_PASS_EPILOGUE_BYTES: [u8; 4] = [0x2E, 0x22, 0x40, 0xC3];
+/// `LD B,$00; LD B,B; JP`: the end of the AGE failure epilogue.
+const AGE_FAIL_EPILOGUE_BYTES: [u8; 4] = [0x06, 0x00, 0x40, 0xC3];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FibonacciResultOracle {
@@ -150,6 +157,7 @@ fn terminal_signal_reached(cpu: CpuObservation, legacy: bool) -> bool {
         || legacy && legacy_terminal_signal_reached(cpu)
         || breakpoint_halt_reached(cpu)
         || terminal_loop_reached(cpu)
+        || age_epilogue_reached(cpu)
 }
 
 fn legacy_terminal_signal_reached(cpu: CpuObservation) -> bool {
@@ -170,4 +178,17 @@ fn terminal_loop_reached(cpu: CpuObservation) -> bool {
             .pc_window
             .windows(COMPACT_TERMINAL_LOOP_BYTES.len())
             .any(|window| window == COMPACT_TERMINAL_LOOP_BYTES)
+}
+
+/// Detects the AGE epilogues, which run `LD B,B` and then `JP` to an idle loop.
+///
+/// `LD B,B` completes within its own fetch M-cycle, so `current_opcode` never exposes it between
+/// T-cycles. The match is anchored to PC, with `LD B,B` just behind it and `JP` next: matching
+/// ahead of PC would sample the registers before the epilogue finishes loading them. The preceding
+/// instruction is part of the pattern because `0x40 0xC3` alone also matches `LDH (LCDC),A`
+/// followed by `JP`, which AGE uses mid-test.
+fn age_epilogue_reached(cpu: CpuObservation) -> bool {
+    let epilogue_offset = CPU_OBSERVATION_WINDOW_BACKTRACK + 1 - AGE_PASS_EPILOGUE_BYTES.len();
+    let epilogue = &cpu.pc_window[epilogue_offset..];
+    epilogue.starts_with(&AGE_PASS_EPILOGUE_BYTES) || epilogue.starts_with(&AGE_FAIL_EPILOGUE_BYTES)
 }
