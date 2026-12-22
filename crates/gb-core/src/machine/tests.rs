@@ -3143,3 +3143,51 @@ fn sgb_real_boot_handoff_does_not_let_boot_packets_absorb_cartridge_commands() {
     assert_eq!(snapshot.multiplayer.mlt_req_count, 1);
     assert_eq!(snapshot.multiplayer.player_count, 2);
 }
+
+#[test]
+fn sgb_skip_boot_divider_phase_matches_real_boot_handoff_for_varied_headers() {
+    // Expected counters were measured at the `FF50` unmap edge by running these same images through `RealBoot` with the verified `sgb_boot.bin`; firmware is not committed, so the results are pinned here.
+    type HeaderByte = fn(u16) -> u8;
+    let cases: [(HeaderByte, u8, u8, u16); 7] = [
+        (|_| 0x00, 0x00, 0xFF, 0xD84C),
+        (|_| 0x17, 0x17, 0xE8, 0xD85C),
+        (|_| 0x80, 0x80, 0x7F, 0xD84C),
+        (|_| 0xFF, 0xFF, 0x00, 0xD848),
+        (|a| a.wrapping_mul(37).wrapping_add(4) as u8, 4, 124, 0xD858),
+        (|a| a.wrapping_mul(91).wrapping_add(5) as u8, 5, 155, 0xD84C),
+        (
+            |a| a.wrapping_mul(151).wrapping_add(6) as u8,
+            6,
+            186,
+            0xD850,
+        ),
+    ];
+
+    for profile in [SgbHostProfile::SgbNtsc, SgbHostProfile::Sgb2Ntsc] {
+        for (index, (header_byte, checksum_high, checksum_low, expected)) in
+            cases.into_iter().enumerate()
+        {
+            let mut rom = build_sgb_test_rom(&[0x00]);
+            for address in 0x0104..0x0144_u16 {
+                rom[usize::from(address)] = header_byte(address);
+            }
+            rom[0x014E] = checksum_high;
+            rom[0x014F] = checksum_low;
+
+            let mut machine = Machine::new(
+                MachineConfig::new(ConsoleModel::GameBoy)
+                    .with_sgb_profile(profile)
+                    .with_startup_mode(StartupMode::SkipBoot),
+            );
+            machine
+                .load_cartridge(rom)
+                .expect("supported SGB NoMBC image should load");
+
+            assert_eq!(
+                machine.timer().snapshot().system_counter,
+                expected,
+                "{profile:?} header case {index}"
+            );
+        }
+    }
+}

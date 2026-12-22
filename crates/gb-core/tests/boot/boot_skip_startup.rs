@@ -206,5 +206,7 @@ fn sgb_skip_boot_uses_profile_specific_io_and_header_timed_div_phase() {
 
     let boot_div_counter = boot_div_machine.snapshot().timer.system_counter;
     let boot_div2_counter = boot_div2_machine.snapshot().timer.system_counter;
-    assert_eq!(boot_div_counter.wrapping_sub(boot_div2_counter), 16);
+    // Measured by running these same images through `RealBoot` with the verified `sgb_boot.bin`. More set checksum bits do not imply an earlier handoff, because the boot ROM re-synchronizes to VBlank after every packet.
+    assert_eq!(boot_div_counter, 0xD850);
+    assert_eq!(boot_div2_counter, 0xD858);
 }
