@@ -1399,11 +1399,36 @@ const DMG_FAMILY_SKIP_BOOT_SYSTEM_COUNTER_LOW: u8 = 0xC8;
 const DMG0_SKIP_BOOT_SYSTEM_COUNTER_LOW: u8 = 0x2C;
 const DMG_FAMILY_SKIP_BOOT_SERIAL_CLOCK_COUNTER: u16 = 0xABCC;
 const CGB_SKIP_BOOT_DIV: u8 = 0x26;
-const CARTRIDGE_ENTRY_HEADER_START: u16 = 0x0100;
-const CARTRIDGE_ENTRY_HEADER_END_INCLUSIVE: u16 = 0x014F;
-const SGB_DIRECT_BOOT_SET_BIT_T_CYCLES: u16 = 4;
-// SGB/SGB2 boot ROMs transfer the cartridge header to the host BIOS before handoff. The JOYP packet routine is one M-cycle faster for a set header bit than for a reset header bit, so the direct-start counter is expressed as the all-zero-header phase minus the set-bit contribution.
-const SGB_DIRECT_BOOT_ZERO_HEADER_SYSTEM_COUNTER: u16 = 0xDCA0;
+// The SGB/SGB2 boot ROM copies cartridge bytes `$0104..$014F` into six 16-byte packets (`$F1 + 2n`, checksum, 14 payload bytes, zero-padded past the header) and sends them to the host BIOS over JOYP. After each packet it waits for four VBlanks by polling LY, so header-dependent send time is re-quantized by the poll loop instead of accumulating until handoff.
+const SGB_BOOT_PACKET_COUNT: usize = 6;
+const SGB_BOOT_PACKET_PAYLOAD_LEN: usize = 14;
+const SGB_BOOT_FIRST_PACKET_COMMAND: u8 = 0xF1;
+const SGB_BOOT_HEADER_START: u16 = 0x0104;
+const SGB_BOOT_HEADER_END_INCLUSIVE: u16 = 0x014F;
+const SGB_BOOT_VBLANK_WAITS_PER_PACKET: u32 = 4;
+const SGB_BOOT_VBLANK_LY: u32 = 0x90;
+const SGB_BOOT_T_CYCLES_PER_LINE: u32 = 456;
+const SGB_BOOT_LINES_PER_FRAME: u32 = 154;
+// Effective counter base for the packet timeline: the low 16 bits of the `270848` T-cycles from reset through the boot ROM's `LDH ($40),A` LCD enable, plus the 4 T-cycle alignment to gb-cycle's `RealBoot` handoff counter. It is not the live `RealBoot` counter at LCD enable, because that path pairs a `0x0064` power-on seed with a 96 T-cycle shorter first line; both reach the same handoff.
+const SGB_BOOT_LCD_ENABLE_SYSTEM_COUNTER: u16 = 0x2204;
+// Distance from the start of an `LDH A,($44)` to the LY phase it observes, relative to the LCD enable completion above.
+const SGB_BOOT_LY_READ_PHASE_T_CYCLES: u32 = 18;
+// The durations below are instruction sums from the canonical `sgb_boot.bin`; `sgb2_boot.bin` differs only in the final A value.
+const SGB_BOOT_LCD_ENABLE_TO_FIRST_PACKET_T_CYCLES: u32 = 5 * 4;
+// Start pulse, 128 set bits, stop bit, and entry into the VBlank wait routine.
+const SGB_BOOT_ALL_ONES_PACKET_T_CYCLES: u32 = 2585 * 4;
+// A reset bit executes one extra M-cycle: `JR NZ` falls through into `LD A,$20`.
+const SGB_BOOT_RESET_BIT_T_CYCLES: u32 = 4;
+// `LDH A,($44)`, `CP $90`, and a taken `JR NZ`.
+const SGB_BOOT_LY_POLL_T_CYCLES: u32 = 8 * 4;
+// The matching poll plus the fixed delay that leaves LY=$90, including a taken outer `JR NZ`.
+const SGB_BOOT_VBLANK_MATCH_T_CYCLES: u32 = 1036 * 4;
+// A not-taken `JR NZ` is one M-cycle shorter than a taken one.
+const SGB_BOOT_JR_NOT_TAKEN_T_CYCLES: u32 = 4;
+// `RET`, `LD A,L`, `CP $60`, and a taken `JR NZ` back to the next packet.
+const SGB_BOOT_PACKET_EPILOGUE_T_CYCLES: u32 = 10 * 4;
+// NR13/NR14 writes and the jump through the `FF50` unmap.
+const SGB_BOOT_LAST_PACKET_TO_HANDOFF_T_CYCLES: u32 = 19 * 4;
 // Mooneye's `boot_div-cgb0.gb` validates the early CGB0 boot ROM handoff phase exposed by `cgb0_boot.bin`.
 const CGB0_DIRECT_BOOT_SYSTEM_COUNTER: u16 = 0x2880;
 // Mooneye's `boot_div-cgbABCDE.gb` is a DMG-compatible CGB header and owns the fallback direct-start phase.
@@ -1466,13 +1491,49 @@ pub(crate) const fn dmg0_direct_boot_system_counter() -> u16 {
 }
 
 fn sgb_direct_start_system_counter(cartridge: Option<&CartridgeSlot>) -> u16 {
-    let header_set_bits = (CARTRIDGE_ENTRY_HEADER_START..=CARTRIDGE_ENTRY_HEADER_END_INCLUSIVE)
-        .map(|address| cartridge.map_or(0xFF, |cartridge| cartridge.read_rom(address)))
-        .map(|byte| byte.count_ones() as u16)
-        .sum::<u16>();
+    let mut t_cycles = SGB_BOOT_LCD_ENABLE_TO_FIRST_PACKET_T_CYCLES;
 
-    SGB_DIRECT_BOOT_ZERO_HEADER_SYSTEM_COUNTER
-        .wrapping_sub(header_set_bits.wrapping_mul(SGB_DIRECT_BOOT_SET_BIT_T_CYCLES))
+    for packet_index in 0..SGB_BOOT_PACKET_COUNT {
+        let reset_bits = sgb_boot_packet_reset_bits(cartridge, packet_index);
+        t_cycles += SGB_BOOT_ALL_ONES_PACKET_T_CYCLES + reset_bits * SGB_BOOT_RESET_BIT_T_CYCLES;
+
+        for _ in 0..SGB_BOOT_VBLANK_WAITS_PER_PACKET {
+            while sgb_boot_polled_ly(t_cycles) != SGB_BOOT_VBLANK_LY {
+                t_cycles += SGB_BOOT_LY_POLL_T_CYCLES;
+            }
+            t_cycles += SGB_BOOT_VBLANK_MATCH_T_CYCLES;
+        }
+
+        t_cycles += SGB_BOOT_PACKET_EPILOGUE_T_CYCLES - SGB_BOOT_JR_NOT_TAKEN_T_CYCLES;
+    }
+
+    t_cycles += SGB_BOOT_LAST_PACKET_TO_HANDOFF_T_CYCLES - SGB_BOOT_JR_NOT_TAKEN_T_CYCLES;
+
+    SGB_BOOT_LCD_ENABLE_SYSTEM_COUNTER.wrapping_add(t_cycles as u16)
+}
+
+fn sgb_boot_packet_reset_bits(cartridge: Option<&CartridgeSlot>, packet_index: usize) -> u32 {
+    let command = SGB_BOOT_FIRST_PACKET_COMMAND + 2 * packet_index as u8;
+    let first_address = SGB_BOOT_HEADER_START + (packet_index * SGB_BOOT_PACKET_PAYLOAD_LEN) as u16;
+    let mut checksum = 0_u8;
+    let mut reset_bits = command.count_zeros();
+
+    for address in first_address..first_address + SGB_BOOT_PACKET_PAYLOAD_LEN as u16 {
+        let byte = if address <= SGB_BOOT_HEADER_END_INCLUSIVE {
+            cartridge.map_or(0xFF, |cartridge| cartridge.read_rom(address))
+        } else {
+            0x00
+        };
+        checksum = checksum.wrapping_add(byte);
+        reset_bits += byte.count_zeros();
+    }
+
+    reset_bits + checksum.count_zeros()
+}
+
+fn sgb_boot_polled_ly(t_cycles: u32) -> u32 {
+    (t_cycles + SGB_BOOT_LY_READ_PHASE_T_CYCLES) / SGB_BOOT_T_CYCLES_PER_LINE
+        % SGB_BOOT_LINES_PER_FRAME
 }
 
 fn cgb_direct_start_system_counter(header: Option<&CartridgeHeader>) -> u16 {
