@@ -2,9 +2,7 @@ use super::{
     Machine, MachineStepObserver, MachineStepRegion, NoopMachineStepObserver, PendingExternalEvents,
 };
 use crate::apu::Apu;
-use crate::boot::{
-    BootController, cgb_real_boot_handoff_correction_t_cycles, dmg0_direct_boot_system_counter,
-};
+use crate::boot::{BootController, cgb_real_boot_handoff_correction_t_cycles};
 use crate::bus::{
     Bus, BusArbitrationState, BusIoReadView, BusIoWriteView, BusMaster, BusRequester, DmaBusState,
     DmaMemoryRegionImpact,
@@ -76,25 +74,6 @@ pub(super) fn finalize_cgb_real_boot_handoff_if_needed(
         && config.host_platform.is_sgb()
     {
         sgb_host.finish_real_boot_handoff();
-    }
-
-    if boot_rom_newly_unmapped
-        && !boot.is_boot_rom_mapped()
-        && config.startup_mode == StartupMode::RealBoot
-        && config.console_model.is_dmg_family()
-    {
-        ppu.finish_dmg_real_boot_lcd_restart_raster_phase();
-        if config.uses_handheld_dmg0_revision() {
-            let correction =
-                dmg0_direct_boot_system_counter().wrapping_sub(timer.snapshot().system_counter);
-            if correction != 0 {
-                timer.apply_boot_handoff_counter_correction(correction);
-            }
-            ppu.apply_dmg0_direct_boot_handoff_stat_phase();
-        } else if !config.host_platform.is_sgb() {
-            // The SGB/SGB2 boot ROM hands off earlier on line 153, so the handheld-calibrated `poweron_*` publication table does not apply there and CPU reads follow the live raster.
-            ppu.apply_dmg_real_boot_handoff_stat_irq_phase();
-        }
     }
 
     if !boot_rom_newly_unmapped

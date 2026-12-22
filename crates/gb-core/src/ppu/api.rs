@@ -52,7 +52,6 @@ impl Ppu {
             cgb_palettes: CgbPaletteState::default(),
             obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
             runtime: PpuRuntimeState::default(),
-            dmg_real_boot_power_on_lcd_enable_phase_active: false,
         }
     }
 
@@ -1005,36 +1004,9 @@ impl Ppu {
         self.stat_state.skip_boot_ly_read_lag_active = false;
         self.stat_state.boot_power_on_ppu_phase_active = false;
         self.stat_state.boot_power_on_ppu_phase_base_dot = 0;
-        self.stat_state.boot_power_on_ppu_phase_extends_until_vblank = false;
         self.stat_state.line_153_lyc0_stat_irq_pretrigger_pending = false;
         self.stat_state.dmg_stat_write_quirk_blocks_line153_lyc0 = false;
-        self.dmg_real_boot_power_on_lcd_enable_phase_active = false;
         self.stat_state.irq_line = self.compute_stat_irq_line(false);
-    }
-
-    pub(crate) fn apply_dmg_real_boot_power_on_lcd_enable_phase(&mut self) {
-        if self.console_model.is_dmg_family() && !self.lcd_state.is_enabled() {
-            self.dmg_real_boot_power_on_lcd_enable_phase_active = true;
-        }
-    }
-
-    /// Ends the raster phase of the LCD enable performed by the boot ROM. The modeled handoff raster is the `SkipBoot` one, so both startup modes must publish the same Mode `0`, `LY`, and `STAT` phase to the cartridge.
-    pub(crate) fn finish_dmg_real_boot_lcd_restart_raster_phase(&mut self) {
-        if self.console_model.is_dmg_family() {
-            self.stat_state.lcd_restart_raster_phase_active = false;
-            self.dmg_real_boot_power_on_lcd_enable_phase_active = false;
-        }
-    }
-
-    pub(crate) fn apply_dmg_real_boot_handoff_stat_irq_phase(&mut self) {
-        if self.console_model.is_dmg_family() && self.lcd_state.is_enabled() {
-            self.stat_state.boot_power_on_ppu_phase_active = true;
-            self.stat_state.boot_power_on_ppu_phase_base_dot = (self
-                .dmg_boot_power_on_current_frame_dot()
-                + DMG_BOOT_POWER_ON_CPU_READ_DELAY_DOTS)
-                % self.dmg_boot_power_on_frame_dots();
-            self.stat_state.boot_power_on_ppu_phase_extends_until_vblank = false;
-        }
     }
 
     pub(crate) fn apply_dmg_skip_boot_stat_irq_startup_phase(&mut self) {
@@ -1043,20 +1015,6 @@ impl Ppu {
             self.stat_state.boot_power_on_ppu_phase_active = true;
             self.stat_state.boot_power_on_ppu_phase_base_dot =
                 DMG_BOOT_POWER_ON_CPU_READ_DELAY_DOTS;
-            self.stat_state.boot_power_on_ppu_phase_extends_until_vblank = false;
-            self.stat_state.startup_mode0_irq_phase_active = true;
-            self.stat_state.irq_line = self.compute_stat_irq_line(false);
-        }
-    }
-
-    pub(crate) fn apply_dmg0_direct_boot_handoff_stat_phase(&mut self) {
-        if self.console_model.is_dmg_family() && self.lcd_state.is_enabled() {
-            self.stat_state.boot_power_on_ppu_phase_active = true;
-            self.stat_state.boot_power_on_ppu_phase_base_dot = (self
-                .dmg_boot_power_on_current_frame_dot()
-                + DMG0_DIRECT_BOOT_HANDOFF_PPU_PHASE_BASE_OFFSET_DOTS)
-                % self.dmg_boot_power_on_frame_dots();
-            self.stat_state.boot_power_on_ppu_phase_extends_until_vblank = true;
             self.stat_state.startup_mode0_irq_phase_active = true;
             self.stat_state.irq_line = self.compute_stat_irq_line(false);
         }
@@ -1068,6 +1026,8 @@ impl Ppu {
             self.ly = position.ly;
             self.line_dot = position.line_dot;
             self.startup_mode_latch = None;
+            // The boot ROM enabled the LCD, and its raster phase lasts until the LCD turns off.
+            self.stat_state.lcd_restart_raster_phase_active = true;
             self.stat_state.irq_line = self.compute_stat_irq_line(false);
         }
     }
@@ -1255,15 +1215,12 @@ impl Ppu {
                     if self.ly >= 2 {
                         self.stat_state.startup_mode0_irq_phase_active = false;
                     }
-                    if self.ly >= 3 && !self.dmg0_direct_boot_handoff_stat_phase_active() {
+                    if self.ly >= 3 {
                         self.clear_boot_power_on_ppu_phase();
                     }
                     if self.ly >= VISIBLE_SCANLINES {
                         self.window_state.reset();
-                        // The boot ROM polls `LY`, and its enable dot is calibrated for a phase that ends here, so a persistent phase would change the handoff `DIV`.
-                        if !self.console_model.is_dmg_family()
-                            || self.dmg_real_boot_power_on_lcd_enable_phase_active
-                        {
+                        if !self.console_model.is_dmg_family() {
                             self.stat_state.lcd_restart_raster_phase_active = false;
                         }
                         self.stat_state.skip_boot_ly_read_lag_active = false;
@@ -1302,15 +1259,9 @@ impl Ppu {
         );
     }
 
-    fn dmg0_direct_boot_handoff_stat_phase_active(&self) -> bool {
-        self.stat_state.boot_power_on_ppu_phase_active
-            && self.stat_state.boot_power_on_ppu_phase_extends_until_vblank
-    }
-
     fn clear_boot_power_on_ppu_phase(&mut self) {
         self.stat_state.boot_power_on_ppu_phase_active = false;
         self.stat_state.boot_power_on_ppu_phase_base_dot = 0;
-        self.stat_state.boot_power_on_ppu_phase_extends_until_vblank = false;
     }
 
     pub fn snapshot(&self) -> PpuSnapshot {

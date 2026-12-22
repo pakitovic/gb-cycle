@@ -39,7 +39,7 @@ For `SUPER GB`, `RealBoot` selects `sgb_boot.bin` for revision label `SGB-CPU 01
 
 `SkipBoot` and `CustomBoot` direct-start CPU state is also SGB-profile-aware. DMG-family handheld direct start still exposes the existing DMG fingerprint such as `C=$13`, while original SGB direct start exposes `A=$01` and `C=$14`, and SGB2 direct start exposes `A=$FF` and `C=$14`. This state comes from `SgbHostProfile`; it must not be modeled by enabling CGB state or by applying frontend-only register patches.
 
-SGB/SGB2 profiles do not expose `dmg-cpu-0` even though the hosted GB core uses the shared `ConsoleModel::GameBoy` family. DMG-CPU 0 direct-start and real-boot handoff corrections are handheld DMG validation rules; SGB/SGB2 startup state, real-boot asset selection, and packet handoff behavior must come from `SgbHostProfile`.
+SGB/SGB2 profiles do not expose `dmg-cpu-0` even though the hosted GB core uses the shared `ConsoleModel::GameBoy` family. DMG-CPU 0 direct-start state is a handheld DMG validation rule; SGB/SGB2 startup state, real-boot asset selection, and packet handoff behavior must come from `SgbHostProfile`.
 
 Strict asset verification treats both SGB boot ROMs as `256`-byte low-window images: `sgb_boot.bin` has SHA-256 `0e4ddff32fc9d1eeaae812a157dd246459b00c9e14f2f61751f661f32361e360`, and `sgb2_boot.bin` has SHA-256 `fd243c4fb27008986316ce3df29e9cfbcdc0cd52704970555a8bb76edbec3988`.
 

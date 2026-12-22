@@ -359,14 +359,14 @@ fn skip_boot_ppu_state_continues_from_the_published_snapshot_on_the_shared_timel
     let startup = machine.ppu().snapshot();
     assert_eq!(startup.mode, PpuAccessMode::VBlank);
     assert_eq!(startup.ly, 153);
-    assert_eq!(startup.line_dot, 392);
+    assert_eq!(startup.line_dot, 396);
     assert_eq!(machine.read_bus(0xFF44), 0x00);
     assert_eq!(machine.read_bus(0xFF41), 0x85);
     assert_eq!(startup.lcd_state, PpuLcdState::Enabled);
     assert_eq!(startup.visible_output, PpuVisibleOutputState::Driving);
 
     step_until_position(&mut machine, 0, 0);
-    assert_eq!(machine.scheduler().next_t_cycle().get(), 64);
+    assert_eq!(machine.scheduler().next_t_cycle().get(), 60);
     machine.step_t_cycle();
 
     let after_first_dot = machine.ppu().snapshot();

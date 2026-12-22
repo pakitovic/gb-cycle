@@ -3358,7 +3358,7 @@ fn sgb_skip_boot_divider_phase_matches_real_boot_handoff_for_varied_headers() {
 
 #[test]
 fn sgb_skip_boot_enters_line_153_with_the_real_boot_raster_phase() {
-    // `RealBoot` with the verified `sgb_boot.bin` reaches the `FF50` unmap edge on line 153, at the dot 68 past the low byte of its divider counter, for every header measured.
+    // `RealBoot` with the verified `sgb_boot.bin` reaches the `FF50` unmap edge on line 153, at the dot 72 past the low byte of its divider counter, for every header measured.
     for profile in [SgbHostProfile::SgbNtsc, SgbHostProfile::Sgb2Ntsc] {
         for checksum in [[0x00, 0x00], [0x34, 0x12], [0x96, 0xA7], [0xFF, 0xFF]] {
             let mut rom = build_sgb_test_rom(&[0x18, 0xFE]);
@@ -3376,7 +3376,7 @@ fn sgb_skip_boot_enters_line_153_with_the_real_boot_raster_phase() {
             let counter = machine.timer().snapshot().system_counter;
             let ppu = machine.ppu().snapshot();
             assert_eq!(ppu.ly, 153, "{profile:?} checksum {checksum:02X?}");
-            assert_eq!(ppu.line_dot, (counter & 0x00FF) + 68);
+            assert_eq!(ppu.line_dot, (counter & 0x00FF) + 72);
             assert_eq!(ppu.mode, PpuAccessMode::VBlank);
             assert_eq!(machine.read_bus(0xFF44), 0x00);
             assert_eq!(machine.read_bus(0xFF41), 0x85);
@@ -3411,21 +3411,21 @@ fn dmg_and_mgb_skip_boot_enter_line_153_at_the_real_boot_raster_position() {
             .expect("NoMBC test ROM should load");
 
         let ppu = machine.ppu().snapshot();
-        assert_eq!((ppu.ly, ppu.line_dot), (153, 392), "{revision:?}");
+        assert_eq!((ppu.ly, ppu.line_dot), (153, 396), "{revision:?}");
         assert_eq!(ppu.mode, PpuAccessMode::VBlank);
         assert_eq!(machine.timer().snapshot().system_counter, 0xABC8);
         assert_eq!(machine.read_bus(0xFF44), 0x00);
         assert_eq!(machine.read_bus(0xFF41), 0x85);
         assert_eq!(machine.read_bus(0xFF0F), 0xE1);
 
-        step_t_cycles(&mut machine, 64);
+        step_t_cycles(&mut machine, 60);
         let ppu = machine.ppu().snapshot();
         assert_eq!((ppu.ly, ppu.line_dot), (0, 0));
     }
 }
 
 #[test]
-fn boot_rom_raster_handoff_excludes_custom_boot_and_dmg0() {
+fn custom_boot_uses_the_boot_rom_raster_handoff_only_on_dmg0() {
     let handheld = MachineConfig::new(ConsoleModel::GameBoy);
     let sgb = MachineConfig::new(ConsoleModel::GameBoy).with_sgb_profile(SgbHostProfile::SgbNtsc);
     let dmg0 = handheld.clone().with_revision(HardwareRevision::DmgCpu0);
@@ -3433,7 +3433,11 @@ fn boot_rom_raster_handoff_excludes_custom_boot_and_dmg0() {
     for (config, expected) in [
         (handheld.with_startup_mode(StartupMode::CustomBoot), (0, 0)),
         (sgb.with_startup_mode(StartupMode::CustomBoot), (0, 0)),
-        (dmg0.with_startup_mode(StartupMode::SkipBoot), (1, 0)),
+        (
+            dmg0.clone().with_startup_mode(StartupMode::SkipBoot),
+            (145, 92),
+        ),
+        (dmg0.with_startup_mode(StartupMode::CustomBoot), (145, 92)),
     ] {
         let mut machine = Machine::new(config);
         machine

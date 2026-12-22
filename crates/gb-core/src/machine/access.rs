@@ -258,9 +258,7 @@ impl<S: TraceSink> Machine<S> {
             self.cpu.apply_startup_state(startup_state.cpu);
             self.apu.apply_startup_state(startup_state.apu);
             self.ppu.apply_startup_state(startup_state.ppu);
-            if self.config.uses_handheld_dmg0_revision() {
-                self.ppu.apply_dmg0_direct_boot_handoff_stat_phase();
-            } else if self.config.startup_mode == StartupMode::CustomBoot {
+            if self.config.startup_mode == StartupMode::CustomBoot {
                 // DMG-family CustomBoot exposes reset-facing PPU publication only through CPU-bus reads; ordinary SkipBoot keeps the plain cartridge-entry HWIO snapshot used by Mooneye boot_hwio.
                 self.ppu.apply_dmg_skip_boot_stat_irq_startup_phase();
             }
@@ -282,7 +280,6 @@ impl<S: TraceSink> Machine<S> {
                 .apply_startup_memory_policy(startup_state.startup_memory_policy);
         }
         if let Some(startup_state) = self.boot.real_boot_power_on_state() {
-            self.ppu.apply_dmg_real_boot_power_on_lcd_enable_phase();
             self.timer.apply_startup_state(startup_state.timer);
             self.serial.apply_startup_state(startup_state.serial);
             self.dma.apply_startup_state(startup_state.dma);
