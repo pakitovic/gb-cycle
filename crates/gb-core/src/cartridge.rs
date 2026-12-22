@@ -63,6 +63,7 @@ const RAM_ABSENT_READ_VALUE: u8 = 0xFF;
 const ROM_BANK_BYTES: usize = 16 * 1024;
 const NO_MBC_SUPPORTED_ROM_BYTES: usize = 32 * 1024;
 const NO_MBC_SUPPORTED_RAM_BYTES: usize = 8 * 1024;
+const NO_MBC_SMALL_RAM_BYTES: usize = 2 * 1024;
 const MBC1_STANDARD_RAM_BYTES_MAX: usize = 32 * 1024;
 const MBC1_LARGE_ROM_RAM_BYTES: usize = 8 * 1024;
 const M161_BANK_BYTES: usize = 32 * 1024;

@@ -55,18 +55,21 @@ impl NoMbcCartridge {
 
     pub(in crate::cartridge) fn read_ram(&self, address: u16) -> u8 {
         self.ram.as_ref().map_or(RAM_ABSENT_READ_VALUE, |ram| {
-            ram.get((address - 0xA000) as usize)
-                .copied()
-                .unwrap_or(RAM_ABSENT_READ_VALUE)
+            ram[Self::ram_offset(address, ram.len())]
         })
     }
 
     pub(in crate::cartridge) fn write_ram(&mut self, address: u16, value: u8) {
-        if let Some(ram) = &mut self.ram
-            && let Some(byte) = ram.get_mut((address - 0xA000) as usize)
-        {
-            *byte = value;
+        if let Some(ram) = &mut self.ram {
+            let offset = Self::ram_offset(address, ram.len());
+            ram[offset] = value;
         }
+    }
+
+    /// A chip smaller than the 8 KiB `0xA000-0xBFFF` window leaves the upper
+    /// address lines unconnected, so its contents repeat across the window.
+    fn ram_offset(address: u16, ram_len: usize) -> usize {
+        (address - 0xA000) as usize % ram_len
     }
 
     #[allow(dead_code)]
