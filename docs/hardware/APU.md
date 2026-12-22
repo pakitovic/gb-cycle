@@ -37,7 +37,7 @@ The master `Apu` owns power state, `NR50`, `NR51`, `NR52`, frame-sequencer state
 ## Output path
 
 - Each channel exposes a resolved digital value in the hardware `0..15` range before DAC conversion.
-- Enabled DAC conversion maps digital `0` to analog `+1` and digital `15` to analog `-1` with a linear negative slope. DAC-off is an explicit state and currently discharges toward analog `0` over a short T-cycle-domain fade instead of becoming another digital sample value.
+- Enabled DAC conversion maps digital `0` to analog `+1` and digital `15` to analog `-1` with a linear negative slope. DAC-off is an explicit state and currently discharges toward analog `0` over a short T-cycle-domain fade instead of becoming another digital sample value. Pan Docs says the fade varies by model; the repo uses one conservative curve for all models until measurements exist.
 - `channel_active` and `dac_enabled` are different states. `NR52` low bits report active generation circuits, while DAC state controls analog participation; an inactive but DAC-enabled channel still contributes the analog value for digital `0`.
 - `NR51` is a per-channel stereo routing matrix, not a mute or volume register. Routing changes affect the pre-HPF DC offset immediately on the shared timeline.
 - `NR50` scales the routed analog sums after mixing and before HPF. Volume level `0` is the documented minimum non-zero factor and must not be treated as mute; `VIN` remains an explicit neutral lane until modeled otherwise.
