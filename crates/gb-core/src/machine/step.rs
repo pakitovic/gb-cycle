@@ -90,6 +90,8 @@ pub(super) fn finalize_cgb_real_boot_handoff_if_needed(
                 timer.apply_boot_handoff_counter_correction(correction);
             }
             ppu.apply_dmg0_direct_boot_handoff_stat_phase();
+        } else if config.host_platform.is_sgb() {
+            ppu.apply_sgb_real_boot_handoff_stat_irq_phase();
         } else {
             ppu.apply_dmg_real_boot_handoff_stat_irq_phase();
         }
