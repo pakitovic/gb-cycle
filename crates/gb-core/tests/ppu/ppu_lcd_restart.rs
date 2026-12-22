@@ -412,6 +412,7 @@ fn mid_scanline_lcdc7_disable_resets_the_raster_and_releases_ppu_bus_blocking() 
     );
 
     machine.write_bus(0x8000, 0x12);
+    step_until_position(&mut machine, 0, 0);
     step_until_line_dot(&mut machine, 100);
 
     assert_eq!(machine.ppu().snapshot().mode, PpuAccessMode::Drawing);

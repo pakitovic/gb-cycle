@@ -1066,7 +1066,7 @@ impl Ppu {
         }
     }
 
-    pub(crate) fn apply_sgb_skip_boot_raster_position(&mut self, position: PpuRasterPosition) {
+    pub(crate) fn apply_skip_boot_raster_position(&mut self, position: PpuRasterPosition) {
         debug_assert!(position.ly < TOTAL_SCANLINES && position.line_dot < DOTS_PER_SCANLINE);
         if self.lcd_state.is_enabled() {
             self.ly = position.ly;

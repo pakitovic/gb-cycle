@@ -44,7 +44,7 @@ fn machine_snapshot_captures_debug_inspection_state_after_two_cycles() {
     assert!(!snapshot.bus.arbitration.boot_rom.maps_low_window());
     assert!(!snapshot.bus.arbitration.boot_rom.maps_cgb_upper_window());
     assert!(snapshot.bus.arbitration.ppu.is_lcd_enabled());
-    assert_eq!(snapshot.bus.arbitration.ppu.mode(), PpuAccessMode::OamScan);
+    assert_eq!(snapshot.bus.arbitration.ppu.mode(), PpuAccessMode::VBlank);
     assert_eq!(
         snapshot.bus.arbitration.dma.cpu_access_policy(),
         DmaCpuAccessPolicy::Unrestricted
