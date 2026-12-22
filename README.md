@@ -1,6 +1,6 @@
 # gb-cycle
 
-A hardware-accuracy-focused Game Boy / Game Boy Color / Game Boy Advance GB/C compatibility / Super Game Boy emulator written in Rust, developed with support from AI-assisted tooling.
+A hardware-accuracy-focused Game Boy / Game Boy Color / Super Game Boy emulator written in Rust, developed with AI-generated code.
 
 ## Implementation highlights
 
