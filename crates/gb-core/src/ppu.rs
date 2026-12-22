@@ -472,6 +472,13 @@ pub struct PpuStartupState {
     pub obj_palette_read_policy: DmgObjPaletteReadPolicy,
 }
 
+/// Internal raster coordinates, which differ from the CPU-visible `LY` on line 153.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PpuRasterPosition {
+    pub(crate) ly: u8,
+    pub(crate) line_dot: u16,
+}
+
 #[doc(hidden)]
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PpuPanelState {

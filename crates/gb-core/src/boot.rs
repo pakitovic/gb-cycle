@@ -6,7 +6,7 @@ use crate::dma::DmaStartupState;
 use crate::interrupts::InterruptStartupState;
 use crate::joypad::JoypadStartupState;
 use crate::model::{ConsoleModel, HardwareRevision, SgbHostProfile, StartupMode};
-use crate::ppu::PpuStartupState;
+use crate::ppu::{PpuRasterPosition, PpuStartupState};
 use crate::save_state::SaveStateByteFingerprint;
 use crate::scheduler::CycleContext;
 use crate::serial::SerialStartupState;
@@ -890,6 +890,15 @@ impl BootController {
         Some(self.build_skip_boot_state(cartridge, io, apu, system_counter))
     }
 
+    /// Raster position at which the SGB/SGB2 boot ROM hands off to the cartridge, for the `SkipBoot` startup path only.
+    pub(crate) fn sgb_skip_boot_raster_position(
+        &self,
+        cartridge: Option<&CartridgeSlot>,
+    ) -> Option<PpuRasterPosition> {
+        (self.sgb_profile.is_some() && self.startup_mode == StartupMode::SkipBoot)
+            .then(|| sgb_direct_start_raster_position(cartridge))
+    }
+
     pub fn snapshot(&self) -> BootSnapshot {
         BootSnapshot {
             console_model: self.console_model,
@@ -1491,6 +1500,20 @@ pub(crate) const fn dmg0_direct_boot_system_counter() -> u16 {
 }
 
 fn sgb_direct_start_system_counter(cartridge: Option<&CartridgeSlot>) -> u16 {
+    SGB_BOOT_LCD_ENABLE_SYSTEM_COUNTER
+        .wrapping_add(sgb_boot_lcd_enable_to_handoff_t_cycles(cartridge) as u16)
+}
+
+fn sgb_direct_start_raster_position(cartridge: Option<&CartridgeSlot>) -> PpuRasterPosition {
+    let t_cycles = sgb_boot_lcd_enable_to_handoff_t_cycles(cartridge);
+
+    PpuRasterPosition {
+        ly: (t_cycles / SGB_BOOT_T_CYCLES_PER_LINE % SGB_BOOT_LINES_PER_FRAME) as u8,
+        line_dot: (t_cycles % SGB_BOOT_T_CYCLES_PER_LINE) as u16,
+    }
+}
+
+fn sgb_boot_lcd_enable_to_handoff_t_cycles(cartridge: Option<&CartridgeSlot>) -> u32 {
     let mut t_cycles = SGB_BOOT_LCD_ENABLE_TO_FIRST_PACKET_T_CYCLES;
 
     for packet_index in 0..SGB_BOOT_PACKET_COUNT {
@@ -1507,9 +1530,7 @@ fn sgb_direct_start_system_counter(cartridge: Option<&CartridgeSlot>) -> u16 {
         t_cycles += SGB_BOOT_PACKET_EPILOGUE_T_CYCLES - SGB_BOOT_JR_NOT_TAKEN_T_CYCLES;
     }
 
-    t_cycles += SGB_BOOT_LAST_PACKET_TO_HANDOFF_T_CYCLES - SGB_BOOT_JR_NOT_TAKEN_T_CYCLES;
-
-    SGB_BOOT_LCD_ENABLE_SYSTEM_COUNTER.wrapping_add(t_cycles as u16)
+    t_cycles + SGB_BOOT_LAST_PACKET_TO_HANDOFF_T_CYCLES - SGB_BOOT_JR_NOT_TAKEN_T_CYCLES
 }
 
 fn sgb_boot_packet_reset_bits(cartridge: Option<&CartridgeSlot>, packet_index: usize) -> u32 {

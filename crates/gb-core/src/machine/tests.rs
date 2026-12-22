@@ -3191,3 +3191,58 @@ fn sgb_skip_boot_divider_phase_matches_real_boot_handoff_for_varied_headers() {
         }
     }
 }
+
+#[test]
+fn sgb_skip_boot_enters_line_153_with_the_real_boot_raster_phase() {
+    // `RealBoot` with the verified `sgb_boot.bin` reaches the `FF50` unmap edge on line 153, at the dot 68 past the low byte of its divider counter, for every header measured.
+    for profile in [SgbHostProfile::SgbNtsc, SgbHostProfile::Sgb2Ntsc] {
+        for checksum in [[0x00, 0x00], [0x34, 0x12], [0x96, 0xA7], [0xFF, 0xFF]] {
+            let mut rom = build_sgb_test_rom(&[0x18, 0xFE]);
+            rom[0x014E..=0x014F].copy_from_slice(&checksum);
+
+            let mut machine = Machine::new(
+                MachineConfig::new(ConsoleModel::GameBoy)
+                    .with_sgb_profile(profile)
+                    .with_startup_mode(StartupMode::SkipBoot),
+            );
+            machine
+                .load_cartridge(rom)
+                .expect("supported SGB NoMBC image should load");
+
+            let counter = machine.timer().snapshot().system_counter;
+            let ppu = machine.ppu().snapshot();
+            assert_eq!(ppu.ly, 153, "{profile:?} checksum {checksum:02X?}");
+            assert_eq!(ppu.line_dot, (counter & 0x00FF) + 68);
+            assert_eq!(ppu.mode, PpuAccessMode::VBlank);
+            assert_eq!(machine.read_bus(0xFF44), 0x00);
+            assert_eq!(machine.read_bus(0xFF41), 0x85);
+            assert_eq!(machine.read_bus(0xFF0F), 0xE1);
+
+            // The rest of line 153 still elapses before the first visible scanline starts.
+            for _ in 0..456 - ppu.line_dot {
+                machine.step_t_cycle();
+            }
+            let ppu = machine.ppu().snapshot();
+            assert_eq!((ppu.ly, ppu.line_dot), (0, 0));
+        }
+    }
+}
+
+#[test]
+fn raster_handoff_phase_is_limited_to_sgb_skip_boot() {
+    let handheld = MachineConfig::new(ConsoleModel::GameBoy);
+    let sgb = MachineConfig::new(ConsoleModel::GameBoy).with_sgb_profile(SgbHostProfile::SgbNtsc);
+
+    for config in [
+        handheld.with_startup_mode(StartupMode::SkipBoot),
+        sgb.with_startup_mode(StartupMode::CustomBoot),
+    ] {
+        let mut machine = Machine::new(config);
+        machine
+            .load_cartridge(build_sgb_test_rom(&[0x00]))
+            .expect("supported SGB NoMBC image should load");
+
+        let ppu = machine.ppu().snapshot();
+        assert_eq!((ppu.ly, ppu.line_dot), (0, 0));
+    }
+}

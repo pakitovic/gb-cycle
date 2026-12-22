@@ -1058,6 +1058,16 @@ impl Ppu {
         }
     }
 
+    pub(crate) fn apply_sgb_skip_boot_raster_position(&mut self, position: PpuRasterPosition) {
+        debug_assert!(position.ly < TOTAL_SCANLINES && position.line_dot < DOTS_PER_SCANLINE);
+        if self.lcd_state.is_enabled() {
+            self.ly = position.ly;
+            self.line_dot = position.line_dot;
+            self.startup_mode_latch = None;
+            self.stat_state.irq_line = self.compute_stat_irq_line(false);
+        }
+    }
+
     pub(crate) fn apply_cgb_custom_boot_entry_phase(&mut self) {
         if self.console_model.is_cgb_family() && self.lcd_state.is_enabled() {
             self.ly = VISIBLE_SCANLINES;
