@@ -64,7 +64,7 @@ cargo run -p gb-cli -- run path/to/rom.gb --tcycles 5000 --serial-out .artifacts
 cargo run -p gb-cli -- run path/to/rom.gb --frames 120 --framebuffer-out .artifacts/final.png
 ```
 
-`run` advances the same T-cycle core used by tests and desktop. If neither `--frames` nor `--tcycles` is provided, `skip-boot` and `custom-boot` stop after `120` completed frames, while `real-boot` stops after boot-ROM handoff plus `120` completed post-handoff frames with a `480`-frame safety cap if handoff never arrives.
+`run` advances the same T-cycle core used by tests and desktop. If neither `--frames` nor `--tcycles` is provided, `skip-boot` and `custom-boot` stop after `120` completed frames, while `real-boot` stops after boot-ROM handoff plus `120` completed post-handoff frames with a `480`-frame safety cap if handoff never arrives. A run that starts inside VBlank, as DMG-family `skip-boot` does, does not count that VBlank tail as a completed frame.
 
 Completed serial bytes can stream to stdout with `--serial-stdout`, be captured at the end with `--serial-out <path>`, or both. Run summaries, diagnostics, save metadata, artifact paths, executed T-cycles, completed frames, and serial byte counts are written as stderr `key=value` lines so scripts can parse stdout independently.
 

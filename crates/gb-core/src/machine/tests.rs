@@ -278,7 +278,8 @@ fn dmg_skip_boot_keeps_plain_synthetic_ppu_readback() {
         |machine| machine.debug_hram_bytes()[0x02] == 0xA5,
     );
 
-    assert_eq!(machine.debug_hram_bytes()[0x00], 0x86);
+    // The boot ROM hands off late on line 153, so the first STAT read still reports VBlank with LY=LYC.
+    assert_eq!(machine.debug_hram_bytes()[0x00], 0x85);
     assert_eq!(machine.debug_hram_bytes()[0x01], 0x00);
 }
 
@@ -3229,13 +3230,47 @@ fn sgb_skip_boot_enters_line_153_with_the_real_boot_raster_phase() {
 }
 
 #[test]
-fn raster_handoff_phase_is_limited_to_sgb_skip_boot() {
+fn dmg_and_mgb_skip_boot_enter_line_153_at_the_real_boot_raster_position() {
+    // `RealBoot` with the verified `dmg_boot.bin` and `mgb_boot.bin` reaches the `FF50` unmap edge at this position with the same divider counter.
+    for (console_model, revision) in [
+        (ConsoleModel::GameBoy, HardwareRevision::DmgCpuA),
+        (ConsoleModel::GameBoy, HardwareRevision::DmgCpuB),
+        (ConsoleModel::GameBoy, HardwareRevision::DmgCpuC),
+        (ConsoleModel::GameBoyPocket, HardwareRevision::CpuMgb),
+    ] {
+        let mut machine = Machine::new(
+            MachineConfig::new(console_model)
+                .with_revision(revision)
+                .with_startup_mode(StartupMode::SkipBoot),
+        );
+        machine
+            .load_cartridge(build_test_rom(&[0x18, 0xFE]))
+            .expect("NoMBC test ROM should load");
+
+        let ppu = machine.ppu().snapshot();
+        assert_eq!((ppu.ly, ppu.line_dot), (153, 392), "{revision:?}");
+        assert_eq!(ppu.mode, PpuAccessMode::VBlank);
+        assert_eq!(machine.timer().snapshot().system_counter, 0xABC8);
+        assert_eq!(machine.read_bus(0xFF44), 0x00);
+        assert_eq!(machine.read_bus(0xFF41), 0x85);
+        assert_eq!(machine.read_bus(0xFF0F), 0xE1);
+
+        step_t_cycles(&mut machine, 64);
+        let ppu = machine.ppu().snapshot();
+        assert_eq!((ppu.ly, ppu.line_dot), (0, 0));
+    }
+}
+
+#[test]
+fn boot_rom_raster_handoff_excludes_custom_boot_and_dmg0() {
     let handheld = MachineConfig::new(ConsoleModel::GameBoy);
     let sgb = MachineConfig::new(ConsoleModel::GameBoy).with_sgb_profile(SgbHostProfile::SgbNtsc);
+    let dmg0 = handheld.clone().with_revision(HardwareRevision::DmgCpu0);
 
-    for config in [
-        handheld.with_startup_mode(StartupMode::SkipBoot),
-        sgb.with_startup_mode(StartupMode::CustomBoot),
+    for (config, expected) in [
+        (handheld.with_startup_mode(StartupMode::CustomBoot), (0, 0)),
+        (sgb.with_startup_mode(StartupMode::CustomBoot), (0, 0)),
+        (dmg0.with_startup_mode(StartupMode::SkipBoot), (1, 0)),
     ] {
         let mut machine = Machine::new(config);
         machine
@@ -3243,6 +3278,6 @@ fn raster_handoff_phase_is_limited_to_sgb_skip_boot() {
             .expect("supported SGB NoMBC image should load");
 
         let ppu = machine.ppu().snapshot();
-        assert_eq!((ppu.ly, ppu.line_dot), (0, 0));
+        assert_eq!((ppu.ly, ppu.line_dot), expected);
     }
 }
