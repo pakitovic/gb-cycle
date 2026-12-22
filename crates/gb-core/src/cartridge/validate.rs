@@ -61,7 +61,19 @@ pub(in crate::cartridge) fn validate_no_mbc(
         ))?;
     }
 
-    if header.ram_size.decoded_bytes != Some(expected_ram_code_decompressed(expected_ram_code)) {
+    let has_small_ram =
+        expected_ram_code != 0x00 && no_mbc_ram_len(header) == NO_MBC_SMALL_RAM_BYTES;
+    if has_small_ram {
+        ctx.diagnostics.push(CartridgeDiagnostic {
+            severity: CartridgeDiagnosticSeverity::Warning,
+            message: format!(
+                "{} honors the declared 2 KiB RAM and mirrors it across 0xA000-0xBFFF",
+                ctx.name()
+            ),
+        });
+    } else if header.ram_size.decoded_bytes
+        != Some(expected_ram_code_decompressed(expected_ram_code))
+    {
         let resolved_ram_len = header.ram_size.decoded_bytes.map_or_else(
             || "an unsupported length".to_string(),
             |bytes| format!("{bytes} bytes"),
@@ -900,6 +912,15 @@ pub(in crate::cartridge) fn record_degradable_issue(
             Ok(())
         }
         ValidationPolicy::Ignore => Ok(()),
+    }
+}
+
+/// Backing-store length for the ROM+RAM types. Header code `0x01` keeps its
+/// traditional 2 KiB meaning; every other code uses the full 8 KiB window.
+pub(in crate::cartridge) const fn no_mbc_ram_len(header: &CartridgeHeader) -> usize {
+    match header.ram_size.raw_code {
+        0x01 => NO_MBC_SMALL_RAM_BYTES,
+        _ => NO_MBC_SUPPORTED_RAM_BYTES,
     }
 }
 

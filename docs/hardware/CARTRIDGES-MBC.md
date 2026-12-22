@@ -26,7 +26,7 @@ ROM-space writes are cartridge commands on the shared T-cycle timeline. They mus
 - `Permissive` may degrade unambiguous supported-hardware metadata problems to warnings, but runtime mapper behavior must stay identical to `Strict` for admitted hardware.
 - `Experimental` may enable explicitly marked heuristic or partial paths, but results are non-oracle and must remain visible in diagnostics, save-state metadata, and replay/debug context.
 - Execution mode changes admission, validation severity, heuristic enablement, overrides, and diagnostics. It must not change T-cycle-visible semantics for already supported cartridge families.
-- Current narrow permissive cases are intentional: `NoMbc` legacy RAM-size mismatches can warn while keeping the fixed `8 KiB` RAM baseline, and explicit `MBC5` images with malformed size metadata can use an effective rounded ROM capacity padded with `0xFF` when the actual image still fits the supported MBC5 range.
+- Current narrow permissive cases are intentional: `NoMbc` RAM-size code `0x01` on `0x08`/`0x09` can warn while mapping `2 KiB` mirrored across `0xA000-0xBFFF`, other `NoMbc` RAM-size mismatches can warn while keeping the `8 KiB` RAM baseline, and explicit `MBC5` images with malformed size metadata can use an effective rounded ROM capacity padded with `0xFF` when the actual image still fits the supported MBC5 range.
 
 ## Supported and unsupported categories
 
@@ -53,7 +53,7 @@ Every cartridge access remains ordered on the shared T-cycle timeline. Header pa
 
 ## Core mapper families
 
-- `NoMbc` covers header codes `0x00`, `0x08`, and `0x09`. Runtime is linear `32 KiB` ROM, optional fixed `8 KiB` RAM for `0x08`/`0x09`, ignored ROM-space writes, no mapper registers, and battery affecting persistence only.
+- `NoMbc` covers header codes `0x00`, `0x08`, and `0x09`. Runtime is linear `32 KiB` ROM, optional `8 KiB` RAM for `0x08`/`0x09` (`2 KiB` mirrored four times across `0xA000-0xBFFF` when the header declares RAM-size code `0x01`; no licensed cartridge confirms this, so it is an inference from unconnected upper address lines that matches SameBoy), ignored ROM-space writes, no mapper registers, and battery affecting persistence only.
 - `MBC1` covers `0x01..=0x03` and keeps raw `rom_bank_low5`, `secondary_bank`, `banking_mode`, standard versus large-ROM wiring, RAM enable, and explicit effective-bank helpers. Apply the primary `0 -> 1` rule before final masking, and do not collapse the low/high ROM windows or RAM-bank path into one opaque active bank.
 - `MBC1M` is a supported signature-backed MBC1-family variant for `1 MiB` multicarts with repeated valid subheaders. It uses explicit variant logic and must not be inferred from a generic multicart guess.
 - `MBC2` covers `0x05` and `0x06`. It owns a `4`-bit ROM-bank register selected by address bit `8`, internal `512 x 4-bit` RAM, echoing over `0xA000-0xBFFF`, explicit high-nibble readback, and persistence as nibbles rather than byte-wide SRAM.

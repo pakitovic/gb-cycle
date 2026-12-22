@@ -1,7 +1,7 @@
 use super::classify::{classify_loaded_cartridge, unsupported_load_reason};
 use super::validate::{
-    validate_huc1, validate_huc3, validate_m161, validate_mbc1, validate_mbc2, validate_mbc3,
-    validate_mbc5, validate_mbc6, validate_mbc7, validate_mmm01, validate_no_mbc,
+    no_mbc_ram_len, validate_huc1, validate_huc3, validate_m161, validate_mbc1, validate_mbc2,
+    validate_mbc3, validate_mbc5, validate_mbc6, validate_mbc7, validate_mmm01, validate_no_mbc,
     validate_pocket_camera, validate_tpp1,
 };
 use super::*;
@@ -350,7 +350,7 @@ impl CartridgeSlot {
 
                 let has_battery = matches!(classification.raw_type(), 0x09);
                 let has_ram = matches!(classification.raw_type(), 0x08 | 0x09);
-                let ram = has_ram.then(|| vec![0; NO_MBC_SUPPORTED_RAM_BYTES]);
+                let ram = has_ram.then(|| vec![0; no_mbc_ram_len(&header)]);
                 let cartridge = Self::with_loaded_device(
                     CartridgeDevice::NoMbc(NoMbcCartridge {
                         rom: rom_bytes,
