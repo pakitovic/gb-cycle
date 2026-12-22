@@ -27,7 +27,7 @@ impl Bus {
                 self.wram.read(target.address())
             }
             BusRegion::Oam => self.oam.read(target.region_offset() as usize),
-            BusRegion::Unusable => self.read_unusable_placeholder(target.address()),
+            BusRegion::Unusable => self.read_unusable_area(target.address()),
             BusRegion::Mmio | BusRegion::InterruptEnable | BusRegion::Hram => {
                 self.read_iohram_target(target, io)
             }
@@ -56,7 +56,7 @@ impl Bus {
                 self.wram.read(target.address())
             }
             BusRegion::Oam => self.oam.read(target.region_offset() as usize),
-            BusRegion::Unusable => self.read_unusable_placeholder(target.address()),
+            BusRegion::Unusable => self.read_unusable_area(target.address()),
             BusRegion::Mmio | BusRegion::InterruptEnable | BusRegion::Hram => {
                 self.read_iohram_target(target, io)
             }
@@ -82,7 +82,7 @@ impl Bus {
                 self.wram.write(target.address(), value);
             }
             BusRegion::Oam => self.oam.write(target.region_offset() as usize, value),
-            BusRegion::Unusable => {}
+            BusRegion::Unusable => self.write_unusable_area(target.address(), value),
             BusRegion::Mmio | BusRegion::InterruptEnable | BusRegion::Hram => {
                 self.write_iohram_target(target, value, io)
             }
@@ -304,17 +304,29 @@ impl Bus {
                 self.wram.write(target.address(), value);
             }
             BusRegion::Oam => self.oam.write(target.region_offset() as usize, value),
-            BusRegion::Unusable => {}
+            BusRegion::Unusable => self.write_unusable_area(target.address(), value),
             BusRegion::Mmio | BusRegion::InterruptEnable | BusRegion::Hram => {
                 self.write_iohram_target(target, value, io)
             }
         }
     }
 
-    fn read_unusable_placeholder(&self, address: u16) -> u8 {
+    fn read_unusable_area(&self, address: u16) -> u8 {
         self.describe_unusable_area(address)
-            .map(|info| info.runtime_fallback_read_value())
+            .map(|info| match info.storage_offset() {
+                Some(offset) => self.oam.read_extra(offset as usize),
+                None => info.runtime_fallback_read_value(),
+            })
             .unwrap_or(BLOCKED_READ_VALUE)
+    }
+
+    fn write_unusable_area(&mut self, address: u16, value: u8) {
+        if let Some(offset) = self
+            .describe_unusable_area(address)
+            .and_then(|info| info.storage_offset())
+        {
+            self.oam.write_extra(offset as usize, value);
+        }
     }
 
     #[cfg(test)]
