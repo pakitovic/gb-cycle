@@ -269,6 +269,12 @@ impl<S: TraceSink> Machine<S> {
             {
                 self.ppu.apply_cgb_custom_boot_entry_phase();
             }
+            if let Some(position) = self
+                .boot
+                .sgb_skip_boot_raster_position(Some(&self.cartridge))
+            {
+                self.ppu.apply_sgb_skip_boot_raster_position(position);
+            }
             self.timer.apply_startup_state(startup_state.timer);
             self.serial.apply_startup_state(startup_state.serial);
             self.dma.apply_startup_state(startup_state.dma);
