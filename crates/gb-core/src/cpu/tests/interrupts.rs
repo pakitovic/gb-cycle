@@ -18,7 +18,7 @@ fn interrupt_service_uses_a_five_machine_cycle_sequence_and_pushes_pc_bytewise()
     interrupts.write_ie(0x01);
     interrupts.write_if(0x01);
 
-    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad);
+    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad, false);
 
     assert!(!cpu.ime());
     assert_eq!(interrupts.read_if(), 0xE0);
@@ -127,15 +127,16 @@ fn pending_interrupt_can_preempt_the_in_flight_fetch_before_the_opcode_latches()
     interrupts.write_ie(0x04);
     interrupts.write_if(0x04);
 
-    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad);
+    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad, false);
 
+    // The discarded fetch is the first service M-cycle, so its T-cycles still count.
     assert!(!cpu.ime());
     assert_eq!(
         cpu.execution_state(),
         CpuExecutionState::ServiceInterrupt {
             source: InterruptSource::Timer,
             step: 0,
-            t_cycle: 0,
+            t_cycle: 3,
         }
     );
 }
@@ -168,7 +169,7 @@ fn pending_interrupt_does_not_preempt_after_the_opcode_has_latched() {
     interrupts.write_ie(0x04);
     interrupts.write_if(0x04);
 
-    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad);
+    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad, false);
 
     assert!(cpu.ime());
     assert_eq!(interrupts.read_if(), 0xE4);
@@ -199,7 +200,7 @@ fn interrupt_service_keeps_the_accepted_source_latched_until_vector_commit() {
     interrupts.write_ie(0x05);
     interrupts.write_if(0x04);
 
-    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad);
+    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad, false);
 
     assert_eq!(interrupts.read_if(), 0xE0);
     assert_eq!(
@@ -238,7 +239,7 @@ fn halt_with_a_pending_interrupt_and_ime_enabled_enters_service_without_staying_
     interrupts.write_ie(0x01);
     interrupts.write_if(0x01);
 
-    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad);
+    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad, false);
 
     assert_eq!(interrupts.read_if(), 0xE0);
     assert_eq!(
@@ -249,6 +250,31 @@ fn halt_with_a_pending_interrupt_and_ime_enabled_enters_service_without_staying_
             t_cycle: 0,
         }
     );
+}
+
+#[test]
+fn halted_dmg_cpu_samples_interrupts_once_per_idle_m_cycle() {
+    for (request_t_cycle, wake_t_cycle) in [(1, 1), (2, 5), (3, 5), (4, 5), (5, 5), (6, 9)] {
+        let mut cpu = CpuCore::new(ConsoleModel::GameBoy);
+        let mut interrupts = InterruptController::new(ConsoleModel::GameBoy);
+        let mut joypad = Joypad::new(ConsoleModel::GameBoy);
+        cpu.execution_state = CpuExecutionState::Halted;
+        interrupts.write_ie(0x02);
+
+        let woke_at = (1..=12).find(|&t_cycle| {
+            if t_cycle == request_t_cycle {
+                interrupts.request(InterruptSource::LcdStat);
+            }
+            cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad, false);
+            cpu.execution_state() != CpuExecutionState::Halted
+        });
+
+        assert_eq!(woke_at, Some(wake_t_cycle), "request at {request_t_cycle}");
+        assert_eq!(
+            cpu.execution_state(),
+            CpuExecutionState::FetchOpcode { t_cycle: 1 }
+        );
+    }
 }
 
 #[test]
@@ -268,14 +294,14 @@ fn pending_interrupt_wakes_a_halted_cpu_with_ime_disabled_without_entering_servi
     interrupts.write_ie(0x04);
     interrupts.write_if(0x04);
 
-    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad);
+    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad, false);
 
     assert!(!cpu.ime());
     assert_eq!(interrupts.read_if(), 0xE4);
     assert_eq!(cpu.registers().pc, 0x0100);
     assert_eq!(
         cpu.execution_state(),
-        CpuExecutionState::FetchOpcode { t_cycle: 0 }
+        CpuExecutionState::FetchOpcode { t_cycle: 1 }
     );
 
     tick_cpu_n_with_scheduler_interrupt_evaluation(
@@ -284,7 +310,7 @@ fn pending_interrupt_wakes_a_halted_cpu_with_ime_disabled_without_entering_servi
         &mut cartridge,
         &mut interrupts,
         &mut joypad,
-        4,
+        3,
     );
 
     assert!(!cpu.ime());
@@ -322,7 +348,7 @@ fn ei_halt_with_a_pending_interrupt_services_and_preserves_the_halt_return_addre
     interrupts.write_ie(0x01);
     interrupts.write_if(0x01);
 
-    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad);
+    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad, false);
 
     assert!(!cpu.ime());
     assert_eq!(interrupts.read_if(), 0xE0);
@@ -639,7 +665,7 @@ fn interrupt_rerequest_from_the_same_source_remains_pending_after_service() {
     interrupts.write_ie(0x04);
     interrupts.write_if(0x04);
 
-    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad);
+    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad, false);
 
     assert_eq!(interrupts.read_if(), 0xE0);
     tick_cpu_n_with_interrupts(&mut cpu, &mut bus, &mut cartridge, &mut interrupts, 12);
@@ -698,7 +724,7 @@ fn reti_restores_pc_reenables_ime_and_allows_immediate_interrupt_acceptance() {
         CpuExecutionState::FetchOpcode { t_cycle: 0 }
     );
 
-    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad);
+    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad, false);
 
     assert!(!cpu.ime());
     assert_eq!(interrupts.read_if(), 0xE0);
@@ -729,7 +755,7 @@ fn upper_pc_push_into_ie_can_cancel_service_and_restore_the_accepted_if_bit() {
     interrupts.write_ie(0x04);
     interrupts.write_if(0x04);
 
-    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad);
+    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad, false);
 
     assert_eq!(interrupts.read_if(), 0xE0);
     tick_cpu_n_with_interrupts(&mut cpu, &mut bus, &mut cartridge, &mut interrupts, 16);
@@ -760,7 +786,7 @@ fn upper_pc_push_into_ie_can_retarget_service_and_restore_the_unserved_if_bit() 
     interrupts.write_ie(0x03);
     interrupts.write_if(0x03);
 
-    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad);
+    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad, false);
 
     assert_eq!(interrupts.read_if(), 0xE2);
     tick_cpu_n_with_interrupts(&mut cpu, &mut bus, &mut cartridge, &mut interrupts, 20);
@@ -794,7 +820,7 @@ fn stop_wake_with_ime_enabled_and_a_pending_joypad_irq_enters_bugged_interrupt_s
     joypad.write_p1(0x10);
     joypad.set_button_pressed(JoypadButton::A, true);
 
-    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad);
+    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad, false);
 
     assert!(!cpu.ime());
     assert_eq!(interrupts.read_if(), 0xE0);

@@ -23,6 +23,7 @@ use decode::{CbInstructionKind, CpuInstructionKind, InstructionExecutionGroup};
 use trace::CpuTraceBusActivity;
 
 const LAST_MACHINE_CYCLE_T: u8 = 3;
+const DMG_HALT_WAKE_SAMPLE_T_CYCLE: u8 = 1;
 
 const FLAG_Z: u8 = 0x80;
 const FLAG_N: u8 = 0x40;
@@ -208,6 +209,8 @@ pub struct CpuCore {
     in_flight: InFlightInstruction,
     ime_state: ImeState,
     halt_control: HaltControlState,
+    #[serde(default)]
+    halt_idle_t_cycle: u8,
     last_bus_activity: Option<CpuTraceBusActivity>,
     last_address_event: Option<CpuAddressEvent>,
     stop_div_reset_requested: bool,
@@ -224,6 +227,8 @@ pub struct CpuSaveState {
     in_flight: InFlightInstruction,
     ime_state: ImeState,
     halt_control: HaltControlState,
+    #[serde(default)]
+    halt_idle_t_cycle: u8,
     last_bus_activity: Option<CpuTraceBusActivity>,
     last_address_event: Option<CpuAddressEvent>,
     stop_div_reset_requested: bool,
@@ -247,6 +252,7 @@ impl CpuCore {
             in_flight: self.in_flight,
             ime_state: self.ime_state,
             halt_control: self.halt_control,
+            halt_idle_t_cycle: self.halt_idle_t_cycle,
             last_bus_activity: self.last_bus_activity,
             last_address_event: self.last_address_event,
             stop_div_reset_requested: self.stop_div_reset_requested,
@@ -263,6 +269,7 @@ impl CpuCore {
         self.in_flight = state.in_flight;
         self.ime_state = state.ime_state;
         self.halt_control = state.halt_control;
+        self.halt_idle_t_cycle = state.halt_idle_t_cycle;
         self.last_bus_activity = state.last_bus_activity;
         self.last_address_event = state.last_address_event;
         self.stop_div_reset_requested = state.stop_div_reset_requested;

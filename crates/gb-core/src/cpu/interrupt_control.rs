@@ -27,6 +27,7 @@ impl CpuCore {
         &mut self,
         interrupts: &mut InterruptController,
         joypad: &mut Joypad,
+        halt_wake_deferred: bool,
     ) {
         let stop_sleep_state = self.is_stop_sleep_state();
         if !(stop_sleep_state
@@ -82,19 +83,22 @@ impl CpuCore {
                 self.accept_pending_interrupt(interrupts);
             } else {
                 self.execution_state = CpuExecutionState::Halted;
+                self.halt_idle_t_cycle = 0;
             }
             return;
         }
 
         if matches!(self.execution_state, CpuExecutionState::Halted) {
-            if !pending {
+            let wake_sample_open = self.advance_halt_idle_t_cycle();
+            if !pending || !wake_sample_open || halt_wake_deferred {
                 return;
             }
 
+            // The idle M-cycle that observes the request becomes the first fetch or service M-cycle, so its elapsed T-cycles carry over.
+            let t_cycle = self.halt_idle_t_cycle;
+            self.execution_state = CpuExecutionState::FetchOpcode { t_cycle };
             if self.ime() {
                 self.accept_pending_interrupt(interrupts);
-            } else {
-                self.execution_state = CpuExecutionState::fetch_opcode();
             }
             return;
         }
@@ -137,14 +141,35 @@ impl CpuCore {
         self.execution_state = CpuExecutionState::fetch_opcode();
     }
 
+    /// Advances the idle M-cycle of a halted DMG-family CPU and reports whether this T-cycle samples `IF`. A halted CPU keeps its M-cycle grid, so it samples once per idle M-cycle instead of waking on an arbitrary T-cycle. CGB-family wake keeps its own calibration and samples every T-cycle.
+    fn advance_halt_idle_t_cycle(&mut self) -> bool {
+        if !self.console_model.is_dmg_family() {
+            return true;
+        }
+
+        self.halt_idle_t_cycle = (self.halt_idle_t_cycle + 1) % (LAST_MACHINE_CYCLE_T + 1);
+        self.halt_idle_t_cycle == DMG_HALT_WAKE_SAMPLE_T_CYCLE
+    }
+
+    /// Returns the T-cycles already spent in the opcode fetch that a DMG-family interrupt dispatch discards. The discarded fetch is the first service M-cycle, so restarting it would move the CPU off the M-cycle grid it shares with the PPU and timer.
+    fn discarded_fetch_t_cycle(&self) -> u8 {
+        match self.execution_state {
+            CpuExecutionState::FetchOpcode { t_cycle } if self.console_model.is_dmg_family() => {
+                t_cycle
+            }
+            _ => 0,
+        }
+    }
+
     fn begin_interrupt_service(&mut self, source: InterruptSource) {
+        let t_cycle = self.discarded_fetch_t_cycle();
         self.set_ime_disabled();
         self.cancel_delayed_ime_enable();
         self.clear_in_flight_instruction_state();
         self.execution_state = CpuExecutionState::ServiceInterrupt {
             source,
             step: 0,
-            t_cycle: 0,
+            t_cycle,
         };
     }
 

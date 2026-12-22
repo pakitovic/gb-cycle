@@ -83,6 +83,7 @@ pub(super) fn finalize_cgb_real_boot_handoff_if_needed(
         && config.startup_mode == StartupMode::RealBoot
         && config.console_model.is_dmg_family()
     {
+        ppu.finish_dmg_real_boot_lcd_restart_raster_phase();
         if config.uses_handheld_dmg0_revision() {
             let correction =
                 dmg0_direct_boot_system_counter().wrapping_sub(timer.snapshot().system_counter);
@@ -90,9 +91,8 @@ pub(super) fn finalize_cgb_real_boot_handoff_if_needed(
                 timer.apply_boot_handoff_counter_correction(correction);
             }
             ppu.apply_dmg0_direct_boot_handoff_stat_phase();
-        } else if config.host_platform.is_sgb() {
-            ppu.apply_sgb_real_boot_handoff_stat_irq_phase();
-        } else {
+        } else if !config.host_platform.is_sgb() {
+            // The SGB/SGB2 boot ROM hands off earlier on line 153, so the handheld-calibrated `poweron_*` publication table does not apply there and CPU reads follow the live raster.
             ppu.apply_dmg_real_boot_handoff_stat_irq_phase();
         }
     }
@@ -845,6 +845,9 @@ impl MachinePhaseRunner<'_> {
                                 boot_ff50_newly_unmapped: Some(&mut boot_rom_newly_unmapped),
                             },
                         );
+                        if address == INTERRUPT_FLAG_ADDRESS {
+                            ppu.cancel_mode0_stat_request_overwritten_by_if_write();
+                        }
                         if address == 0xFF00 && config.host_platform.is_sgb() {
                             sgb_host.observe_joyp_write(value);
                             let _ = sgb_host.capture_pending_lcd_freeze(ppu.framebuffer());
@@ -1016,22 +1019,22 @@ impl MachinePhaseRunner<'_> {
             let interrupts = &mut self.interrupts;
             let joypad = &mut self.joypad;
             let ppu = &*self.ppu;
-            if interrupts.highest_pending() == Some(InterruptSource::LcdStat)
+            let halted = cpu.execution_state() == CpuExecutionState::Halted;
+            let stat_is_next = interrupts.highest_pending() == Some(InterruptSource::LcdStat);
+            let service_deferred = stat_is_next
                 && (interrupts.read_ie() & InterruptSource::VBlank.mask()) != 0
-                && ppu.dmg_mode2_vblank_entry_interrupt_service_deferred()
-            {
+                && ppu.dmg_mode2_vblank_entry_interrupt_service_deferred();
+            if service_deferred && !halted {
                 return;
             }
-            if cpu.execution_state() == CpuExecutionState::Halted
-                && interrupts.highest_pending() == Some(InterruptSource::LcdStat)
-                && (ppu.dmg_lcd_reenable_mode0_halt_wake_deferred()
-                    || ppu.mode0_hblank_halt_wake_deferred()
+            // A halted CPU must still be evaluated on deferred T-cycles, because its idle M-cycle keeps running.
+            let halt_wake_deferred = halted
+                && stat_is_next
+                && (service_deferred
+                    || ppu.cgb_mode0_hblank_halt_wake_deferred()
                     || ppu.dmg_mode2_oam_halt_wake_deferred()
-                    || ppu.dmg_mode2_vblank_entry_halt_wake_deferred())
-            {
-                return;
-            }
-            cpu.evaluate_wake_and_interrupts(interrupts, joypad);
+                    || ppu.dmg_mode2_vblank_entry_halt_wake_deferred());
+            cpu.evaluate_wake_and_interrupts(interrupts, joypad, halt_wake_deferred);
         });
 
         let stop_active_after = self.cpu_stop_active();

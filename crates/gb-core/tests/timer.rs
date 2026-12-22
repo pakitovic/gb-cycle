@@ -197,13 +197,19 @@ fn halted_cpu_services_timer_irq_only_after_the_reload_delay() {
 
     step_machine_t_cycles(&mut machine, 1);
 
+    assert_eq!(machine.read_bus(0xFF0F), 0xE4);
+    assert_eq!(machine.cpu().execution_state(), CpuExecutionState::Halted);
+
+    // The halted CPU samples `IF` on the first T-cycle of its next idle M-cycle.
+    step_machine_t_cycles(&mut machine, 1);
+
     assert_eq!(machine.read_bus(0xFF0F), 0xE0);
     assert_eq!(
         machine.cpu().execution_state(),
         CpuExecutionState::ServiceInterrupt {
             source: gb_core::InterruptSource::Timer,
             step: 0,
-            t_cycle: 0,
+            t_cycle: 1,
         }
     );
 }

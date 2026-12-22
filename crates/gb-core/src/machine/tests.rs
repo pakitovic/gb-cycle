@@ -3224,6 +3224,90 @@ fn sgb_real_boot_handoff_reads_follow_the_live_raster() {
     }
 }
 
+/// Returns the T-cycle of the first three Mode `0` STAT dispatches at line `72`, one per frame.
+fn dmg_mode0_stat_dispatch_t_cycles(scx: u8, restart_lcd: bool, halt: bool) -> Vec<u64> {
+    let mut program = vec![0xF3]; // di
+    if restart_lcd {
+        program.extend_from_slice(&[
+            0xF0, 0x44, // ldh a, [$FF44]
+            0xFE, 0x91, // cp 145
+            0x20, 0xFA, // jr nz, -6
+            0xAF, // xor a
+            0xE0, 0x40, // ldh [$FF40], a
+            0x3E, 0x91, // ld a, $91
+            0xE0, 0x40, // ldh [$FF40], a
+        ]);
+    }
+    program.extend_from_slice(&[
+        0x3E, scx, // ld a, scx
+        0xE0, 0x43, // ldh [$FF43], a
+        0x3E, 0x08, // ld a, STAT Mode 0 source
+        0xE0, 0x41, // ldh [$FF41], a
+        0x3E, 0x02, // ld a, LCD STAT
+        0xE0, 0xFF, // ldh [$FFFF], a
+    ]);
+    let frame_loop = 0x0150 + u16::try_from(program.len()).expect("program should fit");
+    program.extend_from_slice(&[
+        0xF0, 0x44, // ldh a, [$FF44]
+        0xFE, 72, // cp 72
+        0x20, 0xFA, // jr nz, -6
+        0xAF, // xor a
+        0xE0, 0x0F, // ldh [$FF0F], a
+        0xFB, // ei
+    ]);
+    program.extend(std::iter::repeat_n(if halt { 0x76 } else { 0x00 }, 100));
+
+    let mut rom = build_test_rom(&[0xC3, 0x50, 0x01]); // jp $0150
+    rom[0x0150..][..program.len()].copy_from_slice(&program);
+    let [low, high] = frame_loop.to_le_bytes();
+    // pop hl, then wait for line 73 before the next frame
+    rom[0x0048..0x0052].copy_from_slice(&[0xE1, 0xF0, 0x44, 0xFE, 73, 0x20, 0xFA, 0xC3, low, high]);
+
+    let mut machine = Machine::new_summary(
+        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
+    );
+    machine
+        .load_cartridge(rom)
+        .expect("synthetic Mode 0 STAT ROM should load");
+
+    let mut dispatches = Vec::new();
+    let mut previous_pc = 0;
+    for t_cycle in 0..70_224 * 6 {
+        machine.step_t_cycle();
+        let pc = machine.cpu().snapshot().registers.pc;
+        if pc == 0x0048 && previous_pc != pc {
+            dispatches.push(t_cycle);
+            if dispatches.len() == 3 {
+                break;
+            }
+        }
+        previous_pc = pc;
+    }
+    assert_eq!(dispatches.len(), 3, "SCX {scx}");
+    dispatches
+}
+
+#[test]
+fn dmg_mode0_stat_dispatch_keeps_the_m_cycle_grid_on_every_frame() {
+    // M-cycle delay per SCX low bits, as SameBoy 1.0.2 reports it. Mooneye and Wilbertpol `hblank_ly_scx_timing` pin the same groups.
+    const INSTRUCTION_BOUNDARY: [u64; 8] = [0, 0, 0, 1, 1, 1, 1, 2];
+    const HALT_WAKE: [u64; 8] = [0, 1, 1, 1, 1, 2, 2, 2];
+
+    for restart_lcd in [false, true] {
+        for (halt, expected) in [(false, INSTRUCTION_BOUNDARY), (true, HALT_WAKE)] {
+            let base = dmg_mode0_stat_dispatch_t_cycles(0, restart_lcd, halt);
+            for (scx, delay_m_cycles) in (0..).zip(expected) {
+                let first = base[0] + delay_m_cycles * 4;
+                assert_eq!(
+                    dmg_mode0_stat_dispatch_t_cycles(scx, restart_lcd, halt),
+                    [first, first + 70_224, first + 70_224 * 2],
+                    "SCX {scx} restart {restart_lcd} halt {halt}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn sgb_skip_boot_divider_phase_matches_real_boot_handoff_for_varied_headers() {
     // Expected counters were measured at the `FF50` unmap edge by running these same images through `RealBoot` with the verified `sgb_boot.bin`; firmware is not committed, so the results are pinned here.

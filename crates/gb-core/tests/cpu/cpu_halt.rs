@@ -133,11 +133,11 @@ fn halt_with_ime_enabled_wakes_on_a_later_irq_and_services_it() {
         CpuExecutionState::ServiceInterrupt {
             source: gb_core::InterruptSource::VBlank,
             step: 0,
-            t_cycle: 0,
+            t_cycle: 1,
         }
     );
 
-    step_machine_t_cycles(&mut machine, 20);
+    step_machine_t_cycles(&mut machine, 19);
 
     assert_eq!(machine.cpu().registers().pc, 0x0040);
     assert_eq!(machine.cpu().registers().sp, 0xFFFC);
@@ -169,10 +169,10 @@ fn halt_with_ime_disabled_wakes_without_servicing_the_pending_irq() {
     assert_eq!(machine.read_bus(0xFF0F), 0xE1);
     assert_eq!(
         machine.cpu().execution_state(),
-        CpuExecutionState::FetchOpcode { t_cycle: 0 }
+        CpuExecutionState::FetchOpcode { t_cycle: 1 }
     );
 
-    step_machine_t_cycles(&mut machine, 4);
+    step_machine_t_cycles(&mut machine, 3);
 
     assert_eq!(machine.cpu().registers().pc, 0x0102);
     assert_eq!(

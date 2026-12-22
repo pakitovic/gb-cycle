@@ -119,7 +119,7 @@ fn tick_cpu_n_with_scheduler_interrupt_evaluation(
 ) {
     for _ in 0..steps {
         tick_cpu(cpu, bus, cartridge, Some(interrupts));
-        cpu.evaluate_wake_and_interrupts(interrupts, joypad);
+        cpu.evaluate_wake_and_interrupts(interrupts, joypad, false);
     }
 }
 
