@@ -1,6 +1,6 @@
 mod common;
 
-use common::machine_driver::step_machine_t_cycles;
+use common::machine_driver::{halted_skip_boot_machine, step_machine_t_cycles};
 use common::synthetic_cartridge::build_nom_bc_test_rom;
 use gb_core::{
     ConsoleModel, ExternalPortAttachmentKind, Machine, MachineConfig, OperatingMode,
@@ -17,9 +17,7 @@ fn build_test_rom(program: &[u8], patches: &[(usize, u8)]) -> Vec<u8> {
 
 #[test]
 fn dmg_master_serial_shifts_every_512_t_cycles_and_completes_on_the_eighth_pulse() {
-    let mut machine = Machine::new(
-        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
-    );
+    let mut machine = halted_skip_boot_machine(ConsoleModel::GameBoy);
 
     step_machine_t_cycles(&mut machine, 52);
     machine.write_bus(0xFF0F, 0x00);
@@ -61,9 +59,7 @@ fn dmg_master_serial_shifts_every_512_t_cycles_and_completes_on_the_eighth_pulse
 
 #[test]
 fn serial_slave_mode_does_not_advance_without_external_clock_pulses() {
-    let mut machine = Machine::new(
-        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
-    );
+    let mut machine = halted_skip_boot_machine(ConsoleModel::GameBoy);
 
     machine.write_bus(0xFF0F, 0x00);
     machine.write_bus(0xFF01, 0xA5);
@@ -201,9 +197,7 @@ fn external_serial_clock_pulses_queued_before_sc7_do_not_replay_into_a_later_tra
 
 #[test]
 fn loopback_peer_returns_the_original_byte_after_eight_internal_shifts() {
-    let mut machine = Machine::new(
-        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
-    );
+    let mut machine = halted_skip_boot_machine(ConsoleModel::GameBoy);
 
     machine.set_external_port_attachment(ExternalPortAttachmentKind::Loopback);
     machine.write_bus(0xFF0F, 0x00);
@@ -220,9 +214,7 @@ fn loopback_peer_returns_the_original_byte_after_eight_internal_shifts() {
 
 #[test]
 fn machine_exposes_completed_serial_output_bytes_for_host_side_capture() {
-    let mut machine = Machine::new(
-        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
-    );
+    let mut machine = halted_skip_boot_machine(ConsoleModel::GameBoy);
 
     machine.write_bus(0xFF01, 0x41);
     machine.write_bus(0xFF02, 0x81);

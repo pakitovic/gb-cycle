@@ -2,9 +2,7 @@ use super::*;
 
 #[test]
 fn dmg_powered_off_nr41_length_write_survives_power_cycle_on_the_machine_bus() {
-    let mut machine = Machine::new(
-        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
-    );
+    let mut machine = halted_skip_boot_machine(ConsoleModel::GameBoy);
 
     machine.write_bus(0xFF26, 0x00);
     machine.write_bus(0xFF20, 0x3E);
@@ -26,9 +24,7 @@ fn dmg_powered_off_nr41_length_write_survives_power_cycle_on_the_machine_bus() {
 
 #[test]
 fn skip_boot_div_apu_phase_matches_the_shared_divider_entry_and_next_edge() {
-    let mut machine = Machine::new(
-        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
-    );
+    let mut machine = halted_skip_boot_machine(ConsoleModel::GameBoy);
 
     let initial_div_apu = machine.apu().snapshot().div_apu;
     let initial_system_counter = machine.timer().snapshot().system_counter;
@@ -102,9 +98,7 @@ fn powering_on_apu_keeps_the_next_live_frame_edge() {
 
 #[test]
 fn pulse_channel_length_expiry_clears_nr52_bits_on_the_next_length_clock() {
-    let mut machine = Machine::new(
-        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
-    );
+    let mut machine = halted_skip_boot_machine(ConsoleModel::GameBoy);
 
     machine.write_bus(0xFF26, 0x00);
     machine.write_bus(0xFF26, 0x80);
@@ -133,9 +127,7 @@ fn pulse_channel_length_expiry_clears_nr52_bits_on_the_next_length_clock() {
 
 #[test]
 fn channel_1_sweep_overflow_clears_nr52_on_the_frame_sequencer_timeline() {
-    let mut machine = Machine::new(
-        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
-    );
+    let mut machine = halted_skip_boot_machine(ConsoleModel::GameBoy);
 
     machine.write_bus(0xFF26, 0x00);
     machine.write_bus(0xFF26, 0x80);

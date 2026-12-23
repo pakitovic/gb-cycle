@@ -1,9 +1,7 @@
 mod common;
 
-use gb_core::{
-    ConsoleModel, ExternalPortAttachmentKind, Machine, MachineConfig, PrintedPage, PrinterCommand,
-    StartupMode,
-};
+use common::machine_driver::halted_skip_boot_machine;
+use gb_core::{ConsoleModel, ExternalPortAttachmentKind, Machine, PrintedPage, PrinterCommand};
 
 const FIXTURE_ACCEPT_ENV: &str = common::fixture_env::PRINTER;
 const PRINTED_PAGE_FIXTURE_NAME: &str = "printer_typed_page_fixture.txt";
@@ -125,9 +123,7 @@ fn render_printed_page_fixture(page: &PrintedPage) -> String {
 
 #[test]
 fn printer_serial_path_accepts_compressed_data_packet() {
-    let mut machine = Machine::new(
-        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
-    );
+    let mut machine = halted_skip_boot_machine(ConsoleModel::GameBoy);
     machine.set_external_port_attachment(ExternalPortAttachmentKind::Printer);
     let compressed_tile = vec![0x01, 0x80, 0x40, 0x82, 0x00, 0x88, 0xFF];
 
@@ -166,9 +162,7 @@ fn printer_serial_path_accepts_compressed_data_packet() {
 
 #[test]
 fn printer_attachment_supports_the_documented_detection_sequence() {
-    let mut machine = Machine::new(
-        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
-    );
+    let mut machine = halted_skip_boot_machine(ConsoleModel::GameBoy);
     machine.set_external_port_attachment(ExternalPortAttachmentKind::Printer);
 
     let packet_responses = send_printer_packet(&mut machine, PrinterCommand::Status, &[]);
@@ -180,9 +174,7 @@ fn printer_attachment_supports_the_documented_detection_sequence() {
 
 #[test]
 fn printer_typed_page_fixture_matches_the_golden_output() {
-    let mut machine = Machine::new(
-        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
-    );
+    let mut machine = halted_skip_boot_machine(ConsoleModel::GameBoy);
     machine.set_external_port_attachment(ExternalPortAttachmentKind::Printer);
 
     let tile_bytes = vec![

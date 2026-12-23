@@ -294,15 +294,19 @@ fn external_bus_dma_resolution_exposes_nominal_blocking_and_effective_redirectio
             reason: BusBlockReason::DmaExternalBusConflict,
         }
     );
-    assert_eq!(resolution.target().address(), 0xC100);
-    assert_eq!(resolution.target().region(), BusRegion::WramBank0);
+    assert_eq!(resolution.target().address(), 0xFE00);
+    assert_eq!(resolution.target().region(), BusRegion::Oam);
     assert_eq!(resolution.disposition(), BusAccessDisposition::Allowed);
+    assert_eq!(
+        resolution.dma_conflict_effect(),
+        DmaConflictEffect::MaskOnWrite
+    );
     assert!(resolution.is_redirected());
-    assert_eq!(resolution.redirected_source_address(), Some(0xC100));
+    assert_eq!(resolution.redirected_address(), Some(0xFE00));
 }
 
 #[test]
-fn external_bus_only_dma_blocks_and_redirects_only_cartridge_bus_accesses() {
+fn external_bus_only_dma_sends_cartridge_accesses_to_oam_and_steers_wram_a12() {
     let bus = Bus::new(ConsoleModel::GameBoyColor);
     let state = BusArbitrationState::default().with_dma(
         DmaBusState::external_bus_only_blocked(Some(DmaMemoryRegionImpact::Oam))
@@ -321,11 +325,8 @@ fn external_bus_only_dma_blocks_and_redirects_only_cartridge_bus_accesses() {
             reason: BusBlockReason::DmaExternalBusConflict,
         }
     );
-    assert_eq!(rom_resolution.target().address(), 0x1234);
-    assert_eq!(
-        rom_resolution.target().region(),
-        BusRegion::CartridgeRomBank0
-    );
+    assert_eq!(rom_resolution.target().address(), 0xFE34);
+    assert_eq!(rom_resolution.target().region(), BusRegion::Oam);
     assert_eq!(rom_resolution.disposition(), BusAccessDisposition::Allowed);
     assert!(rom_resolution.is_redirected());
 
@@ -334,25 +335,25 @@ fn external_bus_only_dma_blocks_and_redirects_only_cartridge_bus_accesses() {
         external_resolution.nominal_target().region(),
         BusRegion::CartridgeExternal
     );
-    assert_eq!(external_resolution.target().address(), 0x1234);
+    assert_eq!(external_resolution.target().address(), 0xFE34);
     assert!(external_resolution.is_redirected());
 
     let wram_resolution = bus.resolve_access(BusAccessKind::Read, 0xC200, &state, None);
-    assert_eq!(wram_resolution.target().region(), BusRegion::WramBank0);
+    assert!(wram_resolution.nominal_disposition().is_allowed());
     assert!(wram_resolution.disposition().is_allowed());
-    assert!(!wram_resolution.is_redirected());
+    assert_eq!(wram_resolution.target().address(), 0xD200);
 }
 
 #[test]
-fn external_bus_only_dma_keeps_internal_wram_writes_and_hram_access_available() {
+fn external_bus_only_dma_keeps_wram_in_its_source_half_and_hram_access_available() {
     let bus = Bus::new(ConsoleModel::GameBoyColor);
     let state = BusArbitrationState::default().with_dma(
         DmaBusState::external_bus_only_blocked(Some(DmaMemoryRegionImpact::Oam))
             .with_cpu_conflict_source_address(Some(0x1234)),
     );
 
-    let wram_write = bus.resolve_access(BusAccessKind::Write, 0xC200, &state, None);
-    assert_eq!(wram_write.target().region(), BusRegion::WramBank0);
+    let wram_write = bus.resolve_access(BusAccessKind::Write, 0xD200, &state, None);
+    assert_eq!(wram_write.target().region(), BusRegion::WramBankN);
     assert!(wram_write.disposition().is_allowed());
     assert!(!wram_write.is_redirected());
 
@@ -406,8 +407,8 @@ fn wram_bus_dma_blocks_and_redirects_only_wram_bus_accesses() {
             reason: BusBlockReason::DmaWramBusConflict,
         }
     );
-    assert_eq!(wram_resolution.target().address(), 0xC123);
-    assert_eq!(wram_resolution.target().region(), BusRegion::WramBank0);
+    assert_eq!(wram_resolution.target().address(), 0xFE23);
+    assert_eq!(wram_resolution.target().region(), BusRegion::Oam);
     assert_eq!(wram_resolution.disposition(), BusAccessDisposition::Allowed);
     assert!(wram_resolution.is_redirected());
 
@@ -416,8 +417,16 @@ fn wram_bus_dma_blocks_and_redirects_only_wram_bus_accesses() {
         echo_resolution.nominal_target().region(),
         BusRegion::EchoRam
     );
-    assert_eq!(echo_resolution.target().address(), 0xC123);
+    assert_eq!(echo_resolution.target().address(), 0xFE23);
     assert!(echo_resolution.is_redirected());
+
+    assert_eq!(
+        bus.resolve_access(BusAccessKind::Write, 0xD200, &state, None)
+            .disposition(),
+        BusAccessDisposition::IgnoredWrite {
+            reason: BusBlockReason::DmaWramBusConflict,
+        }
+    );
 
     let rom_resolution = bus.resolve_access(BusAccessKind::Read, 0x0150, &state, None);
     assert_eq!(

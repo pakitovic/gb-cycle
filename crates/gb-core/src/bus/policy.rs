@@ -43,11 +43,21 @@ impl Bus {
         match state.dma.cpu_access_policy() {
             DmaCpuAccessPolicy::Unrestricted => None,
             DmaCpuAccessPolicy::ExternalBusBlocked => {
-                if target.region() == BusRegion::Hram || target.address() == 0xFF46 {
-                    return None;
+                if matches!(
+                    target.region(),
+                    BusRegion::CartridgeRomBank0
+                        | BusRegion::CartridgeRomBankN
+                        | BusRegion::CartridgeExternal
+                        | BusRegion::WramBank0
+                        | BusRegion::WramBankN
+                        | BusRegion::EchoRam
+                        | BusRegion::Oam
+                        | BusRegion::Unusable
+                ) {
+                    Some(self.block_access(kind, BusBlockReason::DmaExternalBusConflict))
+                } else {
+                    None
                 }
-
-                Some(self.block_access(kind, BusBlockReason::DmaExternalBusConflict))
             }
             DmaCpuAccessPolicy::ExternalBusOnlyBlocked => {
                 if matches!(
@@ -56,6 +66,7 @@ impl Bus {
                         | BusRegion::CartridgeRomBankN
                         | BusRegion::CartridgeExternal
                         | BusRegion::Oam
+                        | BusRegion::Unusable
                 ) {
                     Some(self.block_access(kind, BusBlockReason::DmaExternalBusConflict))
                 } else {
@@ -76,6 +87,7 @@ impl Bus {
                         | BusRegion::WramBankN
                         | BusRegion::EchoRam
                         | BusRegion::Oam
+                        | BusRegion::Unusable
                 ) {
                     Some(self.block_access(kind, BusBlockReason::DmaWramBusConflict))
                 } else {
