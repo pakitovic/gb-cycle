@@ -114,7 +114,7 @@ fn private_validation_helpers_cover_remaining_strict_rejection_blocks() {
 
     diagnostics.clear();
     let mut oversized_mbc3_header = mbc3_header.clone();
-    let oversized_rom_len = MBC3_SUPPORTED_ROM_BYTES_MAX + 0x4000;
+    let oversized_rom_len = MBC30_SUPPORTED_ROM_BYTES_MAX + 0x4000;
     oversized_mbc3_header.rom_size = RomSizeInfo {
         raw_code: 0x80,
         decoded_bytes: Some(oversized_rom_len),
@@ -131,6 +131,6 @@ fn private_validation_helpers_cover_remaining_strict_rejection_blocks() {
     assert!(matches!(
         oversized_mbc3_error,
         CartridgeLoadError::Rejected { reason, .. }
-            if reason.contains("exceeds the current MBC3 ROM limit")
+            if reason.contains("exceeds the current MBC30 ROM limit")
     ));
 }

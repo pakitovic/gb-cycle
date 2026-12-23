@@ -143,6 +143,7 @@ impl Ppu {
             || self.ly >= VISIBLE_SCANLINES
             || self.line_dot == 0
             || self.line_dot <= MODE2_DOTS
+            || self.cgb_vram_read_lock_pending()
         {
             return None;
         }
@@ -880,7 +881,10 @@ impl Ppu {
     fn cgb_palette_data_read_blocked(&self, source: PpuRegisterReadSource) -> bool {
         let mode = match source {
             PpuRegisterReadSource::Immediate => self.current_access_mode(),
-            PpuRegisterReadSource::CpuBusOperation => self.current_published_bus_access_mode(),
+            // The AGE VRAM read window is not evidence for palette RAM, so this keeps the shared edge.
+            PpuRegisterReadSource::CpuBusOperation => {
+                self.bus_access_mode_for_line_dot(self.line_dot.saturating_sub(1))
+            }
         };
         mode == PpuAccessMode::Drawing
     }

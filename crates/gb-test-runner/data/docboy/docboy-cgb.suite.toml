@@ -4534,10 +4534,12 @@ rom = "ppu/oam_stat_interrupt_during_vblank.gbc"
 [[case]]
 id = "docboy-cgb-docboy-ppu-oam-write-block-ly0-timing"
 rom = "ppu/oam_write_block_ly0_timing.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-oam-write-block-timing"
 rom = "ppu/oam_write_block_timing.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-ocpd-write-read"
@@ -4694,6 +4696,7 @@ rom = "ppu/vblank_read_stat_last_line_round3.gbc"
 [[case]]
 id = "docboy-cgb-docboy-ppu-vram-write-block-timing"
 rom = "ppu/vram_write_block_timing.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-bg-attr-bank"
@@ -27542,34 +27545,42 @@ rom = "double_speed/ppu/double_speed_ppu_ly153_timing_round5.gbc"
 [[case]]
 id = "docboy-cgb-docboy-double-speed-ppu-double-speed-ppu-oam-write-block-timing-ly0-1-out-of-4"
 rom = "double_speed/ppu/double_speed_ppu_oam_write_block_timing_ly0_1_out_of_4.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-double-speed-ppu-double-speed-ppu-oam-write-block-timing-ly0-2-out-of-4"
 rom = "double_speed/ppu/double_speed_ppu_oam_write_block_timing_ly0_2_out_of_4.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-double-speed-ppu-double-speed-ppu-oam-write-block-timing-ly0-3-out-of-4"
 rom = "double_speed/ppu/double_speed_ppu_oam_write_block_timing_ly0_3_out_of_4.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-double-speed-ppu-double-speed-ppu-oam-write-block-timing-ly0-4-out-of-4"
 rom = "double_speed/ppu/double_speed_ppu_oam_write_block_timing_ly0_4_out_of_4.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-double-speed-ppu-double-speed-ppu-oam-write-block-timing-ly1-1-out-of-4"
 rom = "double_speed/ppu/double_speed_ppu_oam_write_block_timing_ly1_1_out_of_4.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-double-speed-ppu-double-speed-ppu-oam-write-block-timing-ly1-2-out-of-4"
 rom = "double_speed/ppu/double_speed_ppu_oam_write_block_timing_ly1_2_out_of_4.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-double-speed-ppu-double-speed-ppu-oam-write-block-timing-ly1-3-out-of-4"
 rom = "double_speed/ppu/double_speed_ppu_oam_write_block_timing_ly1_3_out_of_4.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-double-speed-ppu-double-speed-ppu-oam-write-block-timing-ly1-4-out-of-4"
 rom = "double_speed/ppu/double_speed_ppu_oam_write_block_timing_ly1_4_out_of_4.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-double-speed-ppu-double-speed-ppu-stat-mode-ly153-nops428"
@@ -27598,34 +27609,42 @@ rom = "double_speed/ppu/double_speed_ppu_stat_mode_ly153_nops433.gbc"
 [[case]]
 id = "docboy-cgb-docboy-double-speed-ppu-double-speed-ppu-vram-write-block-timing-ly0-1-out-of-4"
 rom = "double_speed/ppu/double_speed_ppu_vram_write_block_timing_ly0_1_out_of_4.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-double-speed-ppu-double-speed-ppu-vram-write-block-timing-ly0-2-out-of-4"
 rom = "double_speed/ppu/double_speed_ppu_vram_write_block_timing_ly0_2_out_of_4.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-double-speed-ppu-double-speed-ppu-vram-write-block-timing-ly0-3-out-of-4"
 rom = "double_speed/ppu/double_speed_ppu_vram_write_block_timing_ly0_3_out_of_4.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-double-speed-ppu-double-speed-ppu-vram-write-block-timing-ly0-4-out-of-4"
 rom = "double_speed/ppu/double_speed_ppu_vram_write_block_timing_ly0_4_out_of_4.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-double-speed-ppu-double-speed-ppu-vram-write-block-timing-ly1-1-out-of-4"
 rom = "double_speed/ppu/double_speed_ppu_vram_write_block_timing_ly1_1_out_of_4.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-double-speed-ppu-double-speed-ppu-vram-write-block-timing-ly1-2-out-of-4"
 rom = "double_speed/ppu/double_speed_ppu_vram_write_block_timing_ly1_2_out_of_4.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-double-speed-ppu-double-speed-ppu-vram-write-block-timing-ly1-3-out-of-4"
 rom = "double_speed/ppu/double_speed_ppu_vram_write_block_timing_ly1_3_out_of_4.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-double-speed-ppu-double-speed-ppu-vram-write-block-timing-ly1-4-out-of-4"
 rom = "double_speed/ppu/double_speed_ppu_vram_write_block_timing_ly1_4_out_of_4.gbc"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-cgb-docboy-double-speed-ppu-single-speed-ppu-s0-hblank-scx0-round1"

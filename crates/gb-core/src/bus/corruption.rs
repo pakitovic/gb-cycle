@@ -14,11 +14,39 @@ impl Bus {
             return;
         }
 
+        if let Some(address) = self.accepted_oam_write_address(event, state, ppu) {
+            ppu.apply_oam_row0_write_corruption(address, self.oam.bytes_mut());
+        }
+
         let Some(kind) = self.classify_oam_corruption_event(event, state) else {
             return;
         };
 
         let _ = ppu.apply_oam_corruption_event(kind, self.oam.bytes_mut());
+    }
+
+    fn accepted_oam_write_address(
+        &self,
+        event: CpuAddressEvent,
+        state: &BusArbitrationState,
+        ppu: &Ppu,
+    ) -> Option<u16> {
+        if !matches!(
+            event.kind,
+            CpuAddressEventKind::Write | CpuAddressEventKind::WriteWithIncDec
+        ) {
+            return None;
+        }
+
+        let address = event
+            .access_address
+            .filter(|address| address_may_hit_oam_corruption(*address))?;
+        let write_state = state.with_ppu(ppu.cpu_oam_write_bus_state());
+        let resolution = self.resolve_access(BusAccessKind::Write, address, &write_state, None);
+
+        (resolution.target().region() == BusRegion::Oam
+            && resolution.disposition().blocked_reason().is_none())
+        .then_some(address)
     }
 
     fn classify_oam_corruption_event(

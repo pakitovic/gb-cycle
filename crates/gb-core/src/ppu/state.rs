@@ -642,6 +642,26 @@ impl OamCorruptionController {
         copy_previous_row_tail(oam_bytes, current_row);
     }
 
+    /// Row `0` takes the last three words of the row that the CPU wrote, and its first word mixes with that row's first word and the written word.
+    pub(super) fn apply_row0_accepted_write_corruption(self, address: u16, oam_bytes: &mut [u8]) {
+        let offset = usize::from(address & 0x00FF);
+        if offset >= oam_bytes.len() {
+            return;
+        }
+
+        let written_row = (offset / OAM_CORRUPTION_ROW_BYTES) as u8;
+        let written_word = (offset % OAM_CORRUPTION_ROW_BYTES) / 2;
+        let row0_first = read_oam_word(oam_bytes, 0, 0);
+        let written_row_first = read_oam_word(oam_bytes, written_row, 0);
+        let written = read_oam_word(oam_bytes, written_row, written_word);
+        let corrupted_first = ((row0_first ^ written) & (written_row_first ^ written)) ^ written;
+
+        let mut row = read_oam_row(oam_bytes, written_row);
+        row[..2].copy_from_slice(&read_oam_row(oam_bytes, 0)[..2]);
+        write_oam_row(oam_bytes, 0, row);
+        write_oam_word(oam_bytes, 0, 0, corrupted_first);
+    }
+
     pub(super) fn apply_read_corruption(self, current_row: u8, oam_bytes: &mut [u8]) {
         if current_row == 0 {
             return;

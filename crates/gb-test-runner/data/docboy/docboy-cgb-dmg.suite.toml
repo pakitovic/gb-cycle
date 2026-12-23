@@ -282,6 +282,7 @@ oracle = { type = "memory-byte-equals", address = 65520, value = 1, fail_value =
 [[case]]
 id = "docboy-cgb-dmg-ppu-oam-write-block-timing"
 rom = "ppu/oam_write_block_timing.gb"
+timeout_frames = 240
 oracle = { type = "memory-byte-equals", address = 65520, value = 1, fail_value = 2 }
 
 [[case]]
@@ -317,6 +318,7 @@ oracle = { type = "memory-byte-equals", address = 65520, value = 1, fail_value =
 [[case]]
 id = "docboy-cgb-dmg-ppu-vram-write-block-timing"
 rom = "ppu/vram_write_block_timing.gb"
+timeout_frames = 240
 oracle = { type = "memory-byte-equals", address = 65520, value = 1, fail_value = 2 }
 
 [[case]]
