@@ -157,7 +157,8 @@ fn halt_with_ime_disabled_wakes_without_servicing_the_pending_irq() {
 
     machine.write_bus(0xFFFF, 0x01);
     machine.write_bus(0xFF0F, 0x00);
-    step_machine_t_cycles(&mut machine, 4);
+    // One idle M-cycle past HALT, a request no longer triggers the HALT bug.
+    step_machine_t_cycles(&mut machine, 8);
 
     assert!(!machine.cpu().ime());
     assert_eq!(machine.cpu().registers().pc, 0x0101);

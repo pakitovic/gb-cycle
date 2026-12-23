@@ -3,6 +3,9 @@ use crate::joypad::Joypad;
 
 use super::*;
 
+/// T-cycles between the `IF` sample that ends a speed-switch pause early and the first CPU T-cycle after it.
+const CGB_SPEED_SWITCH_WAKE_DELAY_T_CYCLES: u32 = 2;
+
 const INTERRUPT_SERVICE_STEP_INTERNAL_0: u8 = 0;
 const INTERRUPT_SERVICE_STEP_INTERNAL_1: u8 = 1;
 const INTERRUPT_SERVICE_STEP_PREPARE_STACK_PUSH: u8 = 2;
@@ -34,7 +37,9 @@ impl CpuCore {
             || joypad.stop_wake_event_pending()
             || matches!(
                 self.execution_state,
-                CpuExecutionState::DiagnosticTrap { .. } | CpuExecutionState::Halted
+                CpuExecutionState::DiagnosticTrap { .. }
+                    | CpuExecutionState::Halted
+                    | CpuExecutionState::SpeedSwitchPause { .. }
             )
             || self.halt_request_pending()
             || self.ime() && self.can_accept_interrupt())
@@ -84,11 +89,37 @@ impl CpuCore {
             } else {
                 self.execution_state = CpuExecutionState::Halted;
                 self.halt_idle_t_cycle = 0;
+                self.halt_bug_window_t_cycles = if self.console_model.is_dmg_family() {
+                    DMG_HALT_BUG_WINDOW_T_CYCLES
+                } else {
+                    CGB_HALT_BUG_WINDOW_T_CYCLES
+                };
+            }
+            return;
+        }
+
+        if let CpuExecutionState::SpeedSwitchPause { remaining_t_cycles } = self.execution_state {
+            // A pending interrupt ends the pause early. AGE `spsw-interrupts` and DocBoy `double_speed/interrupts` put both the sample and the wake on the grid of the full pause.
+            if pending
+                && remaining_t_cycles > CGB_SPEED_SWITCH_WAKE_DELAY_T_CYCLES
+                && remaining_t_cycles % 4 == 0
+            {
+                self.execution_state = CpuExecutionState::SpeedSwitchPause {
+                    remaining_t_cycles: CGB_SPEED_SWITCH_WAKE_DELAY_T_CYCLES,
+                };
             }
             return;
         }
 
         if matches!(self.execution_state, CpuExecutionState::Halted) {
+            if self.halt_bug_window_t_cycles > 0 {
+                self.halt_bug_window_t_cycles -= 1;
+                if pending && !self.ime() && !halt_wake_deferred {
+                    self.begin_late_halt_bug_fetch();
+                    return;
+                }
+            }
+
             let wake_sample_open = self.advance_halt_idle_t_cycle();
             if !pending || !wake_sample_open || halt_wake_deferred {
                 return;
@@ -139,6 +170,17 @@ impl CpuCore {
         self.advance_delayed_ime_enable();
         self.request_halt_after_current_instruction(ime_enabled, had_pending_ei);
         self.execution_state = CpuExecutionState::fetch_opcode();
+    }
+
+    /// Turns the first idle M-cycle into the opcode fetch that the `HALT` bug repeats, because `HALT` already reads the next opcode in it.
+    fn begin_late_halt_bug_fetch(&mut self) {
+        let elapsed_t_cycles = self.halt_idle_t_cycle + 1;
+        self.arm_halt_bug();
+        self.execution_state = CpuExecutionState::FetchOpcode {
+            t_cycle: elapsed_t_cycles.min(LAST_MACHINE_CYCLE_T),
+        };
+        // A request on the last T-cycle lets the fetch end one T-cycle late, which the next M-cycle absorbs.
+        self.late_halt_bug_fetch = elapsed_t_cycles > LAST_MACHINE_CYCLE_T;
     }
 
     /// Advances the idle M-cycle of a halted CPU and reports whether this T-cycle samples `IF`. A halted CPU keeps its M-cycle grid, so it samples once per idle M-cycle instead of waking on an arbitrary T-cycle. The DMG family samples on the first T-cycle, and that same M-cycle becomes the first fetch or service M-cycle. The CGB family samples when the idle M-cycle ends, so the wake starts on the next one.

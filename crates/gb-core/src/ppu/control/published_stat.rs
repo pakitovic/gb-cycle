@@ -38,10 +38,13 @@ impl Ppu {
             && self.line_dot < delay_dots
     }
 
+    /// The first dot of line `0` still reads Mode `1` on CGB, except at normal speed up to CPU-CGB-C, which reads Mode `0` as on every other line (AGE `stat-mode`).
     fn published_stat_mode_at_line_start(&self) -> PpuAccessMode {
         if self.ly > VISIBLE_SCANLINES
             || (self.console_model.is_cgb_family()
-                && self.vblank_wrap_line0_stat_readback_delay_active())
+                && self.vblank_wrap_line0_stat_readback_delay_active()
+                && (self.runtime.stat_state.cpu_double_speed
+                    || self.cgb_late_cpu_access_revision()))
         {
             PpuAccessMode::VBlank
         } else {

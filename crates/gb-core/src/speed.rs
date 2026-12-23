@@ -1,11 +1,7 @@
 use crate::model::{ConsoleModel, OperatingMode};
 
-/// Nominal CPU-visible scheduler T-cycles consumed by a prepared CGB speed-switch `STOP` pause.
-///
-/// The pause length is anchored to Daid/GBEmulatorShootout `speed_switch_timing_ly.gbc`:
-/// CPU-visible domains remain stopped while the LCD domain keeps scanning at normal
-/// dot cadence, and the first post-switch `LY` samples land on the upstream $85-$88 oracle.
-pub const CGB_SPEED_SWITCH_PAUSE_T_CYCLES: u32 = 65_540;
+/// CPU T-cycles that every clock except the CPU's keeps running for while a prepared CGB speed switch pauses the CPU.
+pub const CGB_SPEED_SWITCH_PAUSE_T_CYCLES: u32 = 131_072;
 const KEY1_UNUSED_READ_MASK: u8 = 0x7E;
 const KEY1_CURRENT_SPEED_BIT: u8 = 0x80;
 const KEY1_PREPARE_SWITCH_BIT: u8 = 0x01;
@@ -57,15 +53,30 @@ impl CgbSpeedMode {
         self.lcd_tick_due_at_scheduler_t_cycle(scheduler_t_cycle)
     }
 
-    /// Pause length of a switch that selects this speed. The LCD keeps one dot per T-cycle during the pause, so the one T-cycle around the nominal length sets the dot phase that the CPU resumes on. DocBoy `double_speed/ppu` pins it after one and after repeated switches.
-    pub const fn speed_switch_pause_t_cycles(self) -> u32 {
+    /// T-cycles that a switch to this speed holds the divider in reset before the pause proper starts.
+    ///
+    /// AGE `spsw-div` and `spsw-tima` pin the divider restart, and AGE `lcd-align-ly` and DocBoy `double_speed/ppu` pin the dot phase that the CPU resumes on.
+    pub const fn speed_switch_divider_hold_t_cycles(self) -> u8 {
         match self {
-            Self::Normal => CGB_SPEED_SWITCH_PAUSE_T_CYCLES + 1,
-            Self::Double => CGB_SPEED_SWITCH_PAUSE_T_CYCLES - 1,
+            Self::Normal => 2,
+            Self::Double => 6,
         }
     }
 
-    const fn toggled(self) -> Self {
+    /// Whole CPU pause of a switch that selects this speed.
+    pub const fn speed_switch_pause_t_cycles(self) -> u32 {
+        CGB_SPEED_SWITCH_PAUSE_T_CYCLES + self.speed_switch_divider_hold_t_cycles() as u32
+    }
+
+    /// [inference] T-cycles that the clocks need to change over to this speed when a pending interrupt keeps the CPU from pausing. DocBoy `stop_key1_joypad0_interrupt1` measures them through `LY` and `STAT`.
+    const fn unpaused_switch_delay_t_cycles(self) -> u8 {
+        match self {
+            Self::Normal => 10,
+            Self::Double => 8,
+        }
+    }
+
+    pub(crate) const fn toggled(self) -> Self {
         match self {
             Self::Normal => Self::Double,
             Self::Double => Self::Normal,
@@ -85,6 +96,7 @@ pub struct SpeedController {
     status: SpeedStatus,
     current_speed: CgbSpeedMode,
     switch_armed: bool,
+    unpaused_switch_t_cycles: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -94,6 +106,8 @@ pub struct SpeedSaveState {
     status: SpeedStatus,
     current_speed: CgbSpeedMode,
     switch_armed: bool,
+    #[serde(default)]
+    unpaused_switch_t_cycles: u8,
 }
 
 impl SpeedSaveState {
@@ -120,6 +134,7 @@ impl SpeedController {
             status: SpeedStatus::Ready,
             current_speed: CgbSpeedMode::Normal,
             switch_armed: false,
+            unpaused_switch_t_cycles: 0,
         }
     }
 
@@ -164,6 +179,7 @@ impl SpeedController {
         if !self.cgb_speed_switch_enabled() {
             self.current_speed = CgbSpeedMode::Normal;
             self.switch_armed = false;
+            self.unpaused_switch_t_cycles = 0;
         }
     }
 
@@ -174,6 +190,7 @@ impl SpeedController {
             status: self.status,
             current_speed: self.current_speed,
             switch_armed: self.switch_armed,
+            unpaused_switch_t_cycles: self.unpaused_switch_t_cycles,
         }
     }
 
@@ -183,6 +200,7 @@ impl SpeedController {
         self.status = state.status;
         self.current_speed = state.current_speed;
         self.switch_armed = state.switch_armed;
+        self.unpaused_switch_t_cycles = state.unpaused_switch_t_cycles;
     }
 
     pub fn read_key1(&self) -> u8 {
@@ -211,6 +229,26 @@ impl SpeedController {
         self.switch_armed = false;
         self.current_speed = self.current_speed.toggled();
         true
+    }
+
+    /// Starts a prepared speed switch that does not pause the CPU. The CPU keeps running while the clocks change over.
+    pub(crate) fn begin_prepared_unpaused_speed_switch(&mut self) {
+        if self.switch_armed() {
+            self.switch_armed = false;
+            self.unpaused_switch_t_cycles = self
+                .current_speed
+                .toggled()
+                .unpaused_switch_delay_t_cycles();
+        }
+    }
+
+    pub(crate) fn tick_t_cycle(&mut self) {
+        if self.unpaused_switch_t_cycles > 0 {
+            self.unpaused_switch_t_cycles -= 1;
+            if self.unpaused_switch_t_cycles == 0 {
+                self.current_speed = self.current_speed.toggled();
+            }
+        }
     }
 
     pub fn snapshot(&self) -> SpeedSnapshot {
@@ -304,6 +342,24 @@ mod tests {
         assert!(!restored.switch_armed());
         assert!(!restored.cgb_speed_switch_enabled());
         assert_eq!(restored.snapshot().current_speed, CgbSpeedMode::Normal);
+    }
+
+    #[test]
+    fn unpaused_switch_changes_the_speed_after_the_clock_changeover() {
+        let mut speed = SpeedController::new(ConsoleModel::GameBoyColor, OperatingMode::Cgb);
+
+        for (selected_speed, delay) in [(CgbSpeedMode::Double, 8), (CgbSpeedMode::Normal, 10)] {
+            speed.write_key1(0x01);
+            speed.begin_prepared_unpaused_speed_switch();
+            assert!(!speed.switch_armed());
+
+            for _ in 1..delay {
+                speed.tick_t_cycle();
+                assert_eq!(speed.current_speed(), selected_speed.toggled());
+            }
+            speed.tick_t_cycle();
+            assert_eq!(speed.current_speed(), selected_speed);
+        }
     }
 
     #[test]

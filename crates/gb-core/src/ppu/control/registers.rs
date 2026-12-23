@@ -212,16 +212,19 @@ impl Ppu {
     }
 
     fn read_ly_without_skip_boot_lag(&self) -> u8 {
+        if self.console_model.is_cgb_family() {
+            return self.read_cgb_ly();
+        }
+
         if self.line_153_reads_as_ly0() {
             return 0;
         }
 
         if self.is_lcd_enabled()
-            && (self.console_model.is_cgb_family()
-                || (self.ly < VISIBLE_SCANLINES && !self.lcd_restart_publication_phase_active()))
+            && self.ly < VISIBLE_SCANLINES
+            && !self.lcd_restart_publication_phase_active()
             && !self.vblank_wrap_line0_ly_read_delay_active()
             && self.line_dot >= self.current_ly_read_advance_start_dot()
-            && self.ly + 1 < TOTAL_SCANLINES
         {
             self.ly + 1
         } else {
@@ -234,13 +237,39 @@ impl Ppu {
     }
 
     fn line_153_reads_as_ly0(&self) -> bool {
-        let ly0_dot = if self.console_model.is_cgb_family() {
-            CGB_LINE_153_LY_READ_ZERO_DOT
-        } else {
-            LINE_153_LY_READ_ZERO_DOT
-        };
+        self.is_lcd_enabled()
+            && self.ly == TOTAL_SCANLINES - 1
+            && self.line_dot >= LINE_153_LY_READ_ZERO_DOT
+    }
 
-        self.is_lcd_enabled() && self.ly == TOTAL_SCANLINES - 1 && self.line_dot >= ly0_dot
+    /// CGB `LY` changes just before the raster wrap, and a read that catches the change returns the bits that the old and new values share.
+    ///
+    /// AGE `ly` and `lcd-align-ly` pin the dots: CPU-CGB-E at normal speed sees every change one dot later than CPU-CGB-B and CPU-CGB-C do.
+    fn read_cgb_ly(&self) -> u8 {
+        if !self.is_lcd_enabled() {
+            return self.ly;
+        }
+
+        let double_speed = self.runtime.stat_state.cpu_double_speed;
+        let late_change = !double_speed && self.cgb_late_cpu_access_revision();
+
+        if self.ly == TOTAL_SCANLINES - 1 {
+            let zero_dot = CGB_LINE_153_LY_READ_ZERO_DOT + u16::from(late_change);
+            return if self.line_dot >= zero_dot {
+                0
+            } else {
+                self.ly
+            };
+        }
+
+        let next_ly = self.ly + 1;
+        match self.current_scanline_length().saturating_sub(self.line_dot) {
+            0 => next_ly,
+            1 if double_speed => next_ly,
+            1 => self.ly & next_ly,
+            CGB_LY_CHANGE_LEAD_DOTS if !late_change => self.ly & next_ly,
+            _ => self.ly,
+        }
     }
 
     fn vblank_wrap_line0_ly_read_delay_active(&self) -> bool {
@@ -312,7 +341,7 @@ impl Ppu {
         }
 
         if self.console_model.is_cgb_family() {
-            return self.cgb_vram_read_access_mode();
+            return self.cgb_vram_access_mode();
         }
 
         let published_line_dot = self.line_dot.saturating_sub(1);
@@ -322,6 +351,10 @@ impl Ppu {
     pub(in crate::ppu) fn current_published_video_write_access_mode(&self) -> PpuAccessMode {
         if let Some(mode) = self.dmg_boot_power_on_bus_access_mode() {
             return mode;
+        }
+
+        if self.console_model.is_cgb_family() {
+            return self.cgb_vram_access_mode();
         }
 
         if self.line_dot != 0 {

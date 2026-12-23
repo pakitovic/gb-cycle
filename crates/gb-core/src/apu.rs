@@ -117,6 +117,9 @@ impl Default for ApuRecordedChannelMask {
     }
 }
 
+/// Delay of a `DIV-APU` edge while the APU clock is half a period away from the divider.
+const LATE_FRAME_EDGE_T_CYCLES: u8 = 4;
+
 const fn channel_mask_bit(channel: ApuRecordedChannel) -> u8 {
     1 << channel.index()
 }
@@ -263,6 +266,8 @@ pub struct Apu {
     t_cycle_phase: u8,
     #[serde(default)]
     skip_next_frame_sequencer_edge: bool,
+    double_speed_frame_edge_late: bool,
+    late_frame_edge_countdown: u8,
     #[serde(default)]
     pcm_read_glitch: PcmReadGlitchState,
 }
@@ -286,6 +291,10 @@ pub struct ApuSaveState {
     t_cycle_phase: u8,
     #[serde(default)]
     skip_next_frame_sequencer_edge: bool,
+    #[serde(default)]
+    double_speed_frame_edge_late: bool,
+    #[serde(default)]
+    late_frame_edge_countdown: u8,
     #[serde(default)]
     pcm_read_glitch: PcmReadGlitchState,
 }
@@ -346,6 +355,8 @@ impl Apu {
             apu_clock: 0,
             t_cycle_phase: 0,
             skip_next_frame_sequencer_edge: false,
+            double_speed_frame_edge_late: false,
+            late_frame_edge_countdown: 0,
             pcm_read_glitch: PcmReadGlitchState::default(),
         }
     }
@@ -365,6 +376,8 @@ impl Apu {
             apu_clock: self.apu_clock,
             t_cycle_phase: self.t_cycle_phase,
             skip_next_frame_sequencer_edge: self.skip_next_frame_sequencer_edge,
+            double_speed_frame_edge_late: self.double_speed_frame_edge_late,
+            late_frame_edge_countdown: self.late_frame_edge_countdown,
             pcm_read_glitch: self.pcm_read_glitch,
         }
     }
@@ -383,6 +396,8 @@ impl Apu {
         self.apu_clock = state.apu_clock;
         self.t_cycle_phase = state.t_cycle_phase;
         self.skip_next_frame_sequencer_edge = state.skip_next_frame_sequencer_edge;
+        self.double_speed_frame_edge_late = state.double_speed_frame_edge_late;
+        self.late_frame_edge_countdown = state.late_frame_edge_countdown;
         self.pcm_read_glitch = state.pcm_read_glitch;
     }
 
@@ -466,9 +481,20 @@ impl Apu {
             self.t_cycle_phase = (t_cycle_phase + 1) & 0x03;
         }
 
+        if self.late_frame_edge_countdown > 0 {
+            self.late_frame_edge_countdown -= 1;
+            if self.late_frame_edge_countdown == 0 {
+                self.advance_frame_sequencer();
+            }
+        }
+
         for edge in context.derived_edges() {
             if matches!(edge, DerivedEdge::ApuFrameSequencerEdge) {
-                self.advance_frame_sequencer();
+                if speed_mode == CgbSpeedMode::Double && self.double_speed_frame_edge_late {
+                    self.late_frame_edge_countdown = LATE_FRAME_EDGE_T_CYCLES;
+                } else {
+                    self.advance_frame_sequencer();
+                }
             }
         }
 
@@ -477,6 +503,15 @@ impl Apu {
 
     pub(crate) fn on_div_apu_edge(&mut self) {
         self.advance_frame_sequencer();
+    }
+
+    /// Every switch to double speed moves the APU clock by half a period against the divider, so a powered APU sees the `DIV-APU` edges one M-cycle late after an odd number of them.
+    ///
+    /// AGE `spsw-ch2-lc-delay` measures the delay after one, two, and three switches to double speed, and shows that powering the APU on aligns both clocks again.
+    pub(crate) fn on_speed_switch(&mut self, selected_speed: CgbSpeedMode) {
+        if self.master.powered && selected_speed == CgbSpeedMode::Double {
+            self.double_speed_frame_edge_late = !self.double_speed_frame_edge_late;
+        }
     }
 
     pub fn snapshot(&self) -> ApuSnapshot {

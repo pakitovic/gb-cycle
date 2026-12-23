@@ -16,6 +16,8 @@ impl CpuCore {
             ime_state: ImeState::Disabled,
             halt_control: HaltControlState::Idle,
             halt_idle_t_cycle: 0,
+            halt_bug_window_t_cycles: 0,
+            late_halt_bug_fetch: false,
             last_bus_activity: None,
             last_address_event: None,
             stop_div_reset_requested: false,

@@ -56,18 +56,25 @@ fn assert_oam_writes(ppu: &mut Ppu, expected: &[(u16, bool)]) {
 }
 
 #[test]
-fn cgb_vram_reads_lock_two_dots_into_mode3_at_normal_speed_only() {
-    for (double_speed, first_blocked_dot) in [(false, 83), (true, 81)] {
-        for mut ppu in [
-            cgb_ppu(HardwareRevision::CpuCgbC, double_speed, 1),
-            restart_line_ppu(HardwareRevision::CpuCgbC, double_speed),
-        ] {
-            for line_dot in 76..=90 {
-                ppu.line_dot = line_dot;
-                let blocked = ppu.cpu_bus_state().mode() == PpuAccessMode::Drawing;
-                assert_eq!(blocked, line_dot >= first_blocked_dot, "dot {line_dot}");
-                assert_eq!(ppu.bus_state_snapshot().cpu_read, ppu.cpu_bus_state());
-            }
+fn cgb_vram_locks_two_dots_into_mode3_at_normal_speed_and_with_the_mode_at_double_speed() {
+    let revision = HardwareRevision::CpuCgbC;
+    for (mut ppu, first_blocked_dot) in [
+        (cgb_ppu(revision, false, 1), 83),
+        (restart_line_ppu(revision, false), 83),
+        (cgb_ppu(revision, true, 1), 80),
+        (restart_line_ppu(revision, true), 81),
+    ] {
+        for line_dot in 76..=90 {
+            ppu.line_dot = line_dot;
+            let read_blocked = ppu.cpu_bus_state().mode() == PpuAccessMode::Drawing;
+            let write_blocked = ppu.cpu_write_bus_state().mode() == PpuAccessMode::Drawing;
+            assert_eq!(
+                read_blocked,
+                line_dot >= first_blocked_dot,
+                "dot {line_dot}"
+            );
+            assert_eq!(write_blocked, read_blocked, "dot {line_dot}");
+            assert_eq!(ppu.bus_state_snapshot().cpu_read, ppu.cpu_bus_state());
         }
     }
 }
@@ -108,7 +115,7 @@ fn cgb_oam_reads_from_revision_d_lock_before_the_line_ends_and_unlock_late_at_no
 }
 
 #[test]
-fn cgb_oam_writes_lock_before_every_line_that_scans_oam() {
+fn cgb_oam_writes_lock_before_every_line_that_scans_oam_at_double_speed_only() {
     for revision in [HardwareRevision::CpuCgbC, HardwareRevision::CpuCgbE] {
         for ly in [1, VISIBLE_SCANLINES - 2, TOTAL_SCANLINES - 1] {
             let mut ppu = cgb_ppu(revision, true, ly);
@@ -127,7 +134,14 @@ fn cgb_oam_writes_lock_before_every_line_that_scans_oam() {
         }
 
         let mut ppu = cgb_ppu(revision, false, 1);
-        assert_oam_writes(&mut ppu, &[(0, true), (MODE2_DOTS, true)]);
+        assert_oam_writes(
+            &mut ppu,
+            &[
+                (0, true),
+                (MODE2_DOTS, true),
+                (DOTS_PER_SCANLINE - 1, false),
+            ],
+        );
     }
 }
 

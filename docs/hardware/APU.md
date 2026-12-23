@@ -33,6 +33,7 @@ The master `Apu` owns power state, `NR50`, `NR51`, `NR52`, frame-sequencer state
 - Scheduler order must advance the shared counter, resolve derived `DIV-APU` edges, tick APU fast timers, apply frame-sequencer clocks, and update output state without letting host audio cadence feed back into hardware timing.
 - Slow frame-sequencer clocks and fast channel timers are separate. CH1/CH2 duty timers, CH3 sample fetches, and CH4 noise/LFSR timing stay on channel-owned fast paths.
 - Native-CGB double speed uses the existing speed-domain gate so APU/LCD-domain work advances on the undoubled hardware cadence while CPU-visible scheduler T-cycles still model double-speed bus timing.
+- [hardware fact] Every switch to double speed moves the APU clock by half a period against the divider. After an odd number of them, a powered APU sees the double-speed `DIV-APU` edges four T-cycles late. Powering the APU on aligns both clocks again. AGE `spsw-ch2-lc-delay` measures the delay after one, two, and three switches.
 
 ## Output path
 

@@ -1,10 +1,15 @@
-use crate::model::ConsoleModel;
+use crate::model::{ConsoleModel, HardwareRevision};
 use crate::scheduler::{CycleContext, DerivedEdge, InterruptSource};
 use crate::speed::CgbSpeedMode;
 
 const TIMER_ENABLE_MASK: u8 = 0x04;
 const TIMER_CONTROL_MASK: u8 = 0x07;
+const TIMER_CLOCK_SELECT_MASK: u8 = 0x03;
 const TIMER_RELOAD_DELAY_T_CYCLES: u8 = 4;
+const SPEED_SWITCH_LATE_TIMER_RESET_T_CYCLES: u16 = 4;
+/// Divider hold of a speed switch that a pending interrupt keeps from pausing the CPU. AGE `spsw-interrupts` allows `5..=8` T-cycles on CPU-CGB-B and CPU-CGB-C, and `1..=4` on CPU-CGB-E. CPU-CGB-D is assumed to follow the older revisions.
+const UNPAUSED_SPEED_SWITCH_CGB_D_DIVIDER_HOLD_T_CYCLES: u8 = 6;
+const UNPAUSED_SPEED_SWITCH_CGB_E_DIVIDER_HOLD_T_CYCLES: u8 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum TimerStatus {
@@ -31,6 +36,7 @@ pub struct Timer {
     overflow_state: TimerOverflowState,
     reloaded_this_t_cycle: bool,
     apu_fs_offset: u16,
+    divider_hold_t_cycles: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -45,6 +51,8 @@ pub struct TimerSaveState {
     overflow_state: TimerOverflowState,
     reloaded_this_t_cycle: bool,
     apu_fs_offset: u16,
+    #[serde(default)]
+    divider_hold_t_cycles: u8,
 }
 
 impl TimerSaveState {
@@ -87,6 +95,7 @@ impl Timer {
             overflow_state: TimerOverflowState::Idle,
             reloaded_this_t_cycle: false,
             apu_fs_offset: 0,
+            divider_hold_t_cycles: 0,
         }
     }
 
@@ -110,6 +119,7 @@ impl Timer {
             overflow_state: self.overflow_state,
             reloaded_this_t_cycle: self.reloaded_this_t_cycle,
             apu_fs_offset: self.apu_fs_offset,
+            divider_hold_t_cycles: self.divider_hold_t_cycles,
         }
     }
 
@@ -124,6 +134,7 @@ impl Timer {
         self.overflow_state = state.overflow_state;
         self.reloaded_this_t_cycle = state.reloaded_this_t_cycle;
         self.apu_fs_offset = state.apu_fs_offset;
+        self.divider_hold_t_cycles = state.divider_hold_t_cycles;
     }
 
     pub fn read_div(&self) -> u8 {
@@ -159,6 +170,51 @@ impl Timer {
         source: DividerResetSource,
     ) -> DividerResetEffects {
         let previous_signal = self.current_timer_signal();
+        self.reset_divider_from_timer_signal(previous_signal, speed_mode, source)
+    }
+
+    /// Resets the divider for a CGB speed switch and holds it there while the clocks change over.
+    ///
+    /// `TIMA` can see that reset one M-cycle after the rest of the timer does, so it still counts an edge from those T-cycles. AGE `spsw-tima` and `spsw-interrupts` measure this for each clock and revision.
+    pub(crate) fn switch_speed_with_effects(
+        &mut self,
+        selected_speed: CgbSpeedMode,
+        revision: HardwareRevision,
+        pauses_cpu: bool,
+    ) -> DividerResetEffects {
+        let late_timer_reset = match self.tac & TIMER_CLOCK_SELECT_MASK {
+            0 => false,
+            1 => true,
+            _ => !pauses_cpu || revision.is_cgb_c_or_older(),
+        };
+        let previous_signal = self.current_timer_signal()
+            || late_timer_reset
+                && self.timer_signal_for_counter(
+                    self.system_counter
+                        .wrapping_add(SPEED_SWITCH_LATE_TIMER_RESET_T_CYCLES),
+                );
+        let effects = self.reset_divider_from_timer_signal(
+            previous_signal,
+            selected_speed.toggled(),
+            DividerResetSource::StopInstruction,
+        );
+
+        self.divider_hold_t_cycles = if pauses_cpu {
+            selected_speed.speed_switch_divider_hold_t_cycles()
+        } else if revision.is_cgb_c_or_older() || revision == HardwareRevision::CpuCgbD {
+            UNPAUSED_SPEED_SWITCH_CGB_D_DIVIDER_HOLD_T_CYCLES
+        } else {
+            UNPAUSED_SPEED_SWITCH_CGB_E_DIVIDER_HOLD_T_CYCLES
+        };
+        effects
+    }
+
+    fn reset_divider_from_timer_signal(
+        &mut self,
+        previous_signal: bool,
+        speed_mode: CgbSpeedMode,
+        source: DividerResetSource,
+    ) -> DividerResetEffects {
         let previous_div_apu_signal = self.current_div_apu_signal_for_speed(speed_mode);
         self.system_counter = 0;
         self.apu_fs_offset = match source {
@@ -217,6 +273,7 @@ impl Timer {
         self.overflow_state = TimerOverflowState::Idle;
         self.reloaded_this_t_cycle = false;
         self.apu_fs_offset = 0;
+        self.divider_hold_t_cycles = 0;
     }
 
     pub fn snapshot(&self) -> TimerSnapshot {
@@ -251,6 +308,11 @@ impl Timer {
         speed_mode: CgbSpeedMode,
     ) {
         self.reloaded_this_t_cycle = false;
+        if self.divider_hold_t_cycles > 0 {
+            self.divider_hold_t_cycles -= 1;
+            return;
+        }
+
         self.advance_overflow_pipeline(context);
 
         let previous_timer_signal = self.current_timer_signal();
@@ -336,12 +398,11 @@ impl Timer {
     }
 
     fn current_timer_signal(&self) -> bool {
-        self.tac & TIMER_ENABLE_MASK != 0 && self.selected_counter_bit_is_high()
+        self.timer_signal_for_counter(self.system_counter)
     }
 
-    fn selected_counter_bit_is_high(&self) -> bool {
-        let bit = selected_timer_bit(self.tac);
-        self.system_counter & (1 << bit) != 0
+    fn timer_signal_for_counter(&self, counter: u16) -> bool {
+        self.tac & TIMER_ENABLE_MASK != 0 && counter & (1 << selected_timer_bit(self.tac)) != 0
     }
 
     pub(crate) fn current_div_apu_signal_for_speed(&self, speed_mode: CgbSpeedMode) -> bool {

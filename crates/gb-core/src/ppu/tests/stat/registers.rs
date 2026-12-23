@@ -766,7 +766,7 @@ fn cgb_lyc_zero_coincidence_rises_during_the_line_153_ly0_window() {
     assert!(!ppu.snapshot().lyc_coincidence);
     assert_eq!(ppu.read_register(0xFF44), 153);
 
-    ppu.tick_n(u64::from(CGB_LINE_153_LY_READ_ZERO_DOT - 1));
+    ppu.tick_n(u64::from(CGB_LINE_153_LY_READ_ZERO_DOT));
 
     assert_eq!(ppu.snapshot().ly, 153);
     assert_eq!(ppu.read_register(0xFF44), 153);
@@ -779,7 +779,7 @@ fn cgb_lyc_zero_coincidence_rises_during_the_line_153_ly0_window() {
     assert!(!ppu.snapshot().lyc_coincidence);
 
     ppu.tick_n(u64::from(
-        CGB_LINE_153_LYC0_COMPARE_START_DOT - CGB_LINE_153_LY_READ_ZERO_DOT,
+        CGB_LINE_153_LYC0_COMPARE_START_DOT - CGB_LINE_153_LY_READ_ZERO_DOT - 1,
     ));
 
     assert_eq!(ppu.read_register(0xFF44), 0);
@@ -787,9 +787,18 @@ fn cgb_lyc_zero_coincidence_rises_during_the_line_153_ly0_window() {
 }
 
 #[test]
-fn cgb_ly_read_advances_early_on_vblank_lines_and_in_the_blank_frame() {
-    for (ly, blank_frame) in [(40, false), (40, true), (143, false), (152, false)] {
+fn cgb_ly_read_catches_the_change_as_the_and_of_both_values() {
+    // (revision, double speed, line, [LY read 3, 2, and 1 dots before the line ends])
+    for (revision, double_speed, ly, expected) in [
+        (HardwareRevision::CpuCgbE, false, 7, [7, 7, 0]),
+        (HardwareRevision::CpuCgbC, false, 7, [7, 0, 0]),
+        (HardwareRevision::CpuCgbE, false, 144, [144, 144, 144]),
+        (HardwareRevision::CpuCgbE, true, 7, [7, 0, 8]),
+        (HardwareRevision::CpuCgbC, true, 7, [7, 0, 8]),
+        (HardwareRevision::CpuCgbE, true, 151, [151, 151 & 152, 152]),
+    ] {
         let mut ppu = PpuTestRig::with_model(ConsoleModel::GameBoyColor);
+        ppu.hardware_revision = revision;
         ppu.apply_startup_state(PpuStartupState {
             lcdc: 0x80,
             stat: 0x00,
@@ -803,17 +812,16 @@ fn cgb_ly_read_advances_early_on_vblank_lines_and_in_the_blank_frame() {
             obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
         });
         ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
-        ppu.blank_frame_active = blank_frame;
         ppu.startup_mode_latch = None;
+        ppu.runtime.stat_state.cpu_double_speed = double_speed;
 
-        ppu.line_dot = DOTS_PER_SCANLINE - CGB_LY_READ_ADVANCE_LEAD_DOTS - 1;
-        assert_eq!(ppu.read_register(0xFF44), ly, "ly={ly} blank={blank_frame}");
-
-        ppu.line_dot += 1;
+        let reads = [3, 2, 1].map(|dots_left| {
+            ppu.line_dot = DOTS_PER_SCANLINE - dots_left;
+            ppu.read_register(0xFF44)
+        });
         assert_eq!(
-            ppu.read_register(0xFF44),
-            ly + 1,
-            "ly={ly} blank={blank_frame}"
+            reads, expected,
+            "revision={revision:?} double_speed={double_speed} ly={ly}"
         );
     }
 }
@@ -1015,4 +1023,37 @@ fn cgb_obj_palettes_read_back_zero_before_any_write() {
 
     assert_eq!(ppu.read_register(0xFF48), 0x00);
     assert_eq!(ppu.read_register(0xFF49), 0x00);
+}
+
+#[test]
+fn cgb_first_line_0_dot_after_vblank_reads_mode1_except_on_old_revisions_at_normal_speed() {
+    for (revision, double_speed, expected_mode) in [
+        (HardwareRevision::CpuCgbC, false, PpuAccessMode::HBlank),
+        (HardwareRevision::CpuCgbC, true, PpuAccessMode::VBlank),
+        (HardwareRevision::CpuCgbE, false, PpuAccessMode::VBlank),
+        (HardwareRevision::CpuCgbE, true, PpuAccessMode::VBlank),
+    ] {
+        let mut ppu = PpuTestRig::with_model(ConsoleModel::GameBoyColor);
+        ppu.hardware_revision = revision;
+        ppu.apply_startup_state(PpuStartupState {
+            lcdc: 0x80,
+            stat: 0x00,
+            scy: 0x00,
+            scx: 0x00,
+            ly: TOTAL_SCANLINES - 1,
+            lyc: 0x00,
+            bgp: 0x00,
+            wy: 0x00,
+            wx: 0x00,
+            obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
+        });
+        ppu.advance_until_line_start(0);
+        ppu.runtime.stat_state.cpu_double_speed = double_speed;
+
+        assert_eq!(
+            ppu.current_published_stat_access_mode(),
+            expected_mode,
+            "revision={revision:?} double_speed={double_speed}"
+        );
+    }
 }
