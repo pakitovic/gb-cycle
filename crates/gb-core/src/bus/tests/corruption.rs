@@ -237,3 +237,56 @@ fn route_cpu_address_event_does_not_turn_dma_video_bus_unusable_reads_into_corru
 
     assert_eq!(bus.oam, before);
 }
+
+#[test]
+fn accepted_oam_write_on_the_first_dot_of_a_line_corrupts_row_0() {
+    let mut bus = Bus::new(ConsoleModel::GameBoy);
+    let mut ppu = prepare_line_start_ppu(1);
+    seed_oam_corruption_rows(bus.oam.bytes_mut());
+
+    let state = BusArbitrationState::default().with_ppu(ppu.bus_state());
+    let write = |address| CpuAddressEvent {
+        kind: CpuAddressEventKind::Write,
+        access_address: Some(address),
+        idu_address: None,
+        update_direction: None,
+    };
+
+    bus.route_cpu_address_event(write(0xFEA0), &state, &mut ppu);
+    assert_eq!(read_oam_word_bytes(bus.oam.bytes(), 0, 0), 0x1357);
+
+    bus.route_cpu_address_event(write(0xFE0C), &state, &mut ppu);
+
+    let expected_first = ((0x1357_u16 ^ 0x2222) & (0x0F0F ^ 0x2222)) ^ 0x2222;
+    assert_eq!(read_oam_word_bytes(bus.oam.bytes(), 0, 0), expected_first);
+    assert_eq!(read_oam_word_bytes(bus.oam.bytes(), 0, 1), 0x1111);
+    assert_eq!(read_oam_word_bytes(bus.oam.bytes(), 0, 2), 0x2222);
+    assert_eq!(read_oam_word_bytes(bus.oam.bytes(), 0, 3), 0x3333);
+    assert_eq!(read_oam_word_bytes(bus.oam.bytes(), 1, 0), 0x0F0F);
+}
+
+#[test]
+fn blocked_oam_write_during_the_row_0_scan_leaves_row_0_intact() {
+    let mut bus = Bus::new(ConsoleModel::GameBoy);
+    let mut ppu = prepare_line_start_ppu(1);
+    for t_cycle in 0..2 {
+        tick_ppu(&mut ppu, t_cycle);
+    }
+    assert_eq!(ppu.snapshot().current_oam_scan_row, Some(0));
+    seed_oam_corruption_rows(bus.oam.bytes_mut());
+
+    let state = BusArbitrationState::default().with_ppu(ppu.bus_state());
+    bus.route_cpu_address_event(
+        CpuAddressEvent {
+            kind: CpuAddressEventKind::Write,
+            access_address: Some(0xFE0C),
+            idu_address: None,
+            update_direction: None,
+        },
+        &state,
+        &mut ppu,
+    );
+
+    assert_eq!(read_oam_word_bytes(bus.oam.bytes(), 0, 0), 0x1357);
+    assert_eq!(read_oam_word_bytes(bus.oam.bytes(), 0, 1), 0x2468);
+}

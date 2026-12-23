@@ -188,6 +188,17 @@ impl Ppu {
             .apply(self.console_model, row, event, oam_bytes)
     }
 
+    /// A CPU write that OAM still accepts while the scan drives row `0` also corrupts row `0`.
+    pub(crate) fn apply_oam_row0_write_corruption(&mut self, address: u16, oam_bytes: &mut [u8]) {
+        if self.current_mode2_oam_row() != Some(0) {
+            return;
+        }
+
+        self.runtime
+            .oam_corruption_controller
+            .apply_row0_accepted_write_corruption(address, oam_bytes);
+    }
+
     pub(in crate::ppu) fn advance_mode2_scan(
         &mut self,
         oam: &OamBusView<'_>,

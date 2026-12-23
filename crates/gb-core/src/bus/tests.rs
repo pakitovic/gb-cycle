@@ -37,20 +37,30 @@ fn tick_ppu(ppu: &mut Ppu, t_cycle: u64) {
     );
 }
 
-fn prepare_mode2_ppu_at_row(console_model: ConsoleModel, row: u8) -> Ppu {
-    let mut ppu = Ppu::new(console_model);
+fn prepare_line_start_ppu(ly: u8) -> Ppu {
+    let mut ppu = Ppu::new(ConsoleModel::GameBoy);
+    apply_mode2_startup_state(&mut ppu, ly);
+    ppu
+}
+
+fn apply_mode2_startup_state(ppu: &mut Ppu, ly: u8) {
     ppu.apply_startup_state(PpuStartupState {
         lcdc: 0x80,
         stat: 0x82,
         scy: 0x00,
         scx: 0x00,
-        ly: 0x00,
+        ly,
         lyc: 0x00,
         bgp: 0x00,
         wy: 0x00,
         wx: 0x00,
         obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
     });
+}
+
+fn prepare_mode2_ppu_at_row(console_model: ConsoleModel, row: u8) -> Ppu {
+    let mut ppu = Ppu::new(console_model);
+    apply_mode2_startup_state(&mut ppu, 0x00);
 
     let ticks = if row == 0 { 0 } else { u64::from(row) * 4 + 1 };
 

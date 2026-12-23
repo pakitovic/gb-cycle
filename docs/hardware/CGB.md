@@ -21,7 +21,7 @@ The shared scheduler T-cycle remains the CPU-visible unit. CGB double speed chan
 - `OperatingMode::Cgb` enables native CGB extensions: banked VRAM/WRAM, native palette RAM, CGB tile attributes, GDMA/HDMA, speed switching, CGB serial speed, model-gated infrared register state, and CGB-only readbacks where owned by the relevant subsystem.
 - `OperatingMode::GbCompatible` means CGB-family silicon running a DMG software-visible contract. It is not DMG silicon: DMG-family-only quirks remain disabled, while documented boot-visible CGB readbacks and CGB compatibility RGB555 presentation remain CGB-family state.
 - `OperatingMode::CgbDmgExt` is an experimental DMG-software contract with a narrow CGB-register profile for targeted validation. It is not native CGB, not PGB/PSM support, and not permission to enable native tile attributes, native palette data mutation, HDMA, boot-ROM remap side effects, external LCD behavior, or live post-boot visual priority changes without evidence.
-- CGB-E-specific behavior is allowed only where there is a concrete oracle or hardware-facing observation, such as the address-derived extra-OAM readback and long CH1 sweep-restart hold. Do not use `CpuCgbE` as a generic accuracy upgrade switch.
+- CGB-E-specific behavior is allowed only where there is a concrete oracle or hardware-facing observation, such as the address-derived extra-OAM readback, the late OAM read window, and long CH1 sweep-restart hold. Do not use `CpuCgbE` as a generic accuracy upgrade switch.
 - Desktop presentation choices are frontend-owned. CGB rendering consumes the core RGB555 framebuffer directly; DMG/MGB/LGB palette selectors in the desktop frontend must not rewrite CGB core color state.
 
 ## MMIO ownership matrix
