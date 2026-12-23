@@ -848,17 +848,101 @@ pub(super) struct BgPipelineState {
     pub(super) startup_visible_tile3_scx_boundary_next_slice_previous_scx: Option<u8>,
     pub(super) startup_visible_tile3_scx_boundary_next_slice_old_prefix_pixels: u8,
     pub(super) startup_scy_tiledata_latch: Option<BgStartupScyTiledataLatch>,
-    pub(super) cgb_dmg_scy_startup_retarget_active: bool,
     pub(super) window_activation_tilemap_select_latch: Option<bool>,
     pub(super) dmg_wx0_window_disable_prefix_state: Option<DmgWx0WindowDisablePrefixState>,
     pub(super) dmg_late_window_enable_override: Option<DmgLateWindowEnableOverride>,
     pub(super) dmg_window_restart: DmgWindowRestartState,
     pub(super) dmg_mode3_live_lcdc_bg_state: DmgMode3LiveLcdcBgState,
+    #[serde(default)]
+    pub(super) cgb_fetch_timeline: CgbFetchTimeline,
 }
 
 impl BgPipelineState {
     pub(super) fn dynamic_payload_bytes(&self) -> usize {
-        self.fifo.dynamic_payload_bytes()
+        self.fifo
+            .dynamic_payload_bytes()
+            .saturating_add(self.cgb_fetch_timeline.dynamic_payload_bytes())
+    }
+}
+
+/// Register values left by a CPU write, and the line dot that committed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub(super) struct CgbFetchRegisters {
+    pub(super) line_dot: u16,
+    pub(super) lcdc: u8,
+    pub(super) scy: u8,
+    pub(super) scx: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct CgbObjTileDataRead {
+    pub(super) line_dot: u16,
+    pub(super) value: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct CgbFirstWindowSlice {
+    pub(super) fetch_x: u16,
+    pub(super) fetch_start_dot: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct CgbDecodedSlice {
+    pub(super) source: PpuBgFetcherSource,
+    pub(super) fetch_x: u16,
+    pub(super) tile_low: u8,
+    pub(super) tile_high: u8,
+}
+
+/// Rebuilds, for CGB hardware running DMG software, the dot of each BG/window VRAM read from the pixels that leave the pipeline.
+///
+/// The fetch of a slice starts when the previous slice reaches the head of the pipeline and takes six consecutive dots, even if an object fetch stalls the pixels meanwhile. A slice is decoded when its first visible pixel is output, always after its last read, so the register history of the line is enough to know what each read saw.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub(super) struct CgbFetchTimeline {
+    pub(super) register_writes: Vec<CgbFetchRegisters>,
+    pub(super) obj_tile_data_reads: Vec<CgbObjTileDataRead>,
+    /// Last tile-data byte read through unsigned addressing, by either the BG/window or the object fetcher.
+    pub(super) tile_data_latch: u8,
+    pub(super) current_slice_start_dot: u16,
+    pub(super) last_visible_pixel_dot: u16,
+    pub(super) first_window_slice: Option<CgbFirstWindowSlice>,
+    pub(super) visible_slice: Option<CgbDecodedSlice>,
+}
+
+impl CgbFetchTimeline {
+    fn dynamic_payload_bytes(&self) -> usize {
+        std::mem::size_of_val(self.register_writes.as_slice())
+            .saturating_add(std::mem::size_of_val(self.obj_tile_data_reads.as_slice()))
+    }
+
+    pub(super) fn start_line(&mut self, registers: CgbFetchRegisters) {
+        self.latch_obj_tile_data_reads_before(u16::MAX);
+        self.register_writes.clear();
+        self.register_writes.push(registers);
+        self.current_slice_start_dot = 0;
+        self.last_visible_pixel_dot = 0;
+        self.first_window_slice = None;
+        self.visible_slice = None;
+    }
+
+    /// Returns the registers after the writes committed up to and including `line_dot`.
+    pub(super) fn registers_at(&self, line_dot: u16) -> CgbFetchRegisters {
+        self.register_writes
+            .iter()
+            .rev()
+            .find(|write| write.line_dot <= line_dot)
+            .or(self.register_writes.first())
+            .copied()
+            .unwrap_or_default()
+    }
+
+    pub(super) fn latch_obj_tile_data_reads_before(&mut self, line_dot: u16) {
+        let count = self
+            .obj_tile_data_reads
+            .partition_point(|read| read.line_dot < line_dot);
+        if let Some(read) = self.obj_tile_data_reads.drain(..count).next_back() {
+            self.tile_data_latch = read.value;
+        }
     }
 }
 
@@ -1604,6 +1688,9 @@ pub(super) struct DmgPanelLiveWriteState {
     pub(super) lcdc2: DmgLcdc2ObjSizeLiveWriteState,
     pub(super) bgp_cpu_commit: DmgBgpCpuCommitState,
     pub(super) recent_panel_dots: VecDeque<PpuRecentPanelDot>,
+    /// Line dot at which each of the last visible pixels left the pipeline, indexed by `visible_x` modulo the array length. Only the CGB palette-write path reads it.
+    #[serde(default)]
+    pub(super) recent_visible_pixel_line_dots: [u16; CGB_PALETTE_WRITE_LEAD_DOTS],
 }
 
 impl DmgPanelLiveWriteState {
@@ -1642,6 +1729,7 @@ impl Default for DmgPanelLiveWriteState {
             lcdc2: DmgLcdc2ObjSizeLiveWriteState::default(),
             bgp_cpu_commit: DmgBgpCpuCommitState::default(),
             recent_panel_dots: VecDeque::with_capacity(DMG_PALETTE_RETROACTIVE_DOT_HISTORY),
+            recent_visible_pixel_line_dots: [0; CGB_PALETTE_WRITE_LEAD_DOTS],
         }
     }
 }
@@ -1679,7 +1767,6 @@ impl BgPipelineState {
         self.startup_visible_tile3_scx_boundary_next_slice_previous_scx = None;
         self.startup_visible_tile3_scx_boundary_next_slice_old_prefix_pixels = 0;
         self.startup_scy_tiledata_latch = None;
-        self.cgb_dmg_scy_startup_retarget_active = false;
         self.window_activation_tilemap_select_latch = None;
         self.dmg_wx0_window_disable_prefix_state = None;
         self.dmg_late_window_enable_override = None;
@@ -1696,7 +1783,6 @@ impl BgPipelineState {
         self.fifo.clear();
         self.startup_fetch_seam = BgStartupFetchSeamState::AlignmentSeedPending;
         self.startup_scy_tiledata_latch = None;
-        self.cgb_dmg_scy_startup_retarget_active = false;
         self.window_activation_tilemap_select_latch = None;
         self.dmg_mode3_live_lcdc_bg_state = Default::default();
         self.startup_fifo_placeholders = MODE3_ABSTRACT_SOURCE_WINDOW_DOTS;
@@ -1776,7 +1862,6 @@ impl BgPipelineState {
         self.startup_visible_tile3_scx_boundary_next_slice_previous_scx = None;
         self.startup_visible_tile3_scx_boundary_next_slice_old_prefix_pixels = 0;
         self.startup_scy_tiledata_latch = None;
-        self.cgb_dmg_scy_startup_retarget_active = false;
         self.window_activation_tilemap_select_latch = None;
         self.dmg_wx0_window_disable_prefix_state = None;
         self.dmg_late_window_enable_override = None;
@@ -1884,16 +1969,13 @@ impl BgPipelineState {
         write_context: PpuMode3LiveRegisterWriteContext,
         current_fetcher: BgFetcherState,
         window_tile_row: u8,
-        cgb_dmg_software_window_map_lead_in: bool,
     ) {
         let first_window_pixel_index = self
             .fifo
             .cached_pixels()
             .find(|cached| cached.cached.source == PpuBgFetcherSource::Window)
             .map(|cached| cached.pixel_index);
-        let allow_current_window_tail_repaint = window_tile_row >= 24
-            || cgb_dmg_software_window_map_lead_in
-                && write_context.bgwin_tilemap_select_changed(PpuBgFetcherSource::Window);
+        let allow_current_window_tail_repaint = window_tile_row >= 24;
         let mut mark_window_entries = current_fetcher.source == PpuBgFetcherSource::Window
             && current_fetcher.stage == PpuBgFetcherStage::TileIndex;
         if !mark_window_entries {
@@ -2525,12 +2607,12 @@ impl Default for BgPipelineState {
             startup_visible_tile3_scx_boundary_next_slice_previous_scx: None,
             startup_visible_tile3_scx_boundary_next_slice_old_prefix_pixels: 0,
             startup_scy_tiledata_latch: None,
-            cgb_dmg_scy_startup_retarget_active: false,
             window_activation_tilemap_select_latch: None,
             dmg_wx0_window_disable_prefix_state: None,
             dmg_late_window_enable_override: None,
             dmg_window_restart: DmgWindowRestartState::default(),
             dmg_mode3_live_lcdc_bg_state: DmgMode3LiveLcdcBgState::default(),
+            cgb_fetch_timeline: CgbFetchTimeline::default(),
         }
     }
 }
@@ -2598,7 +2680,6 @@ pub(super) struct BgFetcherState {
     pub(super) needs_live_tile_data_current_row_refetch_on_push: bool,
     pub(super) needs_live_tile_low_current_row_refetch_on_push: bool,
     pub(super) needs_live_tile_high_current_row_refetch_on_push: bool,
-    pub(super) cgb_dmg_scy_high_plane_uses_low_row: bool,
     pub(super) startup_visible_tile3_scx_boundary_full_refetch_next_tile: bool,
     pub(super) startup_visible_tile3_scx_boundary_previous_scx: Option<u8>,
     pub(super) startup_visible_tile3_scx_boundary_old_tail_start_pixel: u8,
@@ -2660,7 +2741,6 @@ impl BgFetcherState {
         self.needs_live_tile_data_current_row_refetch_on_push = false;
         self.needs_live_tile_low_current_row_refetch_on_push = false;
         self.needs_live_tile_high_current_row_refetch_on_push = false;
-        self.cgb_dmg_scy_high_plane_uses_low_row = false;
         self.startup_visible_tile3_scx_boundary_full_refetch_next_tile = false;
         self.clear_startup_visible_tile3_scx_boundary_old_pixel_window();
         self.fetch_x = aligned_fetch_x;
@@ -2699,7 +2779,6 @@ impl BgFetcherState {
         self.needs_live_tile_data_current_row_refetch_on_push = false;
         self.needs_live_tile_low_current_row_refetch_on_push = false;
         self.needs_live_tile_high_current_row_refetch_on_push = false;
-        self.cgb_dmg_scy_high_plane_uses_low_row = false;
         self.startup_visible_tile3_scx_boundary_full_refetch_next_tile = false;
         self.clear_startup_visible_tile3_scx_boundary_old_pixel_window();
         self.fetch_x = 0;
@@ -2741,7 +2820,6 @@ impl BgFetcherState {
         self.needs_live_tile_data_current_row_refetch_on_push = false;
         self.needs_live_tile_low_current_row_refetch_on_push = false;
         self.needs_live_tile_high_current_row_refetch_on_push = false;
-        self.cgb_dmg_scy_high_plane_uses_low_row = false;
         self.startup_visible_tile3_scx_boundary_full_refetch_next_tile = false;
         self.clear_startup_visible_tile3_scx_boundary_old_pixel_window();
         self.fetch_x = self.bg_resume_fetch_pixel;

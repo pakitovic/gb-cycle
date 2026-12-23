@@ -205,6 +205,14 @@ impl HardwareRevision {
         BootRomAssetKind::from_revision(self).expected_size()
     }
 
+    /// `CPU CGB` silicon up to and including revision C, which differs from later revisions in palette-write timing and in how the background fetcher samples `SCY`.
+    pub const fn is_cgb_c_or_older(self) -> bool {
+        matches!(
+            self,
+            Self::CpuCgb0 | Self::CpuCgbA | Self::CpuCgbB | Self::CpuCgbC
+        )
+    }
+
     pub const fn uses_cgb_boot_rom(self) -> bool {
         matches!(
             self,

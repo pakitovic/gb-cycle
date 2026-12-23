@@ -263,6 +263,7 @@ impl Ppu {
             })
             .unwrap_or(0);
         self.runtime.obj_pipeline_state.fetch.tile_high = tile_high;
+        self.record_cgb_obj_tile_data_read(tile_high);
         let resolved_sprite = fetch
             .resolved_sprite
             .expect("active OBJ fetch must keep resolved metadata until FIFO push");

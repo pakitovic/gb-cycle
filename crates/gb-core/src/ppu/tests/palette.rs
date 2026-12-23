@@ -991,13 +991,9 @@ fn cgb_dmg_software_lcdc0_repaint_updates_rgb555_white_and_forced_blank_paths() 
         ppu.line_dot = 104;
         ppu.bg_pipeline_state.visible_pixels_output = 4;
         ppu.bg_pipeline_state.current_transfer_x = 12;
-        ppu.mode2_scan_state.push(PpuSelectedSprite {
-            oam_index: 0,
-            y: 16,
-            x: 0,
-            tile_index: 0,
-            attributes: 0,
-        });
+        // Only the pixels output on the last two dots are still ahead of the `LCDC.0` lookup.
+        ppu.dmg_panel_live_write_state
+            .recent_visible_pixel_line_dots = [101, 102, 103, 104];
         for x in 0..4 {
             ppu.current_scanline_mixed_pixels[x] = MixedPixel::background(2);
             ppu.current_scanline_pixels[x] = 2;
@@ -1008,19 +1004,17 @@ fn cgb_dmg_software_lcdc0_repaint_updates_rgb555_white_and_forced_blank_paths() 
 
         ppu.write_register(0xFF40, 0x92);
 
-        assert_eq!(&ppu.current_scanline_pixels[..4], &[0; 4]);
-        assert_eq!(&ppu.framebuffer()[..4], &[0; 4]);
-        assert!(
-            ppu.current_scanline_dmg_bg_forced_white[..4]
-                .iter()
-                .all(|&dot| dot),
+        assert_eq!(&ppu.current_scanline_pixels[..4], &[2, 2, 0, 0]);
+        assert_eq!(&ppu.framebuffer()[..4], &[2, 2, 0, 0]);
+        assert_eq!(
+            &ppu.current_scanline_dmg_bg_forced_white[..4],
+            &[false, false, true, true],
             "{operating_mode:?}"
         );
-        assert!(
-            ppu.cgb_framebuffer_rgb555()
-                .expect("CGB model should expose the RGB555 framebuffer")[..4]
-                .iter()
-                .all(|&pixel| pixel == RGB555_WHITE),
+        assert_eq!(
+            &ppu.cgb_framebuffer_rgb555()
+                .expect("CGB model should expose the RGB555 framebuffer")[..4],
+            &[0x03E0, 0x03E0, RGB555_WHITE, RGB555_WHITE],
             "{operating_mode:?}"
         );
     }
@@ -4584,245 +4578,21 @@ fn cgb_dmg_software_bgp_cpu_commit_recolors_recent_bg_pixels_through_cgb_adapter
         ppu.current_scanline_mixed_pixels[21..25].fill(MixedPixel::background(0));
         ppu.framebuffer[21..25].fill(1);
         ppu.framebuffer_rgb555[21..25].fill(0x1111);
+        // An object stall separates the first pixel from the rest, so it is already past the palette lookup.
+        let line_dot = ppu.line_dot;
+        for (x, age) in [(21, 5), (22, 2), (23, 1), (24, 0)] {
+            ppu.dmg_panel_live_write_state
+                .recent_visible_pixel_line_dots[x % CGB_PALETTE_WRITE_LEAD_DOTS] = line_dot - age;
+        }
 
         ppu.write_register_with_source(0xFF47, 0x02, PpuRegisterWriteSource::CpuMmioCommit);
 
         assert_eq!(ppu.bgp, 0x02);
-        assert_eq!(&ppu.framebuffer()[21..25], &[2, 2, 2, 2]);
+        assert_eq!(&ppu.framebuffer()[21..25], &[1, 2, 2, 2]);
         assert_eq!(
             &ppu.cgb_framebuffer_rgb555()
                 .expect("CGB model should expose the RGB555 framebuffer")[21..25],
-            &[0x03E0, 0x03E0, 0x03E0, 0x03E0]
-        );
-        assert_eq!(
-            ppu.dmg_panel_live_write_state
-                .bgp_cpu_commit
-                .current_line_writes
-                .last()
-                .copied(),
-            Some(PpuDmgBgpCpuCommitWrite {
-                effect_kind: PpuDmgBgpCpuCommitEffectKind::RetroactivePanel,
-                transient_visible_x: 21,
-                transient_palette: 0x02,
-                repaint_visible_x: 29,
-                transfer_lead_pixels: 0,
-                value: 0x02,
-            })
-        );
-    }
-}
-
-#[test]
-fn cgb_dmg_software_bgp_second_write_with_single_left_sprite_uses_cgb_onsets() {
-    for operating_mode in [
-        crate::model::OperatingMode::GbCompatible,
-        crate::model::OperatingMode::CgbDmgExt,
-    ] {
-        for (sprite_x, transient_visible_x, repaint_visible_x) in
-            [(8, 6, 6), (14, 11, 11), (16, 5, 8)]
-        {
-            let mut ppu = Ppu::new(ConsoleModel::GameBoyColor);
-            ppu.apply_startup_state(PpuStartupState {
-                lcdc: 0x93,
-                stat: 0x83,
-                scy: 0x00,
-                scx: 0x00,
-                ly: 0x00,
-                lyc: 0x00,
-                bgp: 0x01,
-                wy: 0x00,
-                wx: 0x00,
-                obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
-            });
-            ppu.apply_operating_mode_state(operating_mode);
-            ppu.visible_output = PpuVisibleOutputState::Driving;
-            ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS + 48;
-            ppu.visible_registers.bgp = 0x01;
-            ppu.pipeline_registers.bgp = 0x01;
-            ppu.bg_pipeline_state.visible_pixels_output = 13;
-            ppu.bg_pipeline_state.current_transfer_x = 21;
-            ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
-            ppu.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::Push;
-            ppu.bg_pipeline_state.fifo.push_back(0);
-            ppu.current_scanline_mixed_pixels[5..13].fill(MixedPixel::background(0));
-            ppu.framebuffer[5..13].fill(1);
-            ppu.mode2_scan_state.push(PpuSelectedSprite {
-                oam_index: 0,
-                y: 16,
-                x: sprite_x,
-                tile_index: 0,
-                attributes: 0,
-            });
-            ppu.dmg_panel_live_write_state
-                .bgp_cpu_commit
-                .current_line_writes
-                .push(PpuDmgBgpCpuCommitWrite {
-                    effect_kind: PpuDmgBgpCpuCommitEffectKind::RetroactivePanel,
-                    transient_visible_x: 4,
-                    transient_palette: 0x01,
-                    repaint_visible_x: 5,
-                    transfer_lead_pixels: 0,
-                    value: 0x01,
-                });
-
-            ppu.write_register_with_source(0xFF47, 0x00, PpuRegisterWriteSource::CpuMmioCommit);
-
-            assert_eq!(
-                ppu.dmg_panel_live_write_state
-                    .bgp_cpu_commit
-                    .current_line_writes
-                    .last()
-                    .copied(),
-                Some(PpuDmgBgpCpuCommitWrite {
-                    effect_kind: PpuDmgBgpCpuCommitEffectKind::RetroactivePanel,
-                    transient_visible_x,
-                    transient_palette: 0x01,
-                    repaint_visible_x,
-                    transfer_lead_pixels: 0,
-                    value: 0x00,
-                })
-            );
-        }
-    }
-}
-
-#[test]
-fn cgb_dmg_software_lcdc1_variant_late_bgp_pulse_uses_visible_bg_hold() {
-    for operating_mode in [
-        crate::model::OperatingMode::GbCompatible,
-        crate::model::OperatingMode::CgbDmgExt,
-    ] {
-        let mut ppu = Ppu::new(ConsoleModel::GameBoyColor);
-        ppu.apply_startup_state(PpuStartupState {
-            lcdc: 0x83,
-            stat: 0x83,
-            scy: 0x00,
-            scx: 0x00,
-            ly: 0x10,
-            lyc: 0x00,
-            bgp: 0x00,
-            wy: 0x00,
-            wx: 0x00,
-            obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
-        });
-        ppu.apply_operating_mode_state(operating_mode);
-        ppu.visible_output = PpuVisibleOutputState::Driving;
-        ppu.line_dot = 252;
-        ppu.visible_registers.bgp = 0x00;
-        ppu.pipeline_registers.bgp = 0x00;
-        ppu.bg_pipeline_state.visible_pixels_output = 147;
-        ppu.bg_pipeline_state.current_transfer_x = 155;
-        ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
-        ppu.current_scanline_mixed_pixels[147] = MixedPixel::background(0);
-        ppu.mode2_scan_state.push(PpuSelectedSprite {
-            oam_index: 0,
-            y: 32,
-            x: 2,
-            tile_index: 25,
-            attributes: 0,
-        });
-
-        ppu.write_register_with_source(0xFF47, 0xFF, PpuRegisterWriteSource::CpuMmioCommit);
-
-        assert_eq!(
-            ppu.dmg_panel_live_write_state
-                .bgp_cpu_commit
-                .current_line_writes
-                .last()
-                .copied(),
-            Some(PpuDmgBgpCpuCommitWrite {
-                effect_kind: PpuDmgBgpCpuCommitEffectKind::PipelineDelayed,
-                transient_visible_x: 148,
-                transient_palette: 0xFF,
-                repaint_visible_x: 149,
-                transfer_lead_pixels: 0,
-                value: 0xFF,
-            }),
-            "{operating_mode:?}",
-        );
-        assert_eq!(
-            ppu.dmg_panel_live_write_state
-                .bgp_cpu_commit
-                .output_palette_override,
-            None,
-            "{operating_mode:?}",
-        );
-        assert_eq!(
-            ppu.dmg_panel_live_write_state
-                .bgp_cpu_commit
-                .bg_visible_hold_palette_override,
-            Some(0x00),
-            "{operating_mode:?}",
-        );
-
-        ppu.consume_dmg_bgp_cpu_commit_output_delay();
-        assert_eq!(
-            ppu.dmg_panel_live_write_state
-                .bgp_cpu_commit
-                .bg_visible_hold_bg_pixels_remaining,
-            1,
-            "{operating_mode:?}",
-        );
-        assert_eq!(ppu.pixel_pipeline_bgp(), 0x00, "{operating_mode:?}");
-
-        ppu.consume_dmg_bgp_cpu_commit_bg_visible_hold(MixedPixel::background(0));
-        assert_eq!(ppu.pixel_pipeline_bgp(), 0xFF, "{operating_mode:?}");
-    }
-}
-
-#[test]
-fn cgb_dmg_software_lcdc1_variant_late_bgp_pulse_uses_cgb_tail_onsets() {
-    for operating_mode in [
-        crate::model::OperatingMode::GbCompatible,
-        crate::model::OperatingMode::CgbDmgExt,
-    ] {
-        let mut ppu = Ppu::new(ConsoleModel::GameBoyColor);
-        ppu.apply_startup_state(PpuStartupState {
-            lcdc: 0x83,
-            stat: 0x83,
-            scy: 0x00,
-            scx: 0x00,
-            ly: 0x80,
-            lyc: 0x00,
-            bgp: 0x00,
-            wy: 0x00,
-            wx: 0x00,
-            obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
-        });
-        ppu.apply_operating_mode_state(operating_mode);
-        ppu.visible_output = PpuVisibleOutputState::Driving;
-        ppu.line_dot = 256;
-        ppu.visible_registers.bgp = 0x00;
-        ppu.pipeline_registers.bgp = 0x00;
-        ppu.bg_pipeline_state.visible_pixels_output = 154;
-        ppu.bg_pipeline_state.current_transfer_x = 162;
-        ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
-        ppu.current_scanline_mixed_pixels[150..154].fill(MixedPixel::background(0));
-        ppu.mode2_scan_state.push(PpuSelectedSprite {
-            oam_index: 0,
-            y: 144,
-            x: 16,
-            tile_index: 25,
-            attributes: 0,
-        });
-
-        ppu.write_register_with_source(0xFF47, 0xFF, PpuRegisterWriteSource::CpuMmioCommit);
-
-        assert_eq!(
-            ppu.dmg_panel_live_write_state
-                .bgp_cpu_commit
-                .current_line_writes
-                .last()
-                .copied(),
-            Some(PpuDmgBgpCpuCommitWrite {
-                effect_kind: PpuDmgBgpCpuCommitEffectKind::RetroactivePanel,
-                transient_visible_x: 150,
-                transient_palette: 0xFF,
-                repaint_visible_x: 151,
-                transfer_lead_pixels: 0,
-                value: 0xFF,
-            }),
-            "{operating_mode:?}",
+            &[0x1111, 0x03E0, 0x03E0, 0x03E0]
         );
     }
 }
@@ -4886,12 +4656,16 @@ fn cgb_dmg_software_obp0_write_during_mode3_recolors_recent_obj_pixels_through_c
         ppu.apply_operating_mode_state(operating_mode);
         ppu.visible_output = PpuVisibleOutputState::Driving;
         ppu.line_dot = 200;
-        ppu.bg_pipeline_state.visible_pixels_output = 10;
+        ppu.bg_pipeline_state.visible_pixels_output = 6;
         ppu.obp0 = Some(0x08);
         ppu.visible_registers.obp0 = Some(0x08);
         ppu.current_scanline_mixed_pixels[2..6].fill(MixedPixel::object(1, false));
         ppu.framebuffer[2..6].fill(2);
         ppu.framebuffer_rgb555[2..6].fill(0x1111);
+        for (x, output_line_dot) in [(2, 197), (3, 198), (4, 199), (5, 200)] {
+            ppu.dmg_panel_live_write_state
+                .recent_visible_pixel_line_dots[x % CGB_PALETTE_WRITE_LEAD_DOTS] = output_line_dot;
+        }
 
         ppu.write_register(0xFF48, 0x04);
 

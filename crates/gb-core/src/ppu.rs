@@ -1,6 +1,6 @@
 use crate::bus::{BusMaster, OamBusView, VramBusView};
 use crate::cartridge::CartridgeHeader;
-use crate::model::{ConsoleModel, OperatingMode, StartupMode};
+use crate::model::{ConsoleModel, HardwareRevision, OperatingMode, StartupMode};
 use crate::scheduler::{CycleContext, InterruptSource};
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -111,6 +111,10 @@ const MODE3_ABSTRACT_PREVISIBLE_TRANSFER_DOTS: u8 =
     (MODE3_FIFO_BACKED_HIDDEN_TRANSFER_START_DOT - MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT) as u8;
 const MODE0_START_DOT: u16 = MODE2_DOTS + MODE3_BASELINE_DOTS;
 const DMG_PALETTE_RETROACTIVE_PIXELS: usize = 4;
+/// Dots by which the modeled pixel pipeline runs ahead of the palette lookup on the CGB family, so a palette write still reaches the pixels output within them.
+const CGB_PALETTE_WRITE_LEAD_DOTS: usize = 4;
+/// The modeled pipeline outputs pixels this many dots ahead of the point where CGB hardware running DMG software applies `LCDC.0`.
+const CGB_LCDC_BG_ENABLE_LEAD_DOTS: usize = 2;
 const DMG_PALETTE_RETROACTIVE_DOT_HISTORY: usize = DMG_PALETTE_RETROACTIVE_PIXELS + 1;
 const OAM_ENTRY_BYTES: usize = 4;
 const OAM_SPRITE_COUNT: u8 = 40;
@@ -756,6 +760,7 @@ impl DerefMut for PpuRuntimeState {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Ppu {
     console_model: ConsoleModel,
+    hardware_revision: HardwareRevision,
     #[serde(default)]
     operating_mode: OperatingMode,
     #[serde(default)]

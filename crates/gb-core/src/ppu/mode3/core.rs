@@ -42,6 +42,7 @@ impl Ppu {
                 let mode3_start_scx = self.mode3_register_latches().mode3_start_scx();
                 let current_obj_height = self.mode3_register_latches().current_obj_height();
                 self.runtime.bg_pipeline_state.start_line(mode3_start_scx);
+                self.start_cgb_fetch_timeline_line();
                 self.maybe_start_line_inside_window();
                 self.runtime.obj_pipeline_state.mode3_line_start_obj_height = current_obj_height;
             });
