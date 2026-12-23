@@ -18,6 +18,23 @@ pub fn halted_skip_boot_machine(console_model: ConsoleModel) -> Machine {
     machine
 }
 
+/// Skip-boot machine whose CPU spins on `JR -2` in HRAM.
+///
+/// OAM DMA stops while the CPU is halted and takes over the bus of a CPU that runs from ROM or WRAM, so tests that follow a transfer need a CPU that keeps running where the transfer cannot reach it.
+pub fn hram_spinning_skip_boot_machine(console_model: ConsoleModel) -> Machine {
+    let mut machine =
+        Machine::new(MachineConfig::new(console_model).with_startup_mode(StartupMode::SkipBoot));
+    machine
+        .load_cartridge(build_nom_bc_test_rom(&[0xC3, 0x80, 0xFF], 0xFF, &[]))
+        .expect("synthetic spin cartridge should load");
+    machine.write_bus(0xFF80, 0x18);
+    machine.write_bus(0xFF81, 0xFE);
+    step_machine_until(&mut machine, 64, |machine| {
+        machine.cpu().registers().pc == 0xFF80
+    });
+    machine
+}
+
 pub fn step_machine_t_cycles(machine: &mut Machine, steps: usize) {
     for _ in 0..steps {
         machine.step_t_cycle();

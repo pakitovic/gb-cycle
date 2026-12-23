@@ -641,6 +641,8 @@ fn cgb_speed_switch_pause_freezes_oam_dma() {
     step_until_cpu_state(&mut machine, 128, "speed-switch pause", |state| {
         matches!(state, CpuExecutionState::SpeedSwitchPause { .. })
     });
+    // The transfer follows the CPU clock one M-cycle late.
+    step_t_cycles(&mut machine, 8);
     let paused_dma = machine.dma().snapshot();
     assert_ne!(
         paused_dma.transfer_state,
@@ -1840,7 +1842,7 @@ fn cgb_oam_dma_copy_blocking_and_lcd_duration_are_speed_domain_explicit() {
         let total_t_cycles = u64::from(transfer.timing().total_t_cycles());
         assert_eq!(transfer.oam_speed_mode(), speed_mode);
 
-        step_t_cycles(&mut machine, 4);
+        step_t_cycles(&mut machine, 7);
         assert_eq!(
             machine.dma().bus_state().active_region(),
             None,
@@ -1859,7 +1861,6 @@ fn cgb_oam_dma_copy_blocking_and_lcd_duration_are_speed_domain_explicit() {
             "HRAM must remain CPU-accessible while CGB OAM DMA owns the source bus and OAM"
         );
 
-        step_t_cycles(&mut machine, 3);
         assert_eq!(machine.debug_oam_bytes()[0], expected_oam[0]);
         let pc_during_dma = machine.cpu().registers().pc;
         step_t_cycles(&mut machine, 8);
@@ -1939,8 +1940,8 @@ fn cgb_double_speed_oam_dma_does_not_gate_lcd_or_apu_domains() {
     seed_dma_source_page(&mut with_dma, 0xC0, 0x31);
 
     with_dma.write_bus(0xFF46, 0xC0);
-    step_t_cycles(&mut with_dma, 5);
-    step_t_cycles(&mut without_dma, 5);
+    step_t_cycles(&mut with_dma, 8);
+    step_t_cycles(&mut without_dma, 8);
     assert_eq!(
         with_dma.dma().bus_state().active_region(),
         Some(DmaMemoryRegionImpact::Oam)

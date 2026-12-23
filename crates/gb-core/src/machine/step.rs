@@ -467,9 +467,7 @@ impl MachinePhaseRunner<'_> {
                     .tick_t_cycle_for_speed(context, self.speed.current_speed());
             });
 
-            // The CPU owns the DMA grid, so a speed-switch pause freezes a transfer in progress (DocBoy `double_speed/dma`).
-            let dma_frozen = self.cpu.speed_switch_pause_active();
-            let dma_requires_tick = !dma_frozen && self.dma.requires_t_cycle_tick();
+            let dma_requires_tick = self.dma.requires_t_cycle_tick();
             let (dma_bus_state, dma_arbitration_state, dma_transfer_work, dma_transfer_byte) =
                 if dma_requires_tick {
                     let boot_bus_state = self.boot.bus_state();
@@ -485,7 +483,8 @@ impl MachinePhaseRunner<'_> {
                                     self.ppu.mode0_start_dot(),
                                     self.cpu.execution_state() == CpuExecutionState::Halted,
                                     self.speed.current_speed(),
-                                ),
+                                )
+                                .with_cpu_speed_switch_paused(self.cpu.speed_switch_pause_active()),
                             )
                         });
                     let dma_bus_state = self.dma.bus_state();
@@ -529,12 +528,7 @@ impl MachinePhaseRunner<'_> {
                         dma_transfer_byte,
                     )
                 } else {
-                    let dma_bus_state = if dma_frozen {
-                        self.dma.bus_state()
-                    } else {
-                        DmaBusState::unrestricted()
-                    };
-                    (dma_bus_state, None, None, None)
+                    (DmaBusState::unrestricted(), None, None, None)
                 };
             let dma_oam_active = dma_bus_state.active_region() == Some(DmaMemoryRegionImpact::Oam);
             let dma_oam_conflict = dma_transfer_work

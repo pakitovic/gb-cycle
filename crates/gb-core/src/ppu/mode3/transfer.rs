@@ -659,7 +659,8 @@ impl Ppu {
         Some(bg_tile_pixel_value(tile_low, tile_high, pixel_index))
     }
 
+    /// Whether Mode `3` stops for the selected sprites. The CGB family fetches them even with `LCDC.1` clear and only hides their pixels (Gambatte `oamdma/late_sp*_ds`, `sprites/late_disable_ds`).
     pub(in crate::ppu) fn obj_enabled(&self) -> bool {
-        self.mode3_register_latches().visible().obj_enabled()
+        self.console_model.is_cgb_family() || self.mode3_register_latches().visible().obj_enabled()
     }
 }

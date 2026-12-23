@@ -50,7 +50,7 @@ Use those sections first when designing or reimplementing the PPU. Consult [PPU-
 - The DMA subsystem should publish a common current-cycle memory-region impact such as `Oam`, `Vram`, or no special region, and the PPU should consume that signal when concurrent transfer activity affects PPU-visible behavior.
 - OAM DMA active state and duration belong to DMA; the PPU keeps ownership of the visible consequences such as OAM read failure, Mode `2/3` interaction, and DMG-family OAM corruption behavior.
 - For DMG OAM DMA, keep the coarse "DMA is currently blocking OAM" signal separate from the finer same-cycle destination-word hint used by late Mode `3` sprite-metadata conflicts; the PPU needs both views.
-- Keep the retained Mode `2` DMA-blocked `Y/X` fallback separate from any late `Mode 3` OBJ metadata word captured for conflict handling; late tile/attribute reads must not overwrite the coarse scan-time `Y/X` state.
+- The PPU keeps the last word it read from OAM, whether Mode `2` read it as `Y/X` or Mode `3` read it as tile and attributes. Mode `2` entries that OAM DMA blocks reuse that word as their `Y/X`.
 - Future HBlank-conditioned transfers should use the PPU's live mode or HBlank-visible state as an input to DMA advance conditions without moving HDMA scheduling logic into the PPU or the bus.
 
 ## LCD MMIO contract baseline
@@ -253,8 +253,9 @@ Use those sections first when designing or reimplementing the PPU. Consult [PPU-
 - Sprite selection should ignore `X`; horizontally off-screen sprites still count toward the per-line selection limit if they match vertically.
 - The selection order should be OAM order from `FE00` upward, stopping once `10` matching sprites have been collected.
 - The selected-sprite list for the line should preserve OAM discovery order for later priority and timing work.
-- On DMG-family hardware during active OAM DMA, blocked Mode `2` OAM reads should reuse the last latched `Y/X` word instead of inventing fresh scan-time coordinates or force-clearing selection.
-- That coarse Mode `2` DMA-blocked `Y/X` fallback must remain separate from late `Mode 3` sprite-metadata conflicts. Late tile/attribute reads may observe a different same-cycle OAM word, but they must not overwrite the retained Mode `2` `Y/X` latch used by later DMA-blocked selection.
+- [hardware fact] OAM DMA hides OAM from Mode `2` on every model, from the T-cycle that moves its first byte until the last byte's M-cycle ends. Gambatte `oamdma/late_sp*` pins both edges for sprites `0`, `1`, `2`, and `39` at normal and double speed.
+- During active OAM DMA, blocked Mode `2` OAM reads should reuse the last word the PPU read from OAM instead of inventing fresh scan-time coordinates or force-clearing selection. `ashiepaws/strikethrough` depends on that reuse.
+- [inference] A Mode `3` tile/attribute read replaces that retained word. Gambatte `oamdma/late_sp39y_2` and `late_sp39y_ds_2` start the transfer after sprite `39` was scanned and expect the blocked lines to select nothing, which only holds when the later fetch of that sprite, or the DMA byte it sees, overwrites its `Y/X`.
 
 ## DMG OBJ priority baseline
 
@@ -312,6 +313,7 @@ Use those sections first when designing or reimplementing the PPU. Consult [PPU-
 
 - `LCDC.1` should be observable by the sprite pipeline mid-frame, including during an in-flight object fetch.
 - If `LCDC.1` is turned off during active object fetching, the design should support an explicit fetch-cancel path with real timing cost rather than a pure visibility flag change.
+- [hardware fact] On CGB-family hardware, `LCDC.1` only hides OBJ pixels. Mode `3` still stops to fetch every selected sprite while the bit is clear, so its length does not change. Gambatte `oamdma/late_sp*_ds` and `sprites/late_disable_ds_1` measure it.
 - CGB-family `GbCompatible` and experimental `CgbDmgExt` keep the DMG-software `LCDC.1` live OBJ-enable contract for visible output, but the single-left-sprite disable onset table is CGB-family specific and must stay separate from both native CGB and monochrome DMG timing.
 - `LCDC.2` sprite size should be treated as live state, not as a once-per-frame configuration snapshot.
 - CGB-family `GbCompatible` and experimental `CgbDmgExt` must route DMG-software `LCDC.2` 16-to-8 shrink writes through the same explicit active-write, pending-effect, and OBJ-output override machinery as DMG-family rendering, while selecting CGB-specific observed plane seams from the active write phase instead of the DMG-family residual table, including the `SCX=4`, `X=32`, raw-row `4..=7`, first-shrink visible-`X=4` seam that keeps the line-start 16-pixel low plane for the right-side OBJ fragment.

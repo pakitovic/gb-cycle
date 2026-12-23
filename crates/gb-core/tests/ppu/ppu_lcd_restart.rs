@@ -601,15 +601,17 @@ fn lcd_off_releases_ppu_mode_restrictions_without_overriding_dma_hram_only_block
 
     machine.write_bus(0xFF40, 0x00);
     machine.write_bus(0x8000, 0x12);
+    machine.write_bus(0x8001, 0x56);
     machine.write_bus(0xFE00, 0x34);
     machine.write_bus(0xFF46, 0x80);
-    for _ in 0..5 {
+    for _ in 0..8 {
         machine.step_t_cycle();
     }
 
     let disabled = machine.ppu().snapshot();
     assert_eq!(disabled.lcd_state, PpuLcdState::Disabled);
-    assert_eq!(machine.read_bus(0x8000), 0xFF);
+    // VRAM reads lose the bus to the transfer and see its byte.
+    assert_eq!(machine.read_bus(0x8001), 0x12);
     assert_eq!(machine.read_bus(0xFE00), 0xFF);
     assert_eq!(machine.read_bus(0xFF80), initial_hram);
 }

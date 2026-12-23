@@ -301,6 +301,9 @@ impl Ppu {
         let (tile_index, attributes) =
             read_obj_fetch_sprite_metadata(oam, sprite, dma_oam_conflict);
         self.runtime.obj_pipeline_state.late_metadata_word = Some((tile_index, attributes));
+        self.runtime
+            .mode2_scan_state
+            .latch_mode2_yx_word(tile_index, attributes);
 
         PpuSelectedSprite {
             tile_index,

@@ -185,7 +185,7 @@ fn dma_tick_advances_starting_active_and_completed_lifecycle_over_t_cycles() {
     let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
 
     dma.write_ff46(0x12);
-    for expected_elapsed_t_cycles in 1..=4 {
+    for expected_elapsed_t_cycles in 1..=7 {
         let transfer_work = dma.tick_t_cycle(&mut context);
 
         let starting_progress = match dma.transfer_state() {
@@ -204,34 +204,15 @@ fn dma_tick_advances_starting_active_and_completed_lifecycle_over_t_cycles() {
         assert_eq!(transfer_work, None);
     }
 
-    let activation_work = dma.tick_t_cycle(&mut context);
-    let active_progress = match dma.transfer_state() {
-        DmaTransferState::Active(progress) => progress,
-        state => panic!("expected active progress after fifth tick, got {state:?}"),
-    };
-    assert_eq!(active_progress.elapsed_t_cycles(), 5);
-    assert_eq!(active_progress.completed_bytes(), 0);
-    assert_eq!(active_progress.first_byte_delay_remaining_t_cycles(), 3);
-    assert!(active_progress.is_cpu_bus_restriction_active());
-    assert_eq!(activation_work, None);
-
-    for expected_elapsed_t_cycles in 6..=7 {
-        assert_eq!(dma.tick_t_cycle(&mut context), None);
-        let active_progress = match dma.transfer_state() {
-            DmaTransferState::Active(progress) => progress,
-            state => panic!("expected active progress before the first byte, got {state:?}"),
-        };
-        assert_eq!(
-            active_progress.elapsed_t_cycles(),
-            expected_elapsed_t_cycles
-        );
-        assert_eq!(active_progress.completed_bytes(), 0);
-    }
-
     let first_byte_work = dma
         .tick_t_cycle(&mut context)
         .expect("expected first DMA byte on the first active byte cycle");
     assert_eq!(first_byte_work.byte_index(), 0);
+    assert!(matches!(
+        dma.transfer_state(),
+        DmaTransferState::Active(progress)
+            if progress.elapsed_t_cycles() == 8 && progress.is_cpu_bus_restriction_active()
+    ));
 
     for _ in 0..639 {
         dma.tick_t_cycle(&mut context);
@@ -261,16 +242,7 @@ fn cgb_external_source_oam_dma_publishes_external_bus_only_cpu_policy() {
     let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
 
     dma.write_ff46(0x12);
-    for _ in 0..5 {
-        dma.tick_t_cycle(&mut context);
-    }
-
-    assert_eq!(
-        dma.bus_state(),
-        DmaBusState::external_bus_only_blocked(Some(DmaMemoryRegionImpact::Oam))
-    );
-
-    for _ in 0..3 {
+    for _ in 0..8 {
         dma.tick_t_cycle(&mut context);
     }
 
@@ -287,24 +259,16 @@ fn cgb_wram_source_oam_dma_publishes_wram_bus_only_cpu_policy() {
     let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
 
     dma.write_ff46_for_speed(0xC1, CgbSpeedMode::Double);
-    for _ in 0..5 {
+    for _ in 0..8 {
         dma.tick_t_cycle(&mut context);
     }
 
-    assert_eq!(
-        dma.bus_state(),
-        DmaBusState::wram_bus_blocked(Some(DmaMemoryRegionImpact::Oam))
-    );
     assert_eq!(
         dma.current_transfer()
             .expect("CGB OAM DMA should remain active")
             .oam_speed_mode(),
         CgbSpeedMode::Double
     );
-
-    for _ in 0..3 {
-        dma.tick_t_cycle(&mut context);
-    }
 
     assert_eq!(
         dma.bus_state(),
@@ -319,16 +283,7 @@ fn cgb_video_source_oam_dma_publishes_video_bus_cpu_policy() {
     let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
 
     dma.write_ff46(0x80);
-    for _ in 0..5 {
-        dma.tick_t_cycle(&mut context);
-    }
-
-    assert_eq!(
-        dma.bus_state(),
-        DmaBusState::video_bus_blocked(Some(DmaMemoryRegionImpact::Oam))
-    );
-
-    for _ in 0..3 {
+    for _ in 0..8 {
         dma.tick_t_cycle(&mut context);
     }
 
@@ -387,59 +342,104 @@ fn restarting_active_oam_dma_keeps_the_current_transfer_alive_on_the_new_source_
     let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
 
     dma.write_ff46(0x12);
-    for _ in 0..4 {
-        assert_eq!(dma.tick_t_cycle(&mut context), None);
+    for _ in 0..12 {
+        dma.tick_t_cycle(&mut context);
     }
-    assert_eq!(dma.tick_t_cycle(&mut context), None);
-    assert!(matches!(
-        dma.transfer_state(),
-        DmaTransferState::Active(progress) if progress.elapsed_t_cycles() == 5
-    ));
 
     dma.write_ff46(0x34);
     assert_eq!(
         dma.pending_restart,
         Some(DmaTransferProgress::new(DmaTransfer::oam(0x34)))
     );
-    assert_eq!(
-        dma.bus_state(),
-        DmaBusState::external_bus_blocked(Some(DmaMemoryRegionImpact::Oam))
-    );
 
-    for expected_elapsed_t_cycles in 1..=4 {
-        let transfer_work = dma.tick_t_cycle(&mut context);
-        assert_eq!(
-            dma.pending_restart,
-            Some(DmaTransferProgress {
-                transfer: DmaTransfer::oam(0x34),
-                elapsed_t_cycles: expected_elapsed_t_cycles,
-            })
-        );
-        assert_eq!(dma.current_transfer(), Some(DmaTransfer::oam(0x34)));
-
-        match transfer_work {
-            None => assert_ne!(expected_elapsed_t_cycles, 3),
-            Some(work) => {
-                assert_eq!(expected_elapsed_t_cycles, 3);
-                assert_eq!(work.transfer(), DmaTransfer::oam(0x34));
-                assert_eq!(work.byte_index(), 0);
-            }
+    let mut moved_bytes = Vec::new();
+    for elapsed_t_cycles in 1..=8 {
+        if let Some(work) = dma.tick_t_cycle(&mut context) {
+            assert_eq!(work.transfer(), DmaTransfer::oam(0x34));
+            moved_bytes.push((elapsed_t_cycles, work.byte_index()));
         }
+        assert_eq!(dma.pending_restart.is_some(), elapsed_t_cycles < 8);
+        assert_eq!(dma.current_transfer(), Some(DmaTransfer::oam(0x34)));
+        assert_ne!(dma.bus_state(), DmaBusState::unrestricted());
     }
 
-    let restart_work = dma.tick_t_cycle(&mut context);
-    assert_eq!(restart_work, None);
-    assert_eq!(dma.current_transfer(), Some(DmaTransfer::oam(0x34)));
-    assert_eq!(dma.pending_restart, None);
+    // The running transfer moves one more byte, and the restarted one takes over with its first byte.
+    assert_eq!(moved_bytes, [(4, 2), (8, 0)]);
 }
 
+fn tick_halted(dma: &mut DmaController, cpu_halted: bool) -> u16 {
+    let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
+    let ppu = PpuBusState::lcd_disabled();
+    (0..4)
+        .filter(|_| {
+            dma.tick_t_cycle_with_vram_dma_context(
+                &mut context,
+                VramDmaRuntimeContext::new(ppu, 0, cpu_halted),
+            )
+            .is_some()
+        })
+        .count() as u16
+}
+
+#[test]
+fn halt_holds_oam_dma_for_all_but_one_of_its_idle_m_cycles() {
+    let mut dma = DmaController::new(ConsoleModel::GameBoy);
+    dma.write_ff46(0xC1);
+    for _ in 0..4 {
+        tick_halted(&mut dma, false);
+    }
+
+    let halted: Vec<_> = (0..5).map(|_| tick_halted(&mut dma, true)).collect();
+    let resumed: Vec<_> = (0..3).map(|_| tick_halted(&mut dma, false)).collect();
+
+    assert_eq!(halted, [1, 1, 0, 0, 0]);
+    assert_eq!(resumed, [0, 1, 1]);
+    assert_eq!(dma.oam_clock_gate, OamDmaClockGate::default());
+}
+
+#[test]
+fn halt_keeps_a_held_oam_dma_on_its_bus_and_a_single_idle_m_cycle_holds_nothing() {
+    let mut dma = DmaController::new(ConsoleModel::GameBoy);
+    dma.write_ff46(0xC1);
+    for _ in 0..3 {
+        tick_halted(&mut dma, false);
+    }
+
+    assert_eq!(tick_halted(&mut dma, true), 1);
+    assert_eq!(tick_halted(&mut dma, false), 1);
+    assert_eq!(tick_halted(&mut dma, false), 1);
+
+    for _ in 0..1_000 {
+        tick_halted(&mut dma, true);
+    }
+    assert!(dma.has_in_flight_transfer());
+    assert_ne!(dma.bus_state(), DmaBusState::unrestricted());
+}
+
+#[test]
+fn halt_also_holds_a_pending_oam_dma_restart() {
+    let mut dma = DmaController::new(ConsoleModel::GameBoy);
+    dma.write_ff46(0xC1);
+    for _ in 0..4 {
+        tick_halted(&mut dma, true);
+    }
+    dma.write_ff46(0xC2);
+    for _ in 0..10 {
+        assert_eq!(tick_halted(&mut dma, true), 0);
+    }
+
+    assert_eq!(
+        dma.pending_restart,
+        Some(DmaTransferProgress::new(DmaTransfer::oam(0xC2)))
+    );
+}
 #[test]
 fn restarting_active_cgb_oam_dma_preserves_the_pending_restart_speed_profile() {
     let mut dma = DmaController::new(ConsoleModel::GameBoyColor);
     let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
 
     dma.write_ff46_for_speed(0x12, CgbSpeedMode::Normal);
-    for _ in 0..5 {
+    for _ in 0..8 {
         dma.tick_t_cycle(&mut context);
     }
     assert_eq!(
@@ -458,7 +458,7 @@ fn restarting_active_cgb_oam_dma_preserves_the_pending_restart_speed_profile() {
         CgbSpeedMode::Double
     );
 
-    for _ in 0..5 {
+    for _ in 0..8 {
         dma.tick_t_cycle(&mut context);
     }
 
@@ -510,10 +510,6 @@ fn transfer_progress_reports_the_oam_startup_seam_and_tail_without_losing_total_
         transfer,
         elapsed_t_cycles: 4,
     };
-    let active_no_byte_progress = DmaTransferProgress {
-        transfer,
-        elapsed_t_cycles: 5,
-    };
     let first_byte_progress = DmaTransferProgress {
         transfer,
         elapsed_t_cycles: 8,
@@ -526,22 +522,11 @@ fn transfer_progress_reports_the_oam_startup_seam_and_tail_without_losing_total_
     assert_eq!(warm_up_progress.first_byte_delay_remaining_t_cycles(), 4);
     assert_eq!(
         warm_up_progress.cpu_bus_restriction_delay_remaining_t_cycles(),
-        1
+        4
     );
     assert_eq!(warm_up_progress.completed_bytes(), 0);
     assert_eq!(warm_up_progress.byte_phase_t_cycles(), 4);
     assert!(!warm_up_progress.is_cpu_bus_restriction_active());
-
-    assert_eq!(
-        active_no_byte_progress.first_byte_delay_remaining_t_cycles(),
-        3
-    );
-    assert_eq!(
-        active_no_byte_progress.cpu_bus_restriction_delay_remaining_t_cycles(),
-        0
-    );
-    assert_eq!(active_no_byte_progress.completed_bytes(), 0);
-    assert!(active_no_byte_progress.is_cpu_bus_restriction_active());
 
     assert_eq!(first_byte_progress.first_byte_delay_remaining_t_cycles(), 0);
     assert_eq!(
