@@ -70,7 +70,7 @@ fn cpu_vram_and_oam_access_policy_depends_on_live_ppu_state() {
 }
 
 #[test]
-fn external_bus_dma_policy_blocks_all_cpu_regions_except_hram_and_ff46() {
+fn external_bus_dma_policy_blocks_the_shared_cartridge_and_wram_bus() {
     let bus = Bus::new(ConsoleModel::GameBoy);
     let state = BusArbitrationState::default().with_dma(DmaBusState::external_bus_blocked(Some(
         DmaMemoryRegionImpact::Oam,
@@ -88,19 +88,13 @@ fn external_bus_dma_policy_blocks_all_cpu_regions_except_hram_and_ff46() {
             reason: BusBlockReason::DmaExternalBusConflict,
         }
     );
-    assert_eq!(
-        cpu_vram.disposition(),
-        BusAccessDisposition::BlockedRead {
-            value: 0xFF,
-            reason: BusBlockReason::DmaExternalBusConflict,
-        }
-    );
+    assert!(cpu_vram.disposition().is_allowed());
     assert!(cpu_hram.disposition().is_allowed());
     assert!(cpu_ff46.disposition().is_allowed());
 }
 
 #[test]
-fn external_bus_dma_policy_ignores_cpu_writes_outside_hram_and_ff46() {
+fn external_bus_dma_policy_ignores_cpu_writes_on_the_shared_cartridge_and_wram_bus() {
     let bus = Bus::new(ConsoleModel::GameBoy);
     let state = BusArbitrationState::default().with_dma(DmaBusState::external_bus_blocked(Some(
         DmaMemoryRegionImpact::Oam,
@@ -117,12 +111,7 @@ fn external_bus_dma_policy_ignores_cpu_writes_outside_hram_and_ff46() {
             reason: BusBlockReason::DmaExternalBusConflict,
         }
     );
-    assert_eq!(
-        allowed_vram.disposition(),
-        BusAccessDisposition::IgnoredWrite {
-            reason: BusBlockReason::DmaExternalBusConflict,
-        }
-    );
+    assert!(allowed_vram.disposition().is_allowed());
     assert!(allowed_hram.disposition().is_allowed());
     assert!(allowed_ff46.disposition().is_allowed());
 }
@@ -228,9 +217,9 @@ fn public_bus_resolution_exposes_nominal_and_effective_targets_during_dma_redire
             reason: BusBlockReason::DmaExternalBusConflict,
         }
     );
-    assert_eq!(resolution.target().address(), 0xC100);
-    assert_eq!(resolution.effective_target().address(), 0xC100);
+    assert_eq!(resolution.target().address(), 0xFE00);
+    assert_eq!(resolution.effective_target().address(), 0xFE00);
     assert_eq!(resolution.disposition(), BusAccessDisposition::Allowed);
     assert!(resolution.is_redirected());
-    assert_eq!(resolution.redirected_source_address(), Some(0xC100));
+    assert_eq!(resolution.redirected_address(), Some(0xFE00));
 }

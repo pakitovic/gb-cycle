@@ -151,6 +151,15 @@ impl DmaBusState {
     pub const fn cpu_conflict_source_address(self) -> Option<u16> {
         self.cpu_conflict_source_address
     }
+
+    /// OAM byte that currently holds the value the OAM DMA drives on its bus.
+    /// OAM DMA sources are page aligned, so both ends share the low byte.
+    pub const fn cpu_conflict_oam_address(self) -> Option<u16> {
+        match self.cpu_conflict_source_address {
+            Some(source_address) => Some(0xFE00 | (source_address & 0x00FF)),
+            None => None,
+        }
+    }
 }
 
 #[derive(
@@ -227,6 +236,31 @@ impl BusArbitrationState {
     }
 }
 
+/// What an allowed CPU access that lost its bus to OAM DMA does to the byte it
+/// lands on.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
+pub enum DmaConflictEffect {
+    /// Reads leave the byte alone and writes replace it.
+    #[default]
+    Store,
+    /// Reads leave the byte alone and writes combine with it through a bitwise AND.
+    MaskOnWrite,
+    /// Reads and writes both leave the byte at zero.
+    Clear,
+}
+
+impl DmaConflictEffect {
+    pub(super) const fn written_value(self, current: u8, value: u8) -> u8 {
+        match self {
+            Self::Store => value,
+            Self::MaskOnWrite => current & value,
+            Self::Clear => 0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct BusAccessResolution {
     requester: BusRequester,
@@ -238,6 +272,7 @@ pub struct BusAccessResolution {
     cartridge_external: Option<CartridgeExternalAccessInfo>,
     nominal_disposition: BusAccessDisposition,
     disposition: BusAccessDisposition,
+    dma_conflict_effect: DmaConflictEffect,
 }
 
 impl BusAccessResolution {
@@ -263,7 +298,13 @@ impl BusAccessResolution {
             cartridge_external,
             nominal_disposition,
             disposition,
+            dma_conflict_effect: DmaConflictEffect::Store,
         }
+    }
+
+    pub(super) const fn with_dma_conflict_effect(mut self, effect: DmaConflictEffect) -> Self {
+        self.dma_conflict_effect = effect;
+        self
     }
 
     pub const fn requester(self) -> BusRequester {
@@ -310,11 +351,15 @@ impl BusAccessResolution {
         self.disposition
     }
 
+    pub const fn dma_conflict_effect(self) -> DmaConflictEffect {
+        self.dma_conflict_effect
+    }
+
     pub const fn is_redirected(self) -> bool {
         self.target.address() != self.requested_address
     }
 
-    pub const fn redirected_source_address(self) -> Option<u16> {
+    pub const fn redirected_address(self) -> Option<u16> {
         if self.is_redirected() {
             Some(self.target.address())
         } else {

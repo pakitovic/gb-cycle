@@ -110,7 +110,7 @@ Do not flatten DMA into a generic `memcpy_async(src, dst, len)` helper. OAM DMA,
 
 - Writing `FF46` starts OAM DMA by latching the written high byte as the source page.
 - The nominal source range is `XX00-XX9F`, where `XX` is the latched value from `FF46`.
-- Effective OAM-DMA source addresses in `E000-FFFF` follow the common WRAM echo path back into `C000-DFFF`, so `FE00-FFFF` source pages behave like `DE00-DFFF` rather than reading live OAM, MMIO, or HRAM; DMG-family behavior is backed by Mooneye `oam_dma/sources-GS`, while the CGB-family use of this same normalized source path is a Slice 5 model decision locked by internal edge-source tests.
+- On DMG-family hardware, OAM-DMA source addresses in `E000-FFFF` follow the WRAM echo path back into `C000-DFFF`, so `FE00-FFFF` source pages behave like `DE00-DFFF` rather than reading live OAM, MMIO, or HRAM. This is backed by Mooneye `oam_dma/sources-GS`. On CGB-family hardware, source pages `E0-FF` drive no memory at all and fill OAM with `0xFF`, as Gambatte's `oamdma/oamdma_srcE000_*` to `oamdma_srcFF00_*` ROMs measure on a CPU CGB C.
 - The destination range is always `FE00-FE9F`.
 - A first correct implementation should explicitly track at least `active`, `kind`, `source_high`, `source_addr_current`, `dest_addr_current`, `bytes_remaining`, and `elapsed_dots` or an equivalent byte-phase timing state.
 - `FF46` must arm and configure the DMA subsystem; it must not perform the `160`-byte copy immediately as a side effect of the register write.
@@ -119,7 +119,7 @@ Do not flatten DMA into a generic `memcpy_async(src, dst, len)` helper. OAM DMA,
 
 - Treat `FF46` as a write-triggered DMA control register with immediate side effects, not as a passive byte that another subsystem polls later.
 - The authoritative action of a write to `FF46` is "start OAM DMA with this source page" on that access, not "update a memory-mapped variable that may later cause DMA."
-- If a write to `FF46` is visible while a DMG OAM DMA burst is already in flight, it should not cancel the current burst immediately; the current transfer keeps running until the restarted burst reaches its own CPU-visible start seam, at which point the new source page takes over.
+- If a write to `FF46` is visible while an OAM DMA burst is already in flight, it should not cancel the current burst immediately; the current transfer keeps its byte position until the restarted burst reaches its own CPU-visible start seam. `FF46` supplies the upper source address byte directly, so the running burst reads from, and occupies the bus of, the new source page as soon as the write lands. Gambatte's `oamdma_src8000_srcchange0000_busyinc` depends on that early switch.
 - Any MMIO-visible `FF46` readback should come from DMA-owned latched state rather than from a generic bus byte.
 - The DMG-family power-on `RealBoot` baseline seeds that DMA-owned `FF46` source-page latch to `0xFF`, matching `gbmicrotest/boot/poweron_dma_000.gb`; this startup value must not start an OAM DMA transfer by itself.
 - Internal debug state for DMA may exist separately, but it must not replace explicit in-flight transfer state or the MMIO-owned register view.
@@ -140,14 +140,29 @@ Do not flatten DMA into a generic `memcpy_async(src, dst, len)` helper. OAM DMA,
 - Current model decision: keep the first committed DMA byte separate from that visible bus-start edge, with the first byte landing on elapsed T-cycle `8`.
 - Current model decision: keep the DMA-visible OAM block through elapsed T-cycle `647` and transition to `Completed` on elapsed T-cycle `648`, which matches the current Mooneye-visible start/end windows without collapsing the post-write seam away.
 - Interactions between DMA source access, CPU-visible blocking, and OAM visibility should remain explicit and testable.
-- Current model decision and inference: once the start seam ends, DMG OAM DMA publishes the source-bus conflict instead of a blanket "HRAM-only" block. For source pages `80-9F`, the DMA occupies the video RAM bus and OAM, so CPU accesses to VRAM and OAM are blocked while echo/WRAM, cartridge, MMIO, and HRAM stay available. For all other source pages, the DMA occupies the external bus and OAM, so CPU accesses outside HRAM and the explicit `FF46` exception observe DMA-blocked semantics. This keeps the current `FF46` visibility rule, which is backed by Pan Docs' `FF46` R/W register contract and the `mooneye/acceptance/oam_dma/reg_read.gb` oracle, while still treating the general OAM-DMA page's "HRAM only" wording as a coarse summary for ordinary CPU traffic.
-- Current model decision and inference: on CGB-family silicon, an external-source OAM DMA burst publishes an external-bus-only CPU restriction instead of the DMG-family broad external-source block; cartridge ROM/RAM accesses still observe the current DMA conflict source, OAM remains blocked by the destination transfer, and internal WRAM, HRAM, and MMIO remain accessible. This keeps the silicon-family DMA policy explicit for CGB-native and CGB-compatible software and is locked by `ashiepaws/bully.gb (GBC)`.
-- Current model decision and inference: on CGB-family silicon, a WRAM-source OAM DMA burst publishes a WRAM-bus-only CPU restriction; WRAM and Echo CPU accesses observe the current DMA conflict source, OAM remains blocked by the destination transfer, and cartridge ROM/RAM plus HRAM/MMIO stay available. This is the Slice 5 internal bus-arbitration contract that prevents WRAM-source CGB OAM DMA from falling back to either the DMG-family broad block or the external-source CGB policy.
-- Current model decision and inference: for CGB-family modeling, OAM DMA source pages `E0-FF` use the common OAM-DMA source-normalization path before source-bus classification, so `E000-FDFF`, nominal OAM/unusable `FE00-FEFF`, and nominal MMIO/HRAM `FF00-FFFF` resolve to effective WRAM echo sources `C000-DFFF`; active transfers from those pages publish the same CGB WRAM-bus-only CPU restriction and retained conflict-source traces as ordinary WRAM-source OAM DMA instead of reading raw OAM, unusable memory, MMIO, or HRAM.
+- [hardware fact] Once the start seam ends, OAM DMA occupies the bus of its source page plus OAM, and only CPU accesses on that same bus conflict with it. MMIO, `IE`, and HRAM always stay available, and `FEA0-FEFF` stays blocked together with OAM. Gambatte's `oamdma/*busy*` ROMs, whose expected values were measured on a DMG-08 and a CPU CGB C, pin which bus each source page occupies:
+
+| Source page | DMG family | CGB family |
+| --- | --- | --- |
+| `00-7F`, `A0-BF` | cartridge and WRAM (`0000-7FFF`, `A000-FDFF`) | cartridge (`0000-7FFF`, `A000-BFFF`), plus WRAM address line A12 |
+| `80-9F` | VRAM | VRAM |
+| `C0-DF` | cartridge and WRAM | WRAM (`C000-FDFF`) |
+| `E0-FF` | cartridge and WRAM | same as `00-7F` |
+
+- [hardware fact] A conflicting CPU access never reaches its nominal target. The CPU sees the byte that OAM DMA is moving, so reads return the OAM byte filled last, and writes change that OAM byte instead of memory:
+
+| Source bus | DMG family write | CGB family write |
+| --- | --- | --- |
+| Cartridge | replaces the OAM byte | replaces the OAM byte |
+| VRAM | replaces the OAM byte | leaves the OAM byte at `0x00`; a read also clears it after returning it |
+| WRAM | combines with the OAM byte through a bitwise AND | is lost |
+
+- [hardware fact] On CGB-family hardware, a cartridge-source burst does not take the WRAM bus away from the CPU, but it does drive WRAM address line A12. A CPU access to `C000-FDFF` then reads or writes the `C000` half when bit 4 of the source page is clear and the selected `D000` bank when it is set.
+- [inference] The CGB effects were measured on a CPU CGB C and apply here to every CGB and AGB revision. SameBoy (`Core/memory.c`, `GB_write_memory`) disagrees for cartridge-source writes: it leaves OAM alone on CPU CGB C, D, and E, and on CPU CGB E and AGB it forwards ROM-source writes to the cartridge at the DMA source address. No ROM oracle in the repo covers those revisions.
 - Current model decision and inference: CGB OAM DMA in double speed must not become a generic peripheral multiplier. Internal tests lock that active OAM DMA leaves LCD timing on the CGB LCD-domain gate, leaves VRAM DMA in the CGB LCD/real-time domain with `32` normal-speed scheduler T-cycles or `64` double-speed scheduler T-cycles per `$10`-byte block body plus separate `5`-T CPU-release and `12`-T `HDMA5` publication tails, and leaves the APU frame sequencer on the speed-domain `DIV-APU` edge instead of gating or accelerating those domains.
 - [hardware fact] The CPU pause of a CGB speed switch freezes OAM DMA and VRAM DMA in place, and the transfer continues when the CPU resumes. DocBoy `double_speed/dma` covers both.
-- Current model decision: during external-bus DMG OAM DMA, CPU reads and writes that lose arbitration on the occupied bus should resolve against the most recently transferred source byte address (`dma_current_src - 1` style after the first copied byte), not against a generic open-bus placeholder. This is required by curated cases such as `ashiepaws/bully`.
-- The public bus-resolution contract should therefore expose both the CPU's nominal requested target and the effective redirected source-byte target for those accesses; the executed bus path must consume that same resolution instead of re-implementing the redirect as a hidden fast path.
+- Current model decision: conflicting CPU accesses resolve against the OAM byte written last instead of rereading the DMA source. Rereading would repeat cartridge side effects, and it would miss earlier CPU writes that already changed the byte. Before the first byte lands there is nothing to share, so conflicting reads return `0xFF` and writes are ignored. `ashiepaws/bully` also requires reads to see the transferred byte instead of a generic open-bus value.
+- The public bus-resolution contract should therefore expose both the CPU's nominal requested target, the effective target (the OAM byte or the steered WRAM address), and the effect on that byte for those accesses; the executed bus path must consume that same resolution instead of re-implementing the redirect as a hidden fast path.
 - Current model decision: the DMA view published to the rest of the machine should include the current OAM destination address together with the byte being transferred on that same T-cycle, because the PPU's late Mode `3` metadata reads can observe that destination word during the DMA write window. The PPU may then reconstruct the aligned destination word by combining the live OAM sibling byte with that current DMA byte. This is required by curated cases such as `ashiepaws/strikethrough`.
 - Keep the start seam, the CPU-visible bus-impact onset, and the first-byte commit as separate timing edges in the common DMA model, even when the current DMG OAM transfer keeps them close together.
 - DMA destination writes into OAM must still flow through the same central access-arbitration model used elsewhere; do not create a magical OAM backdoor.
@@ -182,7 +197,7 @@ Do not flatten DMA into a generic `memcpy_async(src, dst, len)` helper. OAM DMA,
 
 ## Extension seams
 
-- No CGB OAM-DMA source-page range is intentionally implicit for Slice 5: cartridge, VRAM, WRAM, and normalized edge pages `E0-FF` are all model-gated by source-bus tests, copy tests, and retained bus traces; future hardware-backed refinements may change the accepted edge-page mapping only together with replacement tests and roadmap updates.
+- No CGB OAM-DMA source-page range is intentionally implicit for Slice 5: cartridge, VRAM, WRAM, and undriven edge pages `E0-FF` are all model-gated by source-bus tests, copy tests, and retained bus traces; future hardware-backed refinements may change the accepted edge-page mapping only together with replacement tests and roadmap updates.
 - The common DMA contract should continue to permit future transfer kinds whose advance depends on global state such as CPU `HALT` or `STOP`, but current GDMA, HDMA, and OAM DMA behavior must stay represented as explicit DMA-controller state rather than one-off bus shortcuts.
 
 ## Dependencies

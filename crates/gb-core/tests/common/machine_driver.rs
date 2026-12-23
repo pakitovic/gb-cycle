@@ -1,6 +1,22 @@
 #![allow(dead_code)]
 
-use gb_core::{CpuExecutionState, Machine};
+use gb_core::{ConsoleModel, CpuExecutionState, Machine, MachineConfig, StartupMode};
+
+use super::synthetic_cartridge::build_nom_bc_test_rom;
+
+/// Skip-boot machine whose CPU halts for good on its first instruction.
+///
+/// Without a cartridge the CPU executes `RST 38` forever and its stack ends up
+/// writing over memory and MMIO, so tests that drive the bus themselves for
+/// more than a few M-cycles need the CPU out of the way.
+pub fn halted_skip_boot_machine(console_model: ConsoleModel) -> Machine {
+    let mut machine =
+        Machine::new(MachineConfig::new(console_model).with_startup_mode(StartupMode::SkipBoot));
+    machine
+        .load_cartridge(build_nom_bc_test_rom(&[0x76, 0x00], 0xFF, &[]))
+        .expect("synthetic HALT cartridge should load");
+    machine
+}
 
 pub fn step_machine_t_cycles(machine: &mut Machine, steps: usize) {
     for _ in 0..steps {

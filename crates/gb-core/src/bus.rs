@@ -25,8 +25,8 @@ pub use meta::BusSnapshot;
 pub use router::AddressRouter;
 pub use state::{
     BootRomBusState, BusAccessDisposition, BusAccessKind, BusAccessResolution, BusArbitrationState,
-    BusBlockReason, BusMaster, BusRequester, BusStatus, DmaBusState, DmaCpuAccessPolicy,
-    DmaMemoryRegionImpact,
+    BusBlockReason, BusMaster, BusRequester, BusStatus, DmaBusState, DmaConflictEffect,
+    DmaCpuAccessPolicy, DmaMemoryRegionImpact,
 };
 pub(crate) use video::{OamDomain, VramDomain, VramSaveState};
 pub(crate) use view::{OamBusView, VramBusView};

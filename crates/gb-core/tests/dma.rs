@@ -1,3 +1,6 @@
+mod common;
+
+use common::machine_driver::halted_skip_boot_machine;
 use gb_core::{
     Bus, BusArbitrationState, BusRequester, ConsoleModel, DmaAdvanceCondition, DmaBusState,
     DmaCpuAccessPolicy, DmaCpuImpactPolicy, DmaMemoryRegionImpact, DmaTransferFamily,
