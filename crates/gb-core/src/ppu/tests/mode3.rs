@@ -1,4 +1,5 @@
 mod cgb_fetch;
+mod cgb_fetch_timeline;
 mod fetch;
 mod latches;
 mod lcdc_bg_toggles;

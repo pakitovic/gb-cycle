@@ -14,7 +14,7 @@ use crate::dma::{DmaController, VramDmaRuntimeContext};
 use crate::external_port::{ExternalPort, ExternalPortAttachmentKind};
 use crate::interrupts::InterruptController;
 use crate::joypad::Joypad;
-use crate::model::{MachineConfig, StartupMode};
+use crate::model::{ConsoleModel, HardwareRevision, MachineConfig, StartupMode};
 use crate::ppu::{Ppu, PpuBusStateSnapshot, PpuDmaOamConflict, PpuStepRegion};
 use crate::scheduler::{
     CycleContext, ExternalEvent, InterruptSource, SchedulerPhase, SchedulerSideEffect,
@@ -38,6 +38,24 @@ pub(super) struct PendingPpuMmioWrite {
     pub(super) address: u16,
     pub(super) value: u8,
     pub(super) commit_delay_t_cycles: u8,
+}
+
+/// T-cycles between the CPU write and the PPU latching it. `LYC` lands one T-cycle late on every CGB, and the DMG palette registers do so only up to `CPU CGB C`.
+pub(super) const fn ppu_mmio_commit_delay_t_cycles(
+    address: u16,
+    revision: HardwareRevision,
+    console_model: ConsoleModel,
+    speed: CgbSpeedMode,
+) -> u8 {
+    if !console_model.is_cgb_family() || !matches!(speed, CgbSpeedMode::Normal) {
+        return 0;
+    }
+
+    match address {
+        0xFF45 => 1,
+        0xFF47..=0xFF49 if revision.is_cgb_c_or_older() => 1,
+        _ => 0,
+    }
 }
 
 pub(super) struct RealBootHandoffParts<'a> {
@@ -793,10 +811,11 @@ impl MachinePhaseRunner<'_> {
                 }
                 CpuExternalOperation::Bus(CpuBusOperation::Write { address, value }) => {
                     if cpu_write_targets_ppu_mmio(bus, address) {
-                        let commit_delay_t_cycles = u8::from(
-                            address == 0xFF45
-                                && ppu.console_model().is_cgb_family()
-                                && speed.current_speed() == CgbSpeedMode::Normal,
+                        let commit_delay_t_cycles = ppu_mmio_commit_delay_t_cycles(
+                            address,
+                            config.revision,
+                            ppu.console_model(),
+                            speed.current_speed(),
                         );
                         *pending_ppu_mmio_write = Some(PendingPpuMmioWrite {
                             address,

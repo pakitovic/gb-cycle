@@ -221,7 +221,7 @@ impl<S: TraceSink> Machine<S> {
             operating_mode,
         );
         self.apu = Apu::new_with_revision(console_model, revision);
-        self.ppu = Ppu::new(console_model);
+        self.ppu = Ppu::new_with_revision(console_model, revision);
         self.dma = DmaController::new(console_model);
         self.timer = Timer::new(console_model);
         self.serial = Serial::new_with_operating_mode(console_model, operating_mode);

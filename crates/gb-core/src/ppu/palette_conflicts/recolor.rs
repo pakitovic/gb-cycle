@@ -94,6 +94,71 @@ impl Ppu {
         }
     }
 
+    pub(in crate::ppu) fn record_visible_pixel_line_dot(&mut self, visible_x: usize) {
+        let line_dot = self.line_dot;
+        self.dmg_panel_live_write_state
+            .recent_visible_pixel_line_dots[visible_x % CGB_PALETTE_WRITE_LEAD_DOTS] = line_dot;
+    }
+
+    /// Returns the visible pixels of this line that left the pipeline during the last `lead_dots` dots.
+    pub(in crate::ppu) fn visible_pixels_output_within_dots(
+        &self,
+        lead_dots: usize,
+    ) -> std::ops::Range<usize> {
+        debug_assert!(lead_dots <= CGB_PALETTE_WRITE_LEAD_DOTS);
+        let visible_end = usize::from(self.bg_pipeline_state.visible_pixels_output);
+        let output_dots = &self
+            .dmg_panel_live_write_state
+            .recent_visible_pixel_line_dots;
+        let start = (visible_end.saturating_sub(lead_dots)..visible_end)
+            .find(|x| {
+                self.line_dot
+                    .checked_sub(output_dots[x % CGB_PALETTE_WRITE_LEAD_DOTS])
+                    .is_some_and(|age| usize::from(age) < lead_dots)
+            })
+            .unwrap_or(visible_end);
+        start..visible_end
+    }
+
+    /// Applies a DMG palette write on CGB hardware, where the new value replaces the old one in a single dot. The modeled pipeline outputs pixels ahead of the palette lookup, so the write also reaches the pixels output within that lead. Dots spent stalled on an object or window fetch count towards the lead.
+    pub(in crate::ppu) fn apply_cgb_palette_write_to_pipeline_lead(
+        &mut self,
+        register: PpuPaletteRegister,
+        palette: u8,
+    ) {
+        if self.visible_output != PpuVisibleOutputState::Driving {
+            return;
+        }
+
+        let row_start = self.ly as usize * SCREEN_WIDTH;
+        for x in self.visible_pixels_output_within_dots(CGB_PALETTE_WRITE_LEAD_DOTS) {
+            let mixed_pixel = self.current_scanline_mixed_pixels[x];
+            if !register_affects_pixel(register, mixed_pixel) {
+                continue;
+            }
+
+            if register == PpuPaletteRegister::Bgp {
+                if self.current_scanline_dmg_bg_forced_white[x] {
+                    continue;
+                }
+                self.recolor_bgwin_framebuffer_pixel_with_palette(row_start + x, palette);
+            }
+            let panel_pixel = self.map_mixed_pixel_to_panel_shade_with_palette_override(
+                mixed_pixel,
+                register,
+                palette,
+            );
+            self.write_framebuffer_palette_override_pixel(
+                row_start + x,
+                x,
+                mixed_pixel,
+                panel_pixel,
+                register,
+                palette,
+            );
+        }
+    }
+
     fn recent_palette_conflict_panel_dots(
         &self,
         _register: PpuPaletteRegister,
