@@ -369,8 +369,9 @@ Use those sections first when designing or reimplementing the PPU. Consult [PPU-
 - The window-start event should alter the remaining pixel sequence of the current scanline without replaying or recomputing the whole line.
 - [inference] Activating the window costs six dots: the first window tile reaches the empty FIFO right after its fetch. `WX = 0` with `(SCX & 7) > 0` costs seven. AGE `stat-mode-window` pins both values on DMG and CGB.
 - [inference] The `WX = 0 && (SCX & 7) == 3` terminal seam keeps CPU-visible `STAT.mode` in Mode `3` for the one-dot preterminal read used by `gbmicrotest` before publishing HBlank on the following probe. The one-dot readback lag now produces this directly: the preterminal read sees the prior dot's Drawing and the boundary override publishes HBlank only at the Mode `0` start dot, so the dedicated keep-drawing guard that the earlier per-layout publication model needed is no longer required.
-- On DMG, there is an explicit low-`WX` seam where turning `LCDC.5` off after the window has already started does not cut away the in-flight window tile immediately; let the current tile complete, then abort back to background from the next fetch boundary.
-- That disable should take effect at the end of the current window tile, after which background fetch resumes on a tile boundary from explicit saved BG-side progress.
+- [inference] On DMG, clearing `LCDC.5` or changing `LCDC.6` affects a window tile only while its tile index is still unread on hardware. The fetcher here reads that index `4` dots early, so a write still reaches a tile whose index read became possible less than `4` dots before the write. A tile past that point finishes with the old value: after an `LCDC.5` clear, the background resumes on the next tile. DocBoy `change_win_map_wx15` to `wx22` and `window_bg_reprise_wx8` to `wx25` pin both rules. When an object fetch delays the index read, the dot in which the read became possible decides (mealybug `m3_lcdc_win_map_change`).
+- [inference] On DMG, the background that resumes after the window takes its tile column from the LCD position, `(SCX + x + 1) >> 3` for resume pixel `x`, not from the tile where the background stopped. CGB-family models keep the saved background progress until an oracle covers them.
+- On DMG with `WX = 0`, an `LCDC.5` clear during the first window tile leaves `9` window pixels. This case stays an explicit repaint because the `WX = 0` window start is modelled later than hardware.
 
 ## Window line-counter baseline
 
@@ -384,6 +385,8 @@ Use those sections first when designing or reimplementing the PPU. Consult [PPU-
 ## Window mid-frame write and glitch baseline
 
 - Writes to `WX`, `WY`, and `LCDC.5` during the frame must be visible to the live pipeline rather than deferred until the next frame.
+- [inference] At double speed, a `WX` write that lands in the dot of the `WX` match still decides whether the window starts, so the match is held for one dot (Gambatte `window/on_screen/late_wx_ds_1` and `_ds_2`).
+- [inference] At double speed, an `SCX` write reaches a background tile whose index was read up to `2` dots earlier, or `7` dots earlier for the two tiles fetched before the first pixel, where the fetcher lead is larger (Gambatte `scx_during_m3_ds_*`).
 - On CGB-family hardware, keep the Mode `2` and Mode `3` `LCDC.5` effects distinct: Mode `2` writes update MMIO for following scanlines but not the already-prepared line-local window-enable latch, whereas Mode `3` writes update that latch and remain live to the active BG/window fetcher.
 - On DMG, before the first visible pixel of the scanline has been emitted, a low-`WX` (`WX < 8`) same-line retarget or re-enable should be allowed to see the current visible `WX` write rather than only the delayed previous-dot pipeline snapshot, so the previsible trigger can start from the matching hidden or previsible transfer dot.
 - If the WY latch is already active for the current line and `LCDC.5` was active at line start but is cleared before the WX trigger point, the design should support the documented window-glitch pixel at the would-be window start.

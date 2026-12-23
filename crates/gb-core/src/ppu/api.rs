@@ -287,7 +287,61 @@ impl Ppu {
         })
     }
 
-    fn route_mode3_live_background_write(&mut self, route: PpuMode3LiveBackgroundWriteRoute) {
+    /// Decides whether the window tile being fetched uses the `LCDC.6` value from before or after a DMG write. An object fetch can hold the tile-index read back, so the dot in which that read became possible decides, not the dot in which it happens.
+    fn route_dmg_window_tilemap_write(&mut self, route: &mut PpuMode3LiveBackgroundWriteRoute) {
+        if !self.console_model.is_dmg_family()
+            || !matches!(route.register, PpuMode3LiveBackgroundRegister::Lcdc)
+            || !route
+                .write_context
+                .bgwin_tilemap_select_changed(PpuBgFetcherSource::Window)
+        {
+            return;
+        }
+        let line_dot = self.line_dot;
+        let fetcher = &mut self.bg_pipeline_state.fetcher;
+        if fetcher.source == PpuBgFetcherSource::Window
+            && fetcher.stage != PpuBgFetcherStage::WindowActivating
+        {
+            let index_fetched =
+                (fetcher.stage, fetcher.stage_dot) != (PpuBgFetcherStage::TileIndex, 0);
+            let observed =
+                line_dot < fetcher.tile_index_ready_line_dot + DMG_WINDOW_FETCH_LEAD_DOTS;
+            let tilemap_select = |lcdc| lcdc & LCDC_WINDOW_TILE_MAP_BIT != 0;
+            if index_fetched && observed {
+                fetcher.window_tilemap_select_override =
+                    Some(tilemap_select(route.write_context.current_lcdc()));
+            } else if !index_fetched && !observed {
+                fetcher
+                    .window_tilemap_select_override
+                    .get_or_insert(tilemap_select(route.write_context.previous_lcdc()));
+            }
+        }
+        route.write_context = route.write_context.without_window_tilemap_change();
+    }
+
+    fn route_double_speed_scx_write(&mut self) {
+        let line_dot = self.line_dot;
+        let startup_tile = !self.bg_pipeline_state.window_started_this_line
+            && self.bg_pipeline_state.fetcher.fetch_x <= u16::from(BG_TILE_WIDTH);
+        let lead_dots = if startup_tile {
+            DOUBLE_SPEED_SCX_STARTUP_FETCH_LEAD_DOTS
+        } else {
+            DOUBLE_SPEED_SCX_FETCH_LEAD_DOTS
+        };
+        let fetcher = &mut self.bg_pipeline_state.fetcher;
+        fetcher.background_tile_refetch_pending |= fetcher.source == PpuBgFetcherSource::Background
+            && (fetcher.stage, fetcher.stage_dot) != (PpuBgFetcherStage::TileIndex, 0)
+            && line_dot < fetcher.tile_index_ready_line_dot + lead_dots;
+    }
+
+    fn route_mode3_live_background_write(&mut self, mut route: PpuMode3LiveBackgroundWriteRoute) {
+        self.route_dmg_window_tilemap_write(&mut route);
+        if self.stat_state.cpu_double_speed
+            && matches!(route.register, PpuMode3LiveBackgroundRegister::Scx)
+        {
+            self.route_double_speed_scx_write();
+            return;
+        }
         let cgb_dmg_software_scy = matches!(route.register, PpuMode3LiveBackgroundRegister::Scy)
             && self.console_model.is_cgb_family()
             && self.operating_mode.uses_dmg_software_contract();

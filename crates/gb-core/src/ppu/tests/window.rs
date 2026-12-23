@@ -5,6 +5,7 @@ mod pixel_insertion;
 mod reenable;
 mod retained_prefix;
 mod trigger_glitch;
+mod write_phase;
 
 const DMG_WINDOW_TEST_LCDC: u8 = 0xF3;
 const DMG_WINDOW_TEST_STAT: u8 = 0x83;
@@ -517,7 +518,7 @@ fn pending_obj_hit_blocks_window_start_because_the_output_dot_is_not_served() {
 
 #[test]
 fn first_window_tile_index_dot_rewinds_bg_resume_progress_by_one_tile() {
-    let mut ppu = PpuTestRig::dmg();
+    let mut ppu = PpuTestRig::with_model(ConsoleModel::GameBoyColor);
 
     ppu.write_bg_tilemap_entry(1, 0, 0x11);
     let mut vram = crate::bus::VramDomain::from_bytes(&ppu.vram_bytes);
