@@ -424,7 +424,7 @@ pub fn help_text() -> &'static str {
         "\n",
         "Options:\n",
         "  --model <DMG|MGB|LGB|CGB|AGB|SGB|SGB2> Select the console model/profile (default: DMG)\n",
-        "  --revision <dmg-cpu-0|dmg-cpu-c|cpu-mgb|cpu-cgb-0|cpu-cgb-c|cpu-cgb-d|cpu-cgb-e|cpu-agb-0|cpu-agb-a>\n",
+        "  --revision <dmg-cpu-0|dmg-cpu-c|cpu-mgb|cpu-cgb-0|cpu-cgb-b|cpu-cgb-c|cpu-cgb-d|cpu-cgb-e|cpu-agb-0|cpu-agb-a>\n",
         "                                         Select the active hardware revision for --model\n",
         "  --sgb-standard <ntsc|pal>             Select the original SGB video standard (requires --model SGB)\n",
         "  --startup <skip-boot|custom-boot|real-boot> Choose startup path (default: skip-boot)\n",
@@ -505,13 +505,14 @@ fn parse_revision(value: &str) -> Result<HardwareRevision, String> {
         "dmg-cpu-c" => Ok(HardwareRevision::DmgCpuC),
         "cpu-mgb" => Ok(HardwareRevision::CpuMgb),
         "cpu-cgb-0" => Ok(HardwareRevision::CpuCgb0),
+        "cpu-cgb-b" => Ok(HardwareRevision::CpuCgbB),
         "cpu-cgb-c" => Ok(HardwareRevision::CpuCgbC),
         "cpu-cgb-d" => Ok(HardwareRevision::CpuCgbD),
         "cpu-cgb-e" => Ok(HardwareRevision::CpuCgbE),
         "cpu-agb-0" => Ok(HardwareRevision::CpuAgb0),
         "cpu-agb-a" => Ok(HardwareRevision::CpuAgbA),
         _ => Err(format!(
-            "unsupported --revision value {value:?}; expected dmg-cpu-0, dmg-cpu-c, cpu-mgb, cpu-cgb-0, cpu-cgb-c, cpu-cgb-d, cpu-cgb-e, cpu-agb-0, or cpu-agb-a"
+            "unsupported --revision value {value:?}; expected dmg-cpu-0, dmg-cpu-c, cpu-mgb, cpu-cgb-0, cpu-cgb-b, cpu-cgb-c, cpu-cgb-d, cpu-cgb-e, cpu-agb-0, or cpu-agb-a"
         )),
     }
 }

@@ -458,7 +458,7 @@ Practical header distinction: GB-compatible / CGB-enhanced dual-mode titles norm
 ## Assumptions
 
 - SGB is out of scope for this roadmap.
-- CGB revision behavior remains scoped to concrete oracles: the active public CGB set is `CpuCgb0`, `CpuCgbC`, `CpuCgbD`, and `CpuCgbE`, while unrelated CGB behavior must not branch on revision until a tested difference requires it.
+- CGB revision behavior remains scoped to concrete oracles: the active public CGB set is `CpuCgb0`, `CpuCgbB`, `CpuCgbC`, `CpuCgbD`, and `CpuCgbE`, while unrelated CGB behavior must not branch on revision until a tested difference requires it.
 - Native GBA, AGS/SP-specific UI profiles, and Game Boy Player host behavior remain out of scope for Phase 10 even though the post-Phase 10 AGB GB/C compatibility profile now covers GBA-detection logic through `ConsoleModel::GameBoyAdvance`.
 - Full PGB mode, PSM NMI, boot-ROM remap side effects, external-LCD/PGB visuals, and unusual undocumented `KEY0` / `OPRI` flows remain out of scope beyond the experimental DocBoy-validated CGB DMG-ext register subset until a post-Slice 10 research effort defines dedicated hardware evidence and validation targets.
 - `cgb-acid-hell` is a closure gate, not an initial architecture gate.

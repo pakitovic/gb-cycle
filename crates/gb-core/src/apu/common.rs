@@ -228,6 +228,7 @@ impl EnvelopeState {
     pub(in crate::apu) fn apply_live_write_effect(
         &mut self,
         console_model: ConsoleModel,
+        revision: HardwareRevision,
         active: bool,
         value: u8,
     ) {
@@ -240,12 +241,14 @@ impl EnvelopeState {
             let old_pace = self.pace;
             let old_increase = self.increase;
             let volume_updates_locked = self.pace != 0 && !self.automatic_updates_enabled;
-            apply_cgb_zombie_mode_write(
-                &mut self.current_volume,
-                value,
-                old_value,
-                volume_updates_locked,
-            );
+            for (from, to) in cgb_envelope_write_steps(revision, old_value, value) {
+                apply_cgb_zombie_mode_write(
+                    &mut self.current_volume,
+                    to,
+                    from,
+                    volume_updates_locked,
+                );
+            }
             self.apply_write(value);
             self.cgb_live_write_short_reload = false;
             self.cgb_live_write_pending_even_tick = false;
@@ -318,6 +321,13 @@ pub(super) const fn extra_length_clocking_policy(
     }
 }
 
+/// CPU-CGB-B needs one more length-less `NR34` write than CPU-CGB-0 to silence CH3.
+///
+/// SameSuite `channel_3_extra_length_clocking-cgbB` is the only evidence, and it does not tell which write is the inert one. gb-cycle lets the counter reach zero first and silences the channel on the following write, which needs no extra state: an active CH3 never holds a zero counter otherwise.
+pub(super) const fn wave_extra_length_clocking_disables_late(revision: HardwareRevision) -> bool {
+    matches!(revision, HardwareRevision::CpuCgbB)
+}
+
 pub(super) const fn pulse_period_from_registers(period_low: u8, period_high: u8) -> u16 {
     ((((period_high & PERIOD_HIGH_MASK) as u16) << 8) | period_low as u16) & PULSE_PERIOD_MAX
 }
@@ -338,6 +348,14 @@ pub(super) const fn pulse_timer_reload_preserving_trigger_phase(
     let preserved_phase = (4 - (current_period_timer & PULSE_PERIOD_TIMER_LOW_BITS_MASK))
         & PULSE_PERIOD_TIMER_LOW_BITS_MASK;
     reload - preserved_phase
+}
+
+/// A period write reloads a pulse timer that has just sampled its duty step only inside this window. CPU-CGB-D and CPU-CGB-E keep it open one APU clock longer than every other revision, AGB included (SameSuite `channel_1_freq_change_timing-*`).
+pub(super) const fn pulse_reload_min_clocks_remaining(revision: HardwareRevision) -> u8 {
+    match revision {
+        HardwareRevision::CpuCgbD | HardwareRevision::CpuCgbE => 1,
+        _ => 2,
+    }
 }
 
 pub(super) const fn cgb_pulse_trigger_delay_t_cycles(
@@ -485,6 +503,25 @@ pub(super) fn apply_consistent_zombie_mode_increment(current_volume: &mut u8, va
     }
 
     *current_volume = (*current_volume + 1) & MAX_ENVELOPE_VOLUME;
+}
+
+const NRX2_BUS_HIGH_VALUE: u8 = 0xFF;
+
+/// On CPU-CGB-C and older a live `NRx2` write reaches the envelope as `old -> FF -> new`, so the zombie-mode rules apply twice.
+fn cgb_envelope_write_steps(
+    revision: HardwareRevision,
+    old_value: u8,
+    new_value: u8,
+) -> impl Iterator<Item = (u8, u8)> {
+    let (first, second) = if revision.is_cgb_c_or_older() {
+        (
+            (old_value, NRX2_BUS_HIGH_VALUE),
+            Some((NRX2_BUS_HIGH_VALUE, new_value)),
+        )
+    } else {
+        ((old_value, new_value), None)
+    };
+    std::iter::once(first).chain(second)
 }
 
 pub(super) fn apply_cgb_zombie_mode_write(

@@ -184,13 +184,14 @@ fn helper_parsers_names_and_formatters_cover_supported_variants() {
     assert_eq!(parse_revision("dmg-cpu-c"), Ok(HardwareRevision::DmgCpuC));
     assert_eq!(parse_revision("cpu-mgb"), Ok(HardwareRevision::CpuMgb));
     assert_eq!(parse_revision("cpu-cgb-0"), Ok(HardwareRevision::CpuCgb0));
+    assert_eq!(parse_revision("cpu-cgb-b"), Ok(HardwareRevision::CpuCgbB));
     assert_eq!(parse_revision("cpu-cgb-c"), Ok(HardwareRevision::CpuCgbC));
     assert_eq!(parse_revision("cpu-cgb-d"), Ok(HardwareRevision::CpuCgbD));
     assert_eq!(parse_revision("cpu-cgb-e"), Ok(HardwareRevision::CpuCgbE));
     assert_eq!(parse_revision("cpu-agb-0"), Ok(HardwareRevision::CpuAgb0));
     assert_eq!(parse_revision("cpu-agb-a"), Ok(HardwareRevision::CpuAgbA));
     assert!(
-        parse_revision("cpu-cgb-b")
+        parse_revision("cpu-cgb-a")
             .expect_err("inactive revisions should fail")
             .contains("unsupported --revision value")
     );
@@ -245,7 +246,7 @@ fn helper_parsers_names_and_formatters_cover_supported_variants() {
     );
     assert_eq!(
         supported_revision_names(ConsoleModel::GameBoyColor),
-        "cpu-cgb-0, cpu-cgb-c, cpu-cgb-d, cpu-cgb-e"
+        "cpu-cgb-0, cpu-cgb-b, cpu-cgb-c, cpu-cgb-d, cpu-cgb-e"
     );
     assert_eq!(
         supported_revision_names(ConsoleModel::GameBoyAdvance),

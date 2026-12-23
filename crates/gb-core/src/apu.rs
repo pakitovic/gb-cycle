@@ -4,6 +4,7 @@ mod control;
 mod frame_sequencer;
 mod mmio;
 mod output;
+mod pcm_read_glitch;
 mod registers;
 mod sample_capture;
 
@@ -28,6 +29,7 @@ pub use self::output::{
 use self::output::{
     MasterControlState, OutputPathState, nr50_left_volume_factor, nr50_right_volume_factor,
 };
+use self::pcm_read_glitch::PcmReadGlitchState;
 pub use self::sample_capture::{ApuSampleCapture, ApuSampleCaptureError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -261,6 +263,8 @@ pub struct Apu {
     t_cycle_phase: u8,
     #[serde(default)]
     skip_next_frame_sequencer_edge: bool,
+    #[serde(default)]
+    pcm_read_glitch: PcmReadGlitchState,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -282,6 +286,8 @@ pub struct ApuSaveState {
     t_cycle_phase: u8,
     #[serde(default)]
     skip_next_frame_sequencer_edge: bool,
+    #[serde(default)]
+    pcm_read_glitch: PcmReadGlitchState,
 }
 
 impl ApuSaveState {
@@ -340,6 +346,7 @@ impl Apu {
             apu_clock: 0,
             t_cycle_phase: 0,
             skip_next_frame_sequencer_edge: false,
+            pcm_read_glitch: PcmReadGlitchState::default(),
         }
     }
 
@@ -358,6 +365,7 @@ impl Apu {
             apu_clock: self.apu_clock,
             t_cycle_phase: self.t_cycle_phase,
             skip_next_frame_sequencer_edge: self.skip_next_frame_sequencer_edge,
+            pcm_read_glitch: self.pcm_read_glitch,
         }
     }
 
@@ -375,6 +383,7 @@ impl Apu {
         self.apu_clock = state.apu_clock;
         self.t_cycle_phase = state.t_cycle_phase;
         self.skip_next_frame_sequencer_edge = state.skip_next_frame_sequencer_edge;
+        self.pcm_read_glitch = state.pcm_read_glitch;
     }
 
     pub fn console_model(&self) -> ConsoleModel {
@@ -390,12 +399,16 @@ impl Apu {
     }
 
     pub fn read_pcm12(&self) -> u8 {
-        let outputs = self.channel_output_state().digital_outputs;
+        let outputs = self
+            .pcm_read_glitch
+            .apply(self.channel_output_state().digital_outputs);
         (outputs[1] << 4) | outputs[0]
     }
 
     pub fn read_pcm34(&self) -> u8 {
-        let outputs = self.channel_output_state().digital_outputs;
+        let outputs = self
+            .pcm_read_glitch
+            .apply(self.channel_output_state().digital_outputs);
         (outputs[3] << 4) | outputs[2]
     }
 
@@ -419,6 +432,11 @@ impl Apu {
         let t_cycle_phase = self.t_cycle_phase;
         let is_tick_even_phase = t_cycle_phase & 0x01 == 0;
 
+        let pcm_glitch_outputs = self
+            .revision
+            .is_cgb_c_or_older()
+            .then(|| self.channels.output_state().digital_outputs);
+
         if self.master.powered {
             if is_tick_even_phase && clock_generation_timers {
                 self.apu_clock = (self.apu_clock + 1) & 0x03;
@@ -433,6 +451,16 @@ impl Apu {
             self.channels.tick_powered_off_timebase();
         }
         let _ = apu_clock;
+
+        if let Some(outputs_before) = pcm_glitch_outputs
+            && clock_generation_timers
+        {
+            self.pcm_read_glitch.observe_generation_tick(
+                outputs_before,
+                self.channels.output_state().digital_outputs,
+                speed_mode,
+            );
+        }
 
         if clock_generation_timers {
             self.t_cycle_phase = (t_cycle_phase + 1) & 0x03;

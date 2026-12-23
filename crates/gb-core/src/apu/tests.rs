@@ -2,6 +2,7 @@ use super::*;
 use crate::scheduler::TCycle;
 use crate::speed::CgbSpeedMode;
 
+mod cgb_revision;
 mod frame;
 mod noise;
 mod output;
