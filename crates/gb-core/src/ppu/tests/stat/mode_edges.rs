@@ -511,8 +511,8 @@ fn cgb_line153_lyc_edges_follow_the_cgb_compare_schedule() {
     assert!(!lyc0.snapshot().lyc_coincidence);
     assert_eq!(
         lyc0.pending_interrupt_request_mask(),
-        InterruptSource::LcdStat.mask(),
-        "the LYC=0 edge on line 153 is not held for the next dot"
+        0,
+        "the LYC=0 edge on line 153 is held for the next dot like every other CGB edge"
     );
 
     lyc0.tick();

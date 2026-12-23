@@ -84,7 +84,7 @@ impl Ppu {
     /// AGE measures the later OAM read window on CPU-CGB-E and the earlier one on CPU-CGB-B and CPU-CGB-C; CPU-CGB-D and AGB are assumed to follow CPU-CGB-E.
     const fn cgb_late_oam_read_window(&self) -> bool {
         !matches!(
-            self.revision,
+            self.hardware_revision,
             HardwareRevision::CpuCgb0
                 | HardwareRevision::CpuCgbA
                 | HardwareRevision::CpuCgbB

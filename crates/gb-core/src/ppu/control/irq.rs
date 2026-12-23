@@ -544,20 +544,16 @@ impl Ppu {
         self.runtime.interrupts_awaiting_next_dot = 0;
     }
 
-    /// Holds the requests that this dot raised until the next one. At normal speed, CGB-family interrupts reach `IF` one dot after the PPU event; at double speed they are in `IF` on their own dot. `already_pending` keeps the requests that were published before the dot ran. The `LYC = 0` edge on line `153` is already in `IF` on its own dot.
+    /// Holds the requests that this dot raised until the next one. At normal speed, CGB-family interrupts reach `IF` one dot after the PPU event; at double speed they are in `IF` on their own dot. `already_pending` keeps the requests that were published before the dot ran.
     pub(in crate::ppu) fn hold_cgb_interrupts_until_next_dot(&mut self, already_pending: u8) {
         if !self.console_model.is_cgb_family() || self.runtime.stat_state.cpu_double_speed {
             return;
         }
 
-        let mut published = already_pending;
-        if self.line_153_lyc0_stat_irq_pretrigger_source() {
-            published |= PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
-        }
-
-        self.runtime.interrupts_awaiting_next_dot = self.runtime.pending_interrupts & !published;
-        self.runtime.pending_interrupts &= published;
-        self.runtime.pending_interrupts_hidden_from_cpu_if &= published;
+        self.runtime.interrupts_awaiting_next_dot =
+            self.runtime.pending_interrupts & !already_pending;
+        self.runtime.pending_interrupts &= already_pending;
+        self.runtime.pending_interrupts_hidden_from_cpu_if &= already_pending;
     }
 
     #[cfg(test)]
