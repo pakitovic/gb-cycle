@@ -1,3 +1,6 @@
+mod common;
+
+use common::machine_driver::halted_skip_boot_machine;
 use gb_core::{ConsoleModel, Machine, MachineConfig, StartupMode, WaveRamStartupPolicy};
 
 fn step_until_next_div_apu_edge(machine: &mut Machine) {

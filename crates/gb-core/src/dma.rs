@@ -21,6 +21,8 @@ const VRAM_DMA_CPU_RELEASE_T_CYCLES: u8 = 5;
 const VRAM_DMA_PUBLICATION_T_CYCLES: u8 = 12;
 const VRAM_DMA_DESTINATION_END: u16 = 0x9FFF;
 const VRAM_DMA_INVALID_SOURCE_READ_VALUE: u8 = 0xFF;
+const OAM_DMA_ECHO_SOURCE_START: u16 = 0xE000;
+const CGB_OAM_DMA_UNDRIVEN_SOURCE_READ_VALUE: u8 = 0xFF;
 const HDMA5_TRANSFER_LENGTH_MASK: u8 = 0x7F;
 const HDMA5_MODE_BIT: u8 = 0x80;
 const HDMA5_INACTIVE_READ_BIT: u8 = 0x80;
@@ -203,6 +205,11 @@ impl DmaTransfer {
         self.source_start
     }
 
+    const fn with_oam_source_page(mut self, source_page: u8) -> Self {
+        self.source_start = (source_page as u16) << 8;
+        self
+    }
+
     pub const fn source_end_inclusive(self) -> u16 {
         self.source_start + self.total_bytes - 1
     }
@@ -258,6 +265,13 @@ impl DmaTransfer {
             ) => self.timing.total_t_cycles().div_ceil(2),
             _ => self.timing.total_t_cycles(),
         }
+    }
+
+    /// CGB-family OAM DMA drives no memory for source pages `E0-FF`.
+    const fn oam_source_is_undriven(self, console_model: ConsoleModel) -> bool {
+        matches!(self.kind, DmaTransferKind::Oam)
+            && console_model.is_cgb_family()
+            && self.source_start >= OAM_DMA_ECHO_SOURCE_START
     }
 
     const fn source_bus(self) -> DmaSourceBus {
@@ -368,6 +382,11 @@ impl DmaTransferProgress {
 
     pub const fn is_cpu_bus_restriction_active(self) -> bool {
         self.elapsed_t_cycles >= self.transfer.timing().cpu_bus_restriction_delay_t_cycles() as u16
+    }
+
+    const fn with_oam_source_page(mut self, source_page: u8) -> Self {
+        self.transfer = self.transfer.with_oam_source_page(source_page);
+        self
     }
 
     pub const fn completed_bytes(self) -> u16 {
@@ -797,6 +816,15 @@ impl DmaTransferState {
         }
     }
 
+    const fn with_oam_source_page(self, source_page: u8) -> Self {
+        match self {
+            Self::Idle => Self::Idle,
+            Self::Starting(progress) => Self::Starting(progress.with_oam_source_page(source_page)),
+            Self::Active(progress) => Self::Active(progress.with_oam_source_page(source_page)),
+            Self::Completed(progress) => Self::Completed(progress),
+        }
+    }
+
     pub const fn progress(self) -> Option<DmaTransferProgress> {
         match self {
             Self::Idle => None,
@@ -880,13 +908,15 @@ impl DmaTransferStatusView {
 pub(crate) struct DmaTransferWork {
     transfer: DmaTransfer,
     byte_index: u16,
+    source_undriven: bool,
 }
 
 impl DmaTransferWork {
-    const fn new(transfer: DmaTransfer, byte_index: u16) -> Self {
+    const fn new(transfer: DmaTransfer, byte_index: u16, source_undriven: bool) -> Self {
         Self {
             transfer,
             byte_index,
+            source_undriven,
         }
     }
 
@@ -905,7 +935,9 @@ impl DmaTransferWork {
     }
 
     pub(crate) const fn source_read_value_override(self) -> Option<u8> {
-        if matches!(
+        if self.source_undriven {
+            Some(CGB_OAM_DMA_UNDRIVEN_SOURCE_READ_VALUE)
+        } else if matches!(
             self.transfer.kind(),
             DmaTransferKind::Gdma | DmaTransferKind::Hdma
         ) && !vram_dma_source_address_is_supported(self.source_address())
@@ -1098,7 +1130,16 @@ impl DmaController {
                         .source_address_for_byte(progress.completed_bytes() - 1)
                 });
 
-                match progress.transfer().source_bus() {
+                let source_bus = if progress
+                    .transfer()
+                    .oam_source_is_undriven(self.console_model)
+                {
+                    DmaSourceBus::External
+                } else {
+                    progress.transfer().source_bus()
+                };
+
+                match source_bus {
                     DmaSourceBus::External if self.console_model.is_cgb_family() => {
                         DmaBusState::external_bus_only_blocked(Some(
                             progress.transfer().memory_region_impact(),
@@ -1166,6 +1207,9 @@ impl DmaController {
             DmaTransferProgress::new(DmaTransfer::oam_for_speed(value, speed_mode));
 
         if self.transfer_state.is_in_flight() {
+            // `FF46` supplies the upper source address byte directly, so the
+            // running transfer switches page while its restart is pending.
+            self.transfer_state = self.transfer_state.with_oam_source_page(value);
             self.pending_restart = Some(restarted_transfer);
         } else {
             self.transfer_state = DmaTransferState::Starting(restarted_transfer);
@@ -1365,7 +1409,7 @@ impl DmaController {
         };
 
         let transfer_work =
-            Self::transfer_work_for_current_t_cycle(previous_state, self.transfer_state);
+            self.transfer_work_for_current_t_cycle(previous_state, self.transfer_state);
         self.apply_vram_dma_progress_side_effects(previous_state, self.transfer_state);
         transfer_work
     }
@@ -1450,6 +1494,7 @@ impl DmaController {
     }
 
     fn transfer_work_for_current_t_cycle(
+        &self,
         previous_state: DmaTransferState,
         current_state: DmaTransferState,
     ) -> Option<DmaTransferWork> {
@@ -1465,12 +1510,15 @@ impl DmaController {
         Some(DmaTransferWork::new(
             current_progress.transfer(),
             current_completed_bytes - 1,
+            current_progress
+                .transfer()
+                .oam_source_is_undriven(self.console_model),
         ))
     }
 }
 
 const fn normalize_oam_source_address(address: u16) -> u16 {
-    if address >= 0xE000 {
+    if address >= OAM_DMA_ECHO_SOURCE_START {
         address - DMG_OAM_DMA_ECHO_ALIAS_OFFSET
     } else {
         address

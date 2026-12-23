@@ -1,14 +1,13 @@
 mod common;
 
-use gb_core::{
-    ConsoleModel, LinkedMachines, Machine, MachineConfig, SerialTransferState, StartupMode,
-};
+use common::machine_driver::halted_skip_boot_machine;
+use gb_core::{ConsoleModel, LinkedMachines, Machine, SerialTransferState};
 
 const FIXTURE_ACCEPT_ENV: &str = common::fixture_env::MACHINE;
 const DMG04_CHRONOLOGY_FIXTURE_NAME: &str = "dmg04_linked_transfer_chronology.txt";
 
 fn dmg_skip_boot_machine() -> Machine {
-    Machine::new(MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot))
+    halted_skip_boot_machine(ConsoleModel::GameBoy)
 }
 
 fn step_linked_t_cycles(linked: &mut LinkedMachines, t_cycles: usize) {

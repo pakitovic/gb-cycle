@@ -163,9 +163,7 @@ fn dma_trace_shows_start_and_completion_points_with_progress_metadata() {
 
 #[test]
 fn oam_dma_copies_the_latched_source_page_contents_into_oam_after_completion() {
-    let mut machine = Machine::new(
-        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
-    );
+    let mut machine = halted_skip_boot_machine(ConsoleModel::GameBoy);
 
     seed_dma_source_page(&mut machine, 0xC1, 0x19);
     seed_dma_source_page(&mut machine, 0xC2, 0x5C);
@@ -198,44 +196,28 @@ fn oam_dma_copies_the_latched_source_page_contents_into_oam_after_completion() {
 }
 
 #[test]
-fn cgb_oam_dma_edge_source_pages_copy_wram_echo_aliases_not_raw_edge_ranges() {
-    for (source_page, effective_source_start, seed) in [
-        (0xE0, 0xC000, 0x21),
-        (0xFD, 0xDD00, 0x37),
-        (0xFE, 0xDE00, 0x53),
-        (0xFF, 0xDF00, 0x69),
-    ] {
-        let mut machine = Machine::new(
-            MachineConfig::new(ConsoleModel::GameBoyColor).with_startup_mode(StartupMode::SkipBoot),
-        );
+fn cgb_oam_dma_edge_source_pages_fill_oam_with_ff() {
+    for source_page in [0xE0, 0xFD, 0xFE, 0xFF] {
+        let mut machine = halted_skip_boot_machine(ConsoleModel::GameBoyColor);
         machine.write_bus(0xFF40, 0x00);
-        seed_dma_source_range(&mut machine, effective_source_start, seed);
-
-        for byte_index in 0..160u16 {
-            machine.write_bus(0xFE00 + byte_index, 0xA5 ^ byte_index as u8);
-        }
-        for byte_index in 0..0x20u16 {
-            machine.write_bus(0xFF80 + byte_index, 0x5A ^ byte_index as u8);
-        }
+        let echo_source_start = (u16::from(source_page) << 8) - 0x2000;
+        seed_dma_source_range(&mut machine, echo_source_start, 0x21);
 
         machine.write_bus(0xFF46, source_page);
         for _ in 0..649 {
             machine.step_t_cycle();
         }
 
-        let expected_oam: Vec<_> = (0..160u16)
-            .map(|byte_index| dma_source_byte(seed, byte_index))
-            .collect();
         assert_eq!(
             &machine.debug_oam_bytes()[..160],
-            expected_oam.as_slice(),
-            "CGB OAM DMA page {source_page:02X} should copy from the normalized WRAM echo source {effective_source_start:04X}, not from the raw edge page"
+            [0xFF; 160].as_slice(),
+            "CGB OAM DMA page {source_page:02X} should not read WRAM, OAM, MMIO, or HRAM"
         );
     }
 }
 
 #[test]
-fn cgb_oam_dma_edge_source_trace_retains_the_wram_bus_policy() {
+fn cgb_oam_dma_edge_source_trace_reports_the_external_bus_policy() {
     let mut machine = Machine::new(
         MachineConfig::new(ConsoleModel::GameBoyColor).with_startup_mode(StartupMode::SkipBoot),
     );
@@ -249,8 +231,8 @@ fn cgb_oam_dma_edge_source_trace_retains_the_wram_bus_policy() {
     assert!(trace.contains(
         "console_model=GameBoyColor status=Ready transfer_state=Active transfer_kind=Oam"
     ));
-    assert!(trace.contains("cpu_access_policy=WramBusBlocked active_region=Some(Oam)"));
-    assert!(trace.contains("dma_cpu_access_policy=WramBusBlocked dma_active_region=Some(Oam) dma_cpu_conflict_source_address=Some(57088)"));
+    assert!(trace.contains("cpu_access_policy=ExternalBusOnlyBlocked active_region=Some(Oam)"));
+    assert!(trace.contains("dma_cpu_access_policy=ExternalBusOnlyBlocked dma_active_region=Some(Oam) dma_cpu_conflict_source_address=Some(57088)"));
 }
 
 #[test]

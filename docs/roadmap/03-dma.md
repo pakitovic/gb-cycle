@@ -33,7 +33,7 @@ Integrate DMG OAM DMA as a real transfer mechanism inside the system architectur
 - OAM DMA is implemented as an instance of the common DMA transfer infrastructure rather than a one-off path outside it
 - arbitration correctly reflects DMA effects on concurrent accesses
 - CPU-versus-DMA precedence is decided centrally through bus arbitration instead of CPU-local blocking logic
-- DMG OAM DMA still leaves the CPU with HRAM access only while active
+- DMG OAM DMA blocks the CPU only on the bus of its source page and on OAM
 - DMA lifecycle and active-state visibility are explicit and traceable
 - the infrastructure can already represent future block or windowed transfers without requiring a later scheduler redesign, even though GDMA and HDMA remain out of scope here
 - the system can trace DMA over time

@@ -36,9 +36,9 @@ pub use bus::{
     AddressRouter, BootRomBusState, Bus, BusAccessDisposition, BusAccessKind, BusAccessResolution,
     BusAddressInfo, BusArbitrationState, BusBlockReason, BusDomain, BusMaster, BusRegion,
     BusRegionOwner, BusRequester, BusSnapshot, BusStatus, CgbInfraredStatus,
-    DebugWramAddressSample, DmaBusState, DmaCpuAccessPolicy, DmaMemoryRegionImpact,
-    IoRegisterAccess, IoRegisterAvailability, IoRegisterImplementation, IoRegisterInfo,
-    IoRegisterKind, IoRegisterOwner, UnusableAreaInfo, UnusableAreaReadProfile,
+    DebugWramAddressSample, DmaBusState, DmaConflictEffect, DmaCpuAccessPolicy,
+    DmaMemoryRegionImpact, IoRegisterAccess, IoRegisterAvailability, IoRegisterImplementation,
+    IoRegisterInfo, IoRegisterKind, IoRegisterOwner, UnusableAreaInfo, UnusableAreaReadProfile,
     UnusableAreaWriteProfile,
 };
 pub use cartridge::{
