@@ -585,6 +585,13 @@ fn cgb_stop_with_prepared_key1_switches_speed_and_preserves_lcd_domain_during_pa
     );
     assert_eq!(machine.cpu().registers().pc, 0x0106);
 
+    assert_eq!(
+        machine.cpu().execution_state(),
+        CpuExecutionState::SpeedSwitchPause {
+            remaining_t_cycles: crate::speed::CgbSpeedMode::Double.speed_switch_pause_t_cycles(),
+        }
+    );
+
     let paused_timer_counter = machine.timer().snapshot().system_counter;
     let paused_ppu = machine.ppu().snapshot();
     step_t_cycles(&mut machine, 16);
@@ -3225,7 +3232,12 @@ fn sgb_real_boot_handoff_reads_follow_the_live_raster() {
 }
 
 /// Returns the T-cycle of the first three Mode `0` STAT dispatches at line `72`, one per frame.
-fn dmg_mode0_stat_dispatch_t_cycles(scx: u8, restart_lcd: bool, halt: bool) -> Vec<u64> {
+fn mode0_stat_dispatch_t_cycles(
+    model: ConsoleModel,
+    scx: u8,
+    restart_lcd: bool,
+    halt: bool,
+) -> Vec<u64> {
     let mut program = vec![0xF3]; // di
     if restart_lcd {
         program.extend_from_slice(&[
@@ -3263,9 +3275,8 @@ fn dmg_mode0_stat_dispatch_t_cycles(scx: u8, restart_lcd: bool, halt: bool) -> V
     // pop hl, then wait for line 73 before the next frame
     rom[0x0048..0x0052].copy_from_slice(&[0xE1, 0xF0, 0x44, 0xFE, 73, 0x20, 0xFA, 0xC3, low, high]);
 
-    let mut machine = Machine::new_summary(
-        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
-    );
+    let mut machine =
+        Machine::new_summary(MachineConfig::new(model).with_startup_mode(StartupMode::SkipBoot));
     machine
         .load_cartridge(rom)
         .expect("synthetic Mode 0 STAT ROM should load");
@@ -3295,11 +3306,34 @@ fn dmg_mode0_stat_dispatch_keeps_the_m_cycle_grid_on_every_frame() {
 
     for restart_lcd in [false, true] {
         for (halt, expected) in [(false, INSTRUCTION_BOUNDARY), (true, HALT_WAKE)] {
-            let base = dmg_mode0_stat_dispatch_t_cycles(0, restart_lcd, halt);
+            let base = mode0_stat_dispatch_t_cycles(ConsoleModel::GameBoy, 0, restart_lcd, halt);
             for (scx, delay_m_cycles) in (0..).zip(expected) {
                 let first = base[0] + delay_m_cycles * 4;
                 assert_eq!(
-                    dmg_mode0_stat_dispatch_t_cycles(scx, restart_lcd, halt),
+                    mode0_stat_dispatch_t_cycles(ConsoleModel::GameBoy, scx, restart_lcd, halt),
+                    [first, first + 70_224, first + 70_224 * 2],
+                    "SCX {scx} restart {restart_lcd} halt {halt}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn cgb_mode0_stat_dispatch_keeps_the_m_cycle_grid_on_every_frame() {
+    // Wilbertpol `hblank_ly_scx_timing-C` and `hblank_ly_scx_timing_nops` pin these M-cycle groups for both kinds of dispatch.
+    const DELAY: [u64; 8] = [0, 0, 0, 1, 1, 1, 1, 2];
+
+    for restart_lcd in [false, true] {
+        for halt in [false, true] {
+            let dispatches = |scx| {
+                mode0_stat_dispatch_t_cycles(ConsoleModel::GameBoyColor, scx, restart_lcd, halt)
+            };
+            let base = dispatches(0);
+            for (scx, delay_m_cycles) in (0..).zip(DELAY) {
+                let first = base[0] + delay_m_cycles * 4;
+                assert_eq!(
+                    dispatches(scx),
                     [first, first + 70_224, first + 70_224 * 2],
                     "SCX {scx} restart {restart_lcd} halt {halt}"
                 );

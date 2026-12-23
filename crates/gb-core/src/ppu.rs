@@ -60,6 +60,7 @@ const DOTS_PER_SCANLINE: u16 = 456;
 const DMG_BOOT_POWER_ON_CPU_READ_DELAY_DOTS: u32 = 36;
 const DMG_BOOT_POWER_ON_MAX_DELAY_M_CYCLES: u16 = 235;
 const LY_READ_ADVANCE_START_DOT: u16 = 451;
+const CGB_LY_READ_ADVANCE_LEAD_DOTS: u16 = 2;
 const LCD_REENABLE_INITIAL_LINE_DOT: u16 = 0;
 const LCD_REENABLE_LINE0_TOTAL_DOTS: u16 = DOTS_PER_SCANLINE - 8;
 const LCD_REENABLE_LINE0_LY_READ_ADVANCE_START_DOT: u16 = LCD_REENABLE_LINE0_TOTAL_DOTS - 4;
@@ -69,7 +70,7 @@ const LCD_REENABLE_LINE0_MODE0_RESTORE_DOT: u16 =
 const DMG_LCD_REENABLE_LINE0_MODE0_IRQ_DOT: u16 = LCD_REENABLE_LINE0_MODE0_RESTORE_DOT + 3;
 const DMG_LCD_RESTART_MODE0_STAT_IRQ_DELAY_DOTS: u16 = 1;
 const DMG_MODE0_STAT_PRETRIGGER_DOTS: u16 = 3;
-const CGB_MODE0_STAT_PRETRIGGER_DOTS: u16 = 4;
+const CGB_MODE0_STAT_IRQ_DELAY_DOTS: u16 = 1;
 const CPU_LCDC_ENABLE_EFFECT_DELAY_T_CYCLES: u8 = 5;
 const VISIBLE_SCANLINES: u8 = 144;
 const TOTAL_SCANLINES: u8 = 154;
@@ -614,6 +615,8 @@ pub struct PpuRuntimeState {
     stat_state: StatState,
     pending_interrupts: u8,
     pending_interrupts_hidden_from_cpu_if: u8,
+    /// CGB-family requests raised by the last dot, which reach `IF` on the next one.
+    interrupts_awaiting_next_dot: u8,
     blank_frame_active: bool,
     system_stop_active: bool,
     oam_corruption_controller: OamCorruptionController,
@@ -638,6 +641,8 @@ struct PpuRuntimeSaveState {
     pending_interrupts: u8,
     #[serde(default)]
     pending_interrupts_hidden_from_cpu_if: u8,
+    #[serde(default)]
+    interrupts_awaiting_next_dot: u8,
     blank_frame_active: bool,
     system_stop_active: bool,
     oam_corruption_controller: OamCorruptionController,
@@ -660,6 +665,7 @@ impl PpuRuntimeState {
             stat_state: self.stat_state.clone(),
             pending_interrupts: self.pending_interrupts,
             pending_interrupts_hidden_from_cpu_if: self.pending_interrupts_hidden_from_cpu_if,
+            interrupts_awaiting_next_dot: self.interrupts_awaiting_next_dot,
             blank_frame_active: self.blank_frame_active,
             system_stop_active: self.system_stop_active,
             oam_corruption_controller: self.oam_corruption_controller,
@@ -681,6 +687,7 @@ impl PpuRuntimeState {
         self.stat_state = state.stat_state.clone();
         self.pending_interrupts = state.pending_interrupts;
         self.pending_interrupts_hidden_from_cpu_if = state.pending_interrupts_hidden_from_cpu_if;
+        self.interrupts_awaiting_next_dot = state.interrupts_awaiting_next_dot;
         self.blank_frame_active = state.blank_frame_active;
         self.system_stop_active = state.system_stop_active;
         self.oam_corruption_controller = state.oam_corruption_controller;
@@ -705,6 +712,7 @@ impl Default for PpuRuntimeState {
             stat_state: StatState::default(),
             pending_interrupts: 0,
             pending_interrupts_hidden_from_cpu_if: 0,
+            interrupts_awaiting_next_dot: 0,
             blank_frame_active: false,
             system_stop_active: false,
             oam_corruption_controller: OamCorruptionController,

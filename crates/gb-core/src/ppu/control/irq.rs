@@ -164,25 +164,21 @@ impl Ppu {
 
     /// The Mode `0` STAT request leads the visible HBlank boundary. The DMG-family lead is what places the `SCX&7` groups on the CPU M-cycle grid: `0..=2`, `3..=6`, and `7` for instruction boundaries, and `0`, `1..=4`, and `5..=7` for the earlier `HALT` sample.
     fn mode0_stat_pretrigger_window_active(&self) -> bool {
-        let lead_dots = if self.console_model.is_dmg_family() {
-            DMG_MODE0_STAT_PRETRIGGER_DOTS
-        } else {
-            CGB_MODE0_STAT_PRETRIGGER_DOTS
-        };
         let mode0_start_dot = self.current_mode0_start_dot();
 
-        !self.runtime.stat_state.lcd_restart_raster_phase_active
+        self.console_model.is_dmg_family()
+            && !self.runtime.stat_state.lcd_restart_raster_phase_active
             && !self.runtime.stat_state.startup_mode0_irq_phase_active
             && self.ly < VISIBLE_SCANLINES
             && self.line_dot < mode0_start_dot
-            && self.line_dot + lead_dots >= mode0_start_dot
+            && self.line_dot + DMG_MODE0_STAT_PRETRIGGER_DOTS >= mode0_start_dot
     }
 
-    /// True on every frame that keeps the raster phase of an `LCDC.7` enable. One frame is a whole number of M-cycles, so the DMG-family phase does not change after the first, blank frame.
+    /// True on every frame that keeps the raster phase of an `LCDC.7` enable. One frame is a whole number of M-cycles, so the phase does not change after the first, blank frame. The CGB family has no other phase.
     pub(in crate::ppu) fn lcd_restart_publication_phase_active(&self) -> bool {
         self.runtime.blank_frame_active
-            || (self.console_model.is_dmg_family()
-                && self.runtime.stat_state.lcd_restart_raster_phase_active)
+            || self.console_model.is_cgb_family()
+            || self.runtime.stat_state.lcd_restart_raster_phase_active
     }
 
     fn current_stat_irq_access_mode(&self) -> PpuAccessMode {
@@ -205,7 +201,8 @@ impl Ppu {
         }
 
         if !lcd_restart_first_line
-            && self.runtime.stat_state.lcd_restart_raster_phase_active
+            && (self.console_model.is_cgb_family()
+                || self.runtime.stat_state.lcd_restart_raster_phase_active)
             && self.current_access_mode() == PpuAccessMode::HBlank
             && self.line_dot < self.current_mode0_stat_irq_start_dot()
         {
@@ -226,19 +223,16 @@ impl Ppu {
             return mode0_start_dot.saturating_add(startup_scx_seam_delay);
         }
 
+        // CGB-family CPUs sample at the end of the M-cycle whether they run or halt, so this delay gives the `SCX&7` groups `0..=2`, `3..=6`, and `7` to both.
+        if self.console_model.is_cgb_family() {
+            return mode0_start_dot.saturating_add(CGB_MODE0_STAT_IRQ_DELAY_DOTS);
+        }
+
         if !self.runtime.stat_state.lcd_restart_raster_phase_active {
             return mode0_start_dot;
         }
 
-        if self.console_model.is_dmg_family() {
-            return mode0_start_dot.saturating_add(DMG_LCD_RESTART_MODE0_STAT_IRQ_DELAY_DOTS);
-        }
-
-        match self.scx & 0x07 {
-            3 => mode0_start_dot.saturating_add(4),
-            7 => mode0_start_dot.saturating_add(1),
-            _ => mode0_start_dot,
-        }
+        mode0_start_dot.saturating_add(DMG_LCD_RESTART_MODE0_STAT_IRQ_DELAY_DOTS)
     }
 
     fn lcd_reenable_line0_mode0_irq_dot(&self) -> u16 {
@@ -246,12 +240,14 @@ impl Ppu {
             return DMG_LCD_REENABLE_LINE0_MODE0_IRQ_DOT + u16::from(self.scx & 0x07);
         }
 
-        let scx_group_delay = u16::from((self.scx & 0x07).saturating_add(3) / 4) * 4;
-        LCD_REENABLE_LINE0_MODE0_RESTORE_DOT + scx_group_delay
+        LCD_REENABLE_LINE0_MODE0_RESTORE_DOT
+            + CGB_MODE0_STAT_IRQ_DELAY_DOTS
+            + u16::from(self.scx & 0x07)
     }
 
     fn mode0_stat_irq_edge_hidden_from_same_cycle_cpu_if(&self) -> bool {
-        if self.stat_interrupt_enable & STAT_MODE0_INTERRUPT_ENABLE_BIT == 0
+        if self.console_model.is_cgb_family()
+            || self.stat_interrupt_enable & STAT_MODE0_INTERRUPT_ENABLE_BIT == 0
             || !self.is_lcd_enabled()
             || self.ly >= VISIBLE_SCANLINES
         {
@@ -448,15 +444,6 @@ impl Ppu {
             && self.line_dot + 4 >= self.current_scanline_length()
     }
 
-    pub(crate) fn cgb_mode0_hblank_halt_wake_deferred(&self) -> bool {
-        self.console_model.is_cgb_family()
-            && self.stat_interrupt_enable & STAT_MODE0_INTERRUPT_ENABLE_BIT != 0
-            && self.is_lcd_enabled()
-            && self.ly < VISIBLE_SCANLINES
-            && self.line_dot < self.current_mode0_start_dot()
-            && self.line_dot + 4 >= self.current_mode0_start_dot()
-    }
-
     pub(crate) fn dmg_mode2_vblank_entry_interrupt_service_deferred(&self) -> bool {
         self.console_model.is_dmg_family()
             && self.stat_interrupt_enable & STAT_MODE2_INTERRUPT_ENABLE_BIT != 0
@@ -513,6 +500,7 @@ impl Ppu {
         }
 
         self.runtime.pending_interrupts &= !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
+        self.runtime.interrupts_awaiting_next_dot &= !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
         self.runtime.pending_interrupts_hidden_from_cpu_if &= !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
         self.runtime.stat_state.dot0_lyc_stat_irq_edge_pending = false;
         true
@@ -529,11 +517,36 @@ impl Ppu {
         }
 
         self.runtime.pending_interrupts &= !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
+        self.runtime.interrupts_awaiting_next_dot &= !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
         self.runtime.pending_interrupts_hidden_from_cpu_if &= !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
         self.runtime
             .stat_state
             .line_153_lyc0_stat_irq_pretrigger_pending = false;
         true
+    }
+
+    /// Publishes the CGB-family requests that the previous dot raised.
+    pub(in crate::ppu) fn publish_interrupts_awaiting_dot(&mut self) {
+        self.runtime.pending_interrupts |= self.runtime.interrupts_awaiting_next_dot;
+        self.runtime.interrupts_awaiting_next_dot = 0;
+    }
+
+    /// Holds the requests that this dot raised until the next one. CGB-family mode and VBlank interrupts reach `IF` one dot after the PPU event; `already_pending` keeps the requests that were published before the dot ran. The `LYC` comparator edges at the start of a line and on line `153` are already in `IF` on their own dot.
+    pub(in crate::ppu) fn hold_cgb_interrupts_until_next_dot(&mut self, already_pending: u8) {
+        if !self.console_model.is_cgb_family() {
+            return;
+        }
+
+        let mut published = already_pending;
+        if self.dot0_lyc_stat_irq_edge_is_cancellable()
+            || self.line_153_lyc0_stat_irq_pretrigger_source()
+        {
+            published |= PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
+        }
+
+        self.runtime.interrupts_awaiting_next_dot = self.runtime.pending_interrupts & !published;
+        self.runtime.pending_interrupts &= published;
+        self.runtime.pending_interrupts_hidden_from_cpu_if &= published;
     }
 
     #[cfg(test)]

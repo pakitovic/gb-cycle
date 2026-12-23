@@ -70,6 +70,7 @@ impl PpuRuntimeState {
         self.startup_mode_latch = None;
         self.pending_interrupts = 0;
         self.pending_interrupts_hidden_from_cpu_if = 0;
+        self.interrupts_awaiting_next_dot = 0;
         self.blank_frame_active = false;
         self.system_stop_active = false;
         self.oam_corruption_controller = OamCorruptionController;

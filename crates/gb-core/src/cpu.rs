@@ -24,6 +24,7 @@ use trace::CpuTraceBusActivity;
 
 const LAST_MACHINE_CYCLE_T: u8 = 3;
 const DMG_HALT_WAKE_SAMPLE_T_CYCLE: u8 = 1;
+const CGB_HALT_WAKE_SAMPLE_T_CYCLE: u8 = 0;
 
 const FLAG_Z: u8 = 0x80;
 const FLAG_N: u8 = 0x40;

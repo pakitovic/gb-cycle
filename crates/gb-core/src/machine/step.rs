@@ -118,6 +118,17 @@ fn current_cycle_scheduler_interrupt_request_mask(context: &CycleContext) -> u8 
     mask
 }
 
+/// Requests raised on this T-cycle that an opcode fetch ending on it still samples. The CGB family samples at the end of the M-cycle, which also covers the PPU requests.
+fn cpu_sampled_current_cycle_request_mask(context: &CycleContext, ppu: &Ppu) -> u8 {
+    let timer =
+        current_cycle_scheduler_interrupt_request_mask(context) & InterruptSource::Timer.mask();
+    if ppu.console_model().is_cgb_family() {
+        timer | ppu.pending_interrupt_request_mask()
+    } else {
+        timer
+    }
+}
+
 #[inline]
 fn cpu_interrupt_mask_for_if_read(
     address: u16,
@@ -182,6 +193,7 @@ fn finalize_cpu_micro_operation(
 
     if cpu.take_cgb_speed_switch_request() {
         let _ = speed.begin_prepared_speed_switch();
+        cpu.set_speed_switch_pause(speed.current_speed().speed_switch_pause_t_cycles());
     }
 }
 
@@ -738,10 +750,10 @@ impl MachinePhaseRunner<'_> {
 
             if let Some(source) = cpu.evaluate_current_cycle_interrupt_requests(
                 interrupts,
-                current_cycle_scheduler_interrupt_request_mask(context)
-                    & InterruptSource::Timer.mask(),
+                cpu_sampled_current_cycle_request_mask(context, ppu),
             ) {
                 context.take_interrupt_request(source);
+                ppu.take_interrupt_request(source);
             }
 
             cpu.tick_t_cycle(|operation| match operation {
@@ -998,7 +1010,6 @@ impl MachinePhaseRunner<'_> {
             let halt_wake_deferred = halted
                 && stat_is_next
                 && (service_deferred
-                    || ppu.cgb_mode0_hblank_halt_wake_deferred()
                     || ppu.dmg_mode2_oam_halt_wake_deferred()
                     || ppu.dmg_mode2_vblank_entry_halt_wake_deferred());
             cpu.evaluate_wake_and_interrupts(interrupts, joypad, halt_wake_deferred);

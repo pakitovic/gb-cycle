@@ -210,7 +210,8 @@ impl Ppu {
         }
 
         if self.is_lcd_enabled()
-            && !self.lcd_restart_publication_phase_active()
+            && !self.runtime.blank_frame_active
+            && (self.console_model.is_cgb_family() || !self.lcd_restart_publication_phase_active())
             && self.ly < VISIBLE_SCANLINES
             && !self.vblank_wrap_line0_ly_read_delay_active()
             && self.line_dot >= self.current_ly_read_advance_start_dot()

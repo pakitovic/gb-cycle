@@ -1,6 +1,6 @@
 use crate::model::{ConsoleModel, OperatingMode};
 
-/// CPU-visible scheduler T-cycles consumed by a prepared CGB speed-switch `STOP` pause.
+/// Nominal CPU-visible scheduler T-cycles consumed by a prepared CGB speed-switch `STOP` pause.
 ///
 /// The pause length is anchored to Daid/GBEmulatorShootout `speed_switch_timing_ly.gbc`:
 /// CPU-visible domains remain stopped while the LCD domain keeps scanning at normal
@@ -55,6 +55,14 @@ impl CgbSpeedMode {
 
     pub const fn apu_tick_due_at_scheduler_t_cycle(self, scheduler_t_cycle: u64) -> bool {
         self.lcd_tick_due_at_scheduler_t_cycle(scheduler_t_cycle)
+    }
+
+    /// Pause length of a switch that selects this speed. The LCD keeps one dot per T-cycle during the pause, so the one T-cycle around the nominal length sets the dot phase that the CPU resumes on. DocBoy `double_speed/ppu` pins it after one and after repeated switches.
+    pub const fn speed_switch_pause_t_cycles(self) -> u32 {
+        match self {
+            Self::Normal => CGB_SPEED_SWITCH_PAUSE_T_CYCLES + 1,
+            Self::Double => CGB_SPEED_SWITCH_PAUSE_T_CYCLES - 1,
+        }
     }
 
     const fn toggled(self) -> Self {

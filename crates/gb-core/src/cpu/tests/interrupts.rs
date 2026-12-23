@@ -252,12 +252,11 @@ fn halt_with_a_pending_interrupt_and_ime_enabled_enters_service_without_staying_
     );
 }
 
-#[test]
-fn halted_dmg_cpu_samples_interrupts_once_per_idle_m_cycle() {
-    for (request_t_cycle, wake_t_cycle) in [(1, 1), (2, 5), (3, 5), (4, 5), (5, 5), (6, 9)] {
-        let mut cpu = CpuCore::new(ConsoleModel::GameBoy);
-        let mut interrupts = InterruptController::new(ConsoleModel::GameBoy);
-        let mut joypad = Joypad::new(ConsoleModel::GameBoy);
+fn assert_halt_wake_grid(model: ConsoleModel, cases: [(u8, u8); 6], fetch_t_cycle: u8) {
+    for (request_t_cycle, wake_t_cycle) in cases {
+        let mut cpu = CpuCore::new(model);
+        let mut interrupts = InterruptController::new(model);
+        let mut joypad = Joypad::new(model);
         cpu.execution_state = CpuExecutionState::Halted;
         interrupts.write_ie(0x02);
 
@@ -272,9 +271,23 @@ fn halted_dmg_cpu_samples_interrupts_once_per_idle_m_cycle() {
         assert_eq!(woke_at, Some(wake_t_cycle), "request at {request_t_cycle}");
         assert_eq!(
             cpu.execution_state(),
-            CpuExecutionState::FetchOpcode { t_cycle: 1 }
+            CpuExecutionState::FetchOpcode {
+                t_cycle: fetch_t_cycle
+            }
         );
     }
+}
+
+#[test]
+fn halted_dmg_cpu_samples_interrupts_once_per_idle_m_cycle() {
+    let cases = [(1, 1), (2, 5), (3, 5), (4, 5), (5, 5), (6, 9)];
+    assert_halt_wake_grid(ConsoleModel::GameBoy, cases, 1);
+}
+
+#[test]
+fn halted_cgb_cpu_samples_interrupts_when_the_idle_m_cycle_ends() {
+    let cases = [(1, 4), (2, 4), (3, 4), (4, 4), (5, 8), (6, 8)];
+    assert_halt_wake_grid(ConsoleModel::GameBoyColor, cases, 0);
 }
 
 #[test]
