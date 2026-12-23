@@ -1,6 +1,6 @@
 mod common;
 
-use common::machine_driver::run_until_halted;
+use common::machine_driver::{halted_skip_boot_machine, run_until_halted};
 use common::synthetic_cartridge::{
     HEADER_MINIMUM_ROM_LEN, build_nom_bc_test_rom, build_nom_bc_test_rom_with_program_entry,
 };
@@ -22,6 +22,8 @@ mod ppu_lcd_restart;
 mod ppu_mode_edges;
 #[path = "ppu/ppu_oam_dma.rs"]
 mod ppu_oam_dma;
+#[path = "ppu/ppu_static_scroll.rs"]
+mod ppu_static_scroll;
 
 fn step_until_visible_pixels_output_on_line(
     machine: &mut Machine,

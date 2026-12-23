@@ -898,6 +898,8 @@ fn cgb_real_boot_entry_memory_policy_uses_boot_visible_prefixes() {
 
     StartupMemoryPolicy::CgbRealBootEntry.initialize_vram(&mut vram);
     StartupMemoryPolicy::CgbRealBootEntry.initialize_wram(&mut wram);
+    let mut patterned_wram = [0; 8];
+    StartupMemoryPolicy::DeterministicPatterned.initialize_wram(&mut patterned_wram);
     StartupMemoryPolicy::CgbRealBootEntry.initialize_hram(&mut hram);
     StartupMemoryPolicy::CgbRealBootEntry.fill_bytes(&mut no_op, 0xC000);
 
@@ -906,7 +908,7 @@ fn cgb_real_boot_entry_memory_policy_uses_boot_visible_prefixes() {
         CGB_REAL_BOOT_VRAM_PREFIX
     );
     assert_eq!(vram[CGB_REAL_BOOT_VRAM_PREFIX.len()], 0x00);
-    assert_eq!(wram, [0x00; 8]);
+    assert_eq!(wram, patterned_wram);
     assert_eq!(
         &hram[..CGB_BOOT_LOGO_HRAM_PREFIX.len()],
         CGB_BOOT_LOGO_HRAM_PREFIX
@@ -951,6 +953,8 @@ fn cgb_custom_boot_memory_policy_preserves_cgb_base_and_overlays_only_the_dmg_bo
 
     StartupMemoryPolicy::CgbRealBootEntryWithDmgBootLogoTiles.initialize_vram(&mut vram);
     StartupMemoryPolicy::CgbRealBootEntryWithDmgBootLogoTiles.initialize_wram(&mut wram);
+    let mut patterned_wram = [0; 8];
+    StartupMemoryPolicy::DeterministicPatterned.initialize_wram(&mut patterned_wram);
     StartupMemoryPolicy::CgbRealBootEntryWithDmgBootLogoTiles.initialize_hram(&mut hram);
 
     assert_eq!(&vram[..16], &CGB_REAL_BOOT_VRAM_PREFIX[..16]);
@@ -961,7 +965,7 @@ fn cgb_custom_boot_memory_policy_preserves_cgb_base_and_overlays_only_the_dmg_bo
     assert_eq!(vram[vram_offset(DMG_BOOT_LOGO_MAP_VRAM_START)], 0x00);
     assert_eq!(vram[vram_offset(0x9924)], 0x00);
     assert_eq!(vram[vram_offset(0x992F)], 0x00);
-    assert_eq!(wram, [0x00; 8]);
+    assert_eq!(wram, patterned_wram);
     assert_eq!(
         &hram[..CGB_BOOT_LOGO_HRAM_PREFIX.len()],
         CGB_BOOT_LOGO_HRAM_PREFIX

@@ -446,10 +446,13 @@ impl StartupMemoryPolicy {
 
     pub(crate) fn initialize_wram(self, bytes: &mut [u8]) {
         match self {
-            Self::DeterministicPatterned | Self::DmgBootLogoVram => self.fill_bytes(bytes, 0xC000),
-            Self::CgbRealBootEntry
+            Self::DeterministicPatterned
+            | Self::DmgBootLogoVram
+            | Self::CgbRealBootEntry
             | Self::CgbRealBootEntryWithDmgBootLogoVram
-            | Self::CgbRealBootEntryWithDmgBootLogoTiles => bytes.fill(0),
+            | Self::CgbRealBootEntryWithDmgBootLogoTiles => {
+                fill_deterministic_startup_pattern(bytes, 0xC000);
+            }
         }
     }
 

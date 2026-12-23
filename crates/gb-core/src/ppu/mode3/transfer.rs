@@ -275,12 +275,6 @@ impl Ppu {
             cached.pixel_index,
             vram,
         );
-        let low_band_shifted_override = self
-            .compute_startup_visible_tile3_scx_low_band_shifted_pixel(
-                cached.cached,
-                cached.pixel_index,
-                vram,
-            );
         let visible_tile2_previous_row_override = self
             .compute_startup_visible_tile2_previous_row_pixel(
                 cached.cached,
@@ -308,7 +302,6 @@ impl Ppu {
             let color = old_pixel_override
                 .or(window_activation_tilemap_override)
                 .or(window_tiledata_selector_override)
-                .or(low_band_shifted_override)
                 .or(visible_tile2_scy_tilemap_override)
                 .or(visible_tile2_previous_row_override)
                 .or(visible_tile3_previous_row_override)
@@ -329,7 +322,6 @@ impl Ppu {
         pixel.color = old_pixel_override
             .or(window_activation_tilemap_override)
             .or(window_tiledata_selector_override)
-            .or(low_band_shifted_override)
             .or(visible_tile2_scy_tilemap_override)
             .or(visible_tile2_previous_row_override)
             .or(visible_tile3_previous_row_override)
@@ -600,36 +592,6 @@ impl Ppu {
         let tile_low = vram.read(tile_low_address as usize).unwrap_or(0);
         let tile_high = vram.read(tile_high_address as usize).unwrap_or(0);
         Some(bg_tile_pixel_value(tile_low, tile_high, pixel_index))
-    }
-
-    pub(in crate::ppu) fn compute_startup_visible_tile3_scx_low_band_shifted_pixel(
-        &self,
-        cached: BgCachedSlice,
-        pixel_index: u8,
-        vram: &VramBusView<'_>,
-    ) -> Option<u8> {
-        if !matches!(
-            cached.origin,
-            BgCachedSliceOrigin::StartupContinuation(BgStartupContinuationSlice::VisibleTile3)
-        ) || cached.fetch_x != BG_TILE_WIDTH as u16 * 2
-            || !(0x08..=0x0E).contains(&self.scx)
-        {
-            return None;
-        }
-
-        match self.scx & 0x07 {
-            0x00 | 0x06 if pixel_index == 0 => {
-                Some(bg_tile_pixel_value(cached.tile_low, cached.tile_high, 1))
-            }
-            0x01 | 0x05 if pixel_index == 1 => {
-                Some(bg_tile_pixel_value(cached.tile_low, cached.tile_high, 2))
-            }
-            0x03 if pixel_index == 5 => self
-                .compute_startup_visible_tile3_scx_boundary_next_tile_output_retarget_pixel(
-                    cached, 6, vram,
-                ),
-            _ => None,
-        }
     }
 
     fn compute_startup_visible_tile3_scx_boundary_old_pixel(

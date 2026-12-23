@@ -61,11 +61,13 @@ oracle = { type = "framebuffer", mode = "until-match", source = "cgb", fixture =
 [[case]]
 id = "ashiepaws-scribbltests-statcount-auto-dmg"
 rom = "statcount/statcount-auto.gb"
+timeout_frames = 300
 oracle = { fixture = "statcount/statcount_auto-cgb-dmg.png" }
 
 [[case]]
 id = "ashiepaws-scribbltests-statcount-auto-cgb"
 rom = "statcount/statcount-auto.gb"
+timeout_frames = 300
 model = "cgb"
 revision = "cpu-cgb-d"
 startup = "real-boot"

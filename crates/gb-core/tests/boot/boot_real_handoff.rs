@@ -114,3 +114,28 @@ fn real_boot_can_source_boot_rom_assets_from_a_directory() {
 
     fs::remove_dir_all(&directory).expect("temporary asset directory should be removable");
 }
+
+#[test]
+fn real_boot_powers_on_with_the_wram_that_skip_boot_publishes() {
+    for (console_model, revision) in [
+        (ConsoleModel::GameBoy, HardwareRevision::DmgCpuC),
+        (ConsoleModel::GameBoyColor, HardwareRevision::CpuCgbE),
+    ] {
+        let mut real_boot = Machine::new(
+            MachineConfig::new(console_model)
+                .with_revision(revision)
+                .with_startup_mode(StartupMode::RealBoot),
+        );
+        let mut skip_boot = Machine::new(
+            MachineConfig::new(console_model)
+                .with_revision(revision)
+                .with_startup_mode(StartupMode::SkipBoot),
+        );
+
+        let real_boot_wram: Vec<u8> = (0xC000..0xE000).map(|a| real_boot.read_bus(a)).collect();
+        let skip_boot_wram: Vec<u8> = (0xC000..0xE000).map(|a| skip_boot.read_bus(a)).collect();
+
+        assert!(real_boot_wram.iter().any(|&byte| byte != 0));
+        assert_eq!(real_boot_wram, skip_boot_wram);
+    }
+}
