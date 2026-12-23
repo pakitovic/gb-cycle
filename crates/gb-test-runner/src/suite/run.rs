@@ -2,8 +2,9 @@ use std::fs;
 use std::path::Path;
 
 use gb_core::{
-    BootRomAssets, CartridgeMappedRomSource, CompatibilityPolicy, DMG_T_CYCLES_PER_FRAME,
-    ExecutionMode, Machine, MachineConfig, StartupMode, TraceSummaryBuffer,
+    ApuHostSample, ApuRecordedChannelMask, BootRomAssets, CartridgeMappedRomSource,
+    CompatibilityPolicy, DMG_T_CYCLES_PER_FRAME, ExecutionMode, Machine, MachineConfig,
+    StartupMode, TraceSummaryBuffer,
 };
 use rayon::prelude::*;
 
@@ -135,6 +136,11 @@ fn run_case(
     }
 
     let timeout_tcycles = u64::from(case.timeout_frames).saturating_mul(DMG_T_CYCLES_PER_FRAME);
+    // The audio oracle judges only the last frame of the budget, as Gambatte's test runner does.
+    let audio_window_start = case
+        .oracle
+        .needs_audio_observation()
+        .then(|| timeout_tcycles.saturating_sub(DMG_T_CYCLES_PER_FRAME));
     let mut serial_bytes = Vec::new();
     let mut oracle = case.oracle.clone();
     let informational = oracle.is_informational();
@@ -152,6 +158,9 @@ fn run_case(
             memory: &memory_observations,
             executed_tcycles,
             framebuffer: framebuffer_observation(&machine),
+            final_frame_audio: audio_window_start
+                .filter(|&start| executed_tcycles > start)
+                .map(|_| audio_observation(&machine)),
             participants: &[],
             linked: None,
         }) {
@@ -266,6 +275,7 @@ fn finish_case(
         memory: &memory_observations,
         executed_tcycles: finish.executed_tcycles,
         framebuffer: framebuffer_observation(machine),
+        final_frame_audio: None,
         participants: &[],
         linked: None,
     }) {
@@ -375,6 +385,12 @@ fn framebuffer_observation(machine: &Machine<TraceSummaryBuffer>) -> Framebuffer
         cgb_rgb555: machine.ppu().cgb_framebuffer_rgb555(),
         in_vblank: machine.ppu().ly() >= 144,
     }
+}
+
+fn audio_observation(machine: &Machine<TraceSummaryBuffer>) -> ApuHostSample {
+    machine
+        .apu()
+        .recorded_channel_mix_pre_hpf(ApuRecordedChannelMask::ALL)
 }
 
 fn cpu_observation(machine: &Machine<TraceSummaryBuffer>, rom_bytes: &[u8]) -> CpuObservation {

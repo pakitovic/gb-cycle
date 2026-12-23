@@ -1,5 +1,7 @@
+mod audio_activity;
 mod fibonacci_result;
 mod framebuffer;
+mod gambatte_hex;
 mod memory_byte_equals;
 mod serial_contains;
 mod serial_hex_exact;

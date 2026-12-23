@@ -1,0 +1,49 @@
+family = "gambatte"
+suite_name = "gambatte-lycint-ly"
+report = "gambatte"
+timeout_frames = 15
+report_model_suffix = true
+
+[[case]]
+id = "gambatte-lycint-ly-lycint-ly-1-dmg08-cgb04c-out5-dmg"
+rom = "lycint_ly/lycint_ly_1_dmg08_cgb04c_out5.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "5" }
+
+[[case]]
+id = "gambatte-lycint-ly-lycint-ly-1-dmg08-cgb04c-out5-cgb"
+rom = "lycint_ly/lycint_ly_1_dmg08_cgb04c_out5.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "5" }
+
+[[case]]
+id = "gambatte-lycint-ly-lycint-ly-2-dmg08-cgb04c-out6-dmg"
+rom = "lycint_ly/lycint_ly_2_dmg08_cgb04c_out6.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "6" }
+
+[[case]]
+id = "gambatte-lycint-ly-lycint-ly-2-dmg08-cgb04c-out6-cgb"
+rom = "lycint_ly/lycint_ly_2_dmg08_cgb04c_out6.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "6" }
+
+[[case]]
+id = "gambatte-lycint-ly-lycint-ly-ds-1-cgb04c-out5-cgb"
+rom = "lycint_ly/lycint_ly_ds_1_cgb04c_out5.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "5" }
+
+[[case]]
+id = "gambatte-lycint-ly-lycint-ly-ds-2-cgb04c-out6-cgb"
+rom = "lycint_ly/lycint_ly_ds_2_cgb04c_out6.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "6" }

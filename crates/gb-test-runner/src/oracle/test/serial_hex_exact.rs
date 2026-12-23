@@ -36,6 +36,7 @@ fn observations<'a>(
         memory: &[],
         executed_tcycles: 0,
         framebuffer: FramebufferObservation::empty(),
+        final_frame_audio: None,
         participants: &[],
         linked: Some(LinkedSessionObservation {
             snapshot: None,
