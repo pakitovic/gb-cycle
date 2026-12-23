@@ -318,6 +318,22 @@ pub(super) fn build_memory_write_rom(address: u16, value: u8) -> Vec<u8> {
     ])
 }
 
+/// Starts a full-volume CH1 tone and, when `stop` is set, turns its DAC off a few cycles later.
+pub(super) fn build_ch1_tone_rom(stop: bool) -> Vec<u8> {
+    let mut program = vec![
+        0x3E, 0x80, 0xE0, 0x26, // LDH (NR52),$80
+        0x3E, 0x77, 0xE0, 0x24, // LDH (NR50),$77
+        0x3E, 0xFF, 0xE0, 0x25, // LDH (NR51),$FF
+        0x3E, 0xF0, 0xE0, 0x12, // LDH (NR12),$F0
+        0x3E, 0x87, 0xE0, 0x14, // LDH (NR14),$87
+    ];
+    if stop {
+        program.extend([0xAF, 0xE0, 0x12]); // XOR A; LDH (NR12),A
+    }
+    program.extend([0x18, 0xFE]); // JR -2
+    build_test_rom(&program)
+}
+
 pub(super) fn build_joypad_a_pressed_memory_write_rom(address: u16, value: u8) -> Vec<u8> {
     let [low, high] = address.to_le_bytes();
     build_test_rom(&[

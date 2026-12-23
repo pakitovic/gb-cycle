@@ -1,0 +1,65 @@
+family = "gambatte"
+suite_name = "gambatte-m2int-m2stat"
+report = "gambatte"
+timeout_frames = 15
+report_model_suffix = true
+
+[[case]]
+id = "gambatte-m2int-m2stat-m2int-m2stat-1-dmg08-cgb04c-out2-dmg"
+rom = "m2int_m2stat/m2int_m2stat_1_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-m2int-m2stat-m2int-m2stat-1-dmg08-cgb04c-out2-cgb"
+rom = "m2int_m2stat/m2int_m2stat_1_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-m2int-m2stat-m2int-m2stat-2-dmg08-cgb04c-out3-dmg"
+rom = "m2int_m2stat/m2int_m2stat_2_dmg08_cgb04c_out3.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "3" }
+
+[[case]]
+id = "gambatte-m2int-m2stat-m2int-m2stat-2-dmg08-cgb04c-out3-cgb"
+rom = "m2int_m2stat/m2int_m2stat_2_dmg08_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-m2int-m2stat-m2int-m2stat-ds-1-cgb04c-out2-cgb"
+rom = "m2int_m2stat/m2int_m2stat_ds_1_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-m2int-m2stat-m2int-m2stat-ds-2-cgb04c-out3-cgb"
+rom = "m2int_m2stat/m2int_m2stat_ds_2_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-m2int-m2stat-m2int-scx4-m2stat-ds-1-cgb04c-out2-cgb"
+rom = "m2int_m2stat/m2int_scx4_m2stat_ds_1_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-m2int-m2stat-m2int-scx4-m2stat-ds-2-cgb04c-out3-cgb"
+rom = "m2int_m2stat/m2int_scx4_m2stat_ds_2_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }

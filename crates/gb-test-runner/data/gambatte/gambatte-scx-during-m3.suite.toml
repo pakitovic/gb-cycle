@@ -1245,3 +1245,47 @@ model = "cgb"
 revision = "cpu-cgb-c"
 report_revision_suffix = true
 oracle = { type = "framebuffer", source = "cgb", fixture = "scx_during_m3/scx_during_m3_spx2_ds_cgb04c.png" }
+
+[[case]]
+id = "gambatte-scx-during-m3-scx-m3-extend-1-dmg08-cgb04c-out3-dmg"
+rom = "scx_during_m3/scx_m3_extend_1_dmg08_cgb04c_out3.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "3" }
+
+[[case]]
+id = "gambatte-scx-during-m3-scx-m3-extend-1-dmg08-cgb04c-out3-cgb"
+rom = "scx_during_m3/scx_m3_extend_1_dmg08_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-scx-during-m3-scx-m3-extend-2-dmg08-cgb04c-out0-dmg"
+rom = "scx_during_m3/scx_m3_extend_2_dmg08_cgb04c_out0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "0" }
+
+[[case]]
+id = "gambatte-scx-during-m3-scx-m3-extend-2-dmg08-cgb04c-out0-cgb"
+rom = "scx_during_m3/scx_m3_extend_2_dmg08_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-scx-during-m3-scx-m3-extend-ds-1-cgb04c-out3-cgb"
+rom = "scx_during_m3/scx_m3_extend_ds_1_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-scx-during-m3-scx-m3-extend-ds-2-cgb04c-out0-cgb"
+rom = "scx_during_m3/scx_m3_extend_ds_2_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }

@@ -1,0 +1,61 @@
+family = "gambatte"
+suite_name = "gambatte-lywrite"
+report = "gambatte"
+timeout_frames = 15
+report_model_suffix = true
+
+[[case]]
+id = "gambatte-lywrite-lywrite77-ly44-m3-ly-dmg08-cgb04c-out44-dmg"
+rom = "lywrite/lywrite77_ly44_m3_ly_dmg08_cgb04c_out44.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "44" }
+
+[[case]]
+id = "gambatte-lywrite-lywrite77-ly44-m3-ly-dmg08-cgb04c-out44-cgb"
+rom = "lywrite/lywrite77_ly44_m3_ly_dmg08_cgb04c_out44.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "44" }
+
+[[case]]
+id = "gambatte-lywrite-lywrite77-ly44-m3-stat-dmg08-cgb04c-outc7-dmg"
+rom = "lywrite/lywrite77_ly44_m3_stat_dmg08_cgb04c_outC7.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "C7" }
+
+[[case]]
+id = "gambatte-lywrite-lywrite77-ly44-m3-stat-dmg08-cgb04c-outc7-cgb"
+rom = "lywrite/lywrite77_ly44_m3_stat_dmg08_cgb04c_outC7.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "C7" }
+
+[[case]]
+id = "gambatte-lywrite-lywrite77-ly97-ly-dmg08-cgb04c-out97-dmg"
+rom = "lywrite/lywrite77_ly97_ly_dmg08_cgb04c_out97.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "97" }
+
+[[case]]
+id = "gambatte-lywrite-lywrite77-ly97-ly-dmg08-cgb04c-out97-cgb"
+rom = "lywrite/lywrite77_ly97_ly_dmg08_cgb04c_out97.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "97" }
+
+[[case]]
+id = "gambatte-lywrite-lywrite77-ly97-stat-dmg08-cgb04c-outc5-dmg"
+rom = "lywrite/lywrite77_ly97_stat_dmg08_cgb04c_outC5.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "C5" }
+
+[[case]]
+id = "gambatte-lywrite-lywrite77-ly97-stat-dmg08-cgb04c-outc5-cgb"
+rom = "lywrite/lywrite77_ly97_stat_dmg08_cgb04c_outC5.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "C5" }

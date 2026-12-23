@@ -6,11 +6,11 @@ use super::super::cli::run_suite_command_with_workspace_for_test;
 use super::super::manifest::{load_reports, load_selected_suites};
 use super::super::run::{SuiteRunConfig, run_suite_with_config};
 use super::common::{
-    basic_manifest, build_delayed_dmg_handoff_boot_rom, build_fibonacci_result_rom,
-    build_infinite_loop_rom, build_joypad_a_pressed_memory_write_rom, build_mbc3_rtc_wait_rom,
-    build_memory_write_rom, build_serial_text_rom, commit_upstream_repo, sha256_hex,
-    unique_temp_dir, write_grayscale_png, write_manifest, write_materialized_source_manifest,
-    write_reports, write_source_manifest,
+    basic_manifest, build_ch1_tone_rom, build_delayed_dmg_handoff_boot_rom,
+    build_fibonacci_result_rom, build_infinite_loop_rom, build_joypad_a_pressed_memory_write_rom,
+    build_mbc3_rtc_wait_rom, build_memory_write_rom, build_serial_text_rom, commit_upstream_repo,
+    sha256_hex, unique_temp_dir, write_grayscale_png, write_manifest,
+    write_materialized_source_manifest, write_reports, write_source_manifest,
 };
 
 #[test]
@@ -1758,6 +1758,77 @@ rom = "memory/pass.gb"
     let status = fs::read_to_string(workspace.join("test/gbmicrotest/.status/gbmicrotest.json"))
         .expect("status should be written");
     assert!(status.contains("\"status\": \"PASS\""));
+
+    fs::remove_dir_all(workspace).expect("workspace should be removable");
+}
+
+#[test]
+fn audio_activity_judges_only_the_final_frame() {
+    let workspace = unique_temp_dir("audio-activity");
+    write_reports(
+        &workspace,
+        "sample-report",
+        "sample-report/sources.report.toml",
+    );
+    write_manifest(
+        &workspace,
+        "sample-report/audio.suite.toml",
+        r#"
+family = "blargg"
+suite_name = "audio"
+report = "sample-report"
+model = "dmg"
+timeout_frames = 2
+
+[[case]]
+id = "tone-audible"
+rom = "tone.gb"
+oracle = { type = "audio-activity", active = true }
+
+[[case]]
+id = "tone-silent"
+rom = "tone.gb"
+oracle = { type = "audio-activity", active = false }
+
+[[case]]
+id = "stopped-silent"
+rom = "stopped.gb"
+oracle = { type = "audio-activity", active = false }
+"#,
+    );
+    let rom_dir = workspace.join("test/sample-report/blargg");
+    fs::create_dir_all(&rom_dir).expect("rom directory should be creatable");
+    fs::write(rom_dir.join("tone.gb"), build_ch1_tone_rom(false)).expect("rom should be writable");
+    fs::write(rom_dir.join("stopped.gb"), build_ch1_tone_rom(true))
+        .expect("rom should be writable");
+
+    let reports = load_reports(&workspace).expect("reports should load");
+    let report = reports
+        .iter()
+        .find(|report| report.id == "sample-report")
+        .expect("sample report should exist");
+    let suites =
+        load_selected_suites(&workspace, report, Some("audio"), None).expect("suite should load");
+    let suite_report =
+        run_suite_with_config(&workspace, report, &suites[0], &SuiteRunConfig::default());
+
+    let passed = suite_report
+        .cases
+        .iter()
+        .map(|case| (case.id.as_str(), case.passed))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        passed,
+        [
+            ("tone-audible", true),
+            ("tone-silent", false),
+            ("stopped-silent", true)
+        ]
+    );
+    assert_eq!(
+        suite_report.cases[0].executed_tcycles,
+        2 * gb_core::DMG_T_CYCLES_PER_FRAME
+    );
 
     fs::remove_dir_all(workspace).expect("workspace should be removable");
 }

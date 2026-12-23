@@ -1,0 +1,131 @@
+family = "gambatte"
+suite_name = "gambatte-lycm2int"
+report = "gambatte"
+timeout_frames = 15
+report_model_suffix = true
+
+[[case]]
+id = "gambatte-lycm2int-lyc0m2int-m2irq-1-dmg08-cgb04c-out0-dmg"
+rom = "lycm2int/lyc0m2int_m2irq_1_dmg08_cgb04c_out0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "0" }
+
+[[case]]
+id = "gambatte-lycm2int-lyc0m2int-m2irq-1-dmg08-cgb04c-out0-cgb"
+rom = "lycm2int/lyc0m2int_m2irq_1_dmg08_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-lycm2int-lyc0m2int-m2irq-2-dmg08-cgb04c-out2-dmg"
+rom = "lycm2int/lyc0m2int_m2irq_2_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycm2int-lyc0m2int-m2irq-2-dmg08-cgb04c-out2-cgb"
+rom = "lycm2int/lyc0m2int_m2irq_2_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycm2int-lyc0m2int-stat-dmg08-cgb04c-out1-dmg"
+rom = "lycm2int/lyc0m2int_stat_dmg08_cgb04c_out1.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "1" }
+
+[[case]]
+id = "gambatte-lycm2int-lyc0m2int-stat-dmg08-cgb04c-out1-cgb"
+rom = "lycm2int/lyc0m2int_stat_dmg08_cgb04c_out1.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "1" }
+
+[[case]]
+id = "gambatte-lycm2int-lycm2int-m0stat-1-dmg08-cgb04c-out0-dmg"
+rom = "lycm2int/lycm2int_m0stat_1_dmg08_cgb04c_out0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "0" }
+
+[[case]]
+id = "gambatte-lycm2int-lycm2int-m0stat-1-dmg08-cgb04c-out0-cgb"
+rom = "lycm2int/lycm2int_m0stat_1_dmg08_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-lycm2int-lycm2int-m0stat-2-dmg08-cgb04c-out2-dmg"
+rom = "lycm2int/lycm2int_m0stat_2_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycm2int-lycm2int-m0stat-2-dmg08-cgb04c-out2-cgb"
+rom = "lycm2int/lycm2int_m0stat_2_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycm2int-lycm2int-m2irq-1-dmg08-cgb04c-out1-dmg"
+rom = "lycm2int/lycm2int_m2irq_1_dmg08_cgb04c_out1.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "1" }
+
+[[case]]
+id = "gambatte-lycm2int-lycm2int-m2irq-1-dmg08-cgb04c-out1-cgb"
+rom = "lycm2int/lycm2int_m2irq_1_dmg08_cgb04c_out1.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "1" }
+
+[[case]]
+id = "gambatte-lycm2int-lycm2int-m2irq-2-dmg08-cgb04c-out3-dmg"
+rom = "lycm2int/lycm2int_m2irq_2_dmg08_cgb04c_out3.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "3" }
+
+[[case]]
+id = "gambatte-lycm2int-lycm2int-m2irq-2-dmg08-cgb04c-out3-cgb"
+rom = "lycm2int/lycm2int_m2irq_2_dmg08_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-lycm2int-m2irq-before-lycint-1-dmg08-cgb04c-out1-dmg"
+rom = "lycm2int/m2irq_before_lycint_1_dmg08_cgb04c_out1.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "1" }
+
+[[case]]
+id = "gambatte-lycm2int-m2irq-before-lycint-1-dmg08-cgb04c-out1-cgb"
+rom = "lycm2int/m2irq_before_lycint_1_dmg08_cgb04c_out1.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "1" }
+
+[[case]]
+id = "gambatte-lycm2int-m2irq-before-lycint-2-dmg08-cgb04c-out3-dmg"
+rom = "lycm2int/m2irq_before_lycint_2_dmg08_cgb04c_out3.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "3" }
+
+[[case]]
+id = "gambatte-lycm2int-m2irq-before-lycint-2-dmg08-cgb04c-out3-cgb"
+rom = "lycm2int/m2irq_before_lycint_2_dmg08_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }

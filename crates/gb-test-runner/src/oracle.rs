@@ -1,6 +1,8 @@
+mod audio_activity;
 mod catalog;
 pub(crate) mod fibonacci_result;
 pub(crate) mod framebuffer;
+mod gambatte_hex;
 pub(crate) mod memory_byte_equals;
 pub(crate) mod serial_contains;
 pub(crate) mod serial_hex_exact;
