@@ -4,6 +4,10 @@ use super::*;
 fn drain_printed_pages_into_printer_output_saves_png_and_updates_the_window() {
     let _guard = crate::lock_sdl_test();
     let mut harness = FrontendHarness::new("printer-sink", true, false, false);
+    harness
+        .machine
+        .load_cartridge(build_halt_test_rom())
+        .expect("halted test ROM should load");
     harness.session.external_port_selection = DesktopExternalPortSelection::Printer;
     super::super::apply_external_port_selection_to_machine(
         &mut harness.machine,
