@@ -51,8 +51,9 @@ timeout_frames = 300
 [[case]]
 id = "samesuite-apu-channel-1-channel-1-freq-change-timing-a"
 rom = "apu/channel_1/channel_1_freq_change_timing-A.gb"
-disabled = true
-comment = "Disabled because SameSuite targets a CGB-A/B timing signature, but gb-cycle currently exposes active CGB0/CGB-C/CGB-D/CGB-E runner revisions only."
+model = "agb"
+revision = "cpu-agb-a"
+comment = "The -A suffix is the AGB hardware target, not CPU-CGB-A."
 
 [[case]]
 id = "samesuite-apu-channel-1-channel-1-sweep-restart"

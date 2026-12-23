@@ -86,6 +86,7 @@ impl ConsoleModel {
             Self::GameBoyColor => matches!(
                 revision,
                 HardwareRevision::CpuCgb0
+                    | HardwareRevision::CpuCgbB
                     | HardwareRevision::CpuCgbC
                     | HardwareRevision::CpuCgbD
                     | HardwareRevision::CpuCgbE
@@ -163,8 +164,9 @@ const ACTIVE_DMG_REVISIONS: [HardwareRevision; 2] =
     [HardwareRevision::DmgCpu0, HardwareRevision::DmgCpuC];
 const ACTIVE_SGB_REVISIONS: [HardwareRevision; 1] = [HardwareRevision::DmgCpuC];
 const ACTIVE_MGB_REVISIONS: [HardwareRevision; 1] = [HardwareRevision::CpuMgb];
-const ACTIVE_CGB_REVISIONS: [HardwareRevision; 4] = [
+const ACTIVE_CGB_REVISIONS: [HardwareRevision; 5] = [
     HardwareRevision::CpuCgb0,
+    HardwareRevision::CpuCgbB,
     HardwareRevision::CpuCgbC,
     HardwareRevision::CpuCgbD,
     HardwareRevision::CpuCgbE,

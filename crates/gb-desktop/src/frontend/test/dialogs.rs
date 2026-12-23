@@ -166,6 +166,10 @@ fn system_option_cycle_helpers_wrap_in_the_expected_order() {
     );
     assert_eq!(
         next_revision(DesktopConsoleModel::GameBoyColor, HardwareRevision::CpuCgb0),
+        HardwareRevision::CpuCgbB
+    );
+    assert_eq!(
+        next_revision(DesktopConsoleModel::GameBoyColor, HardwareRevision::CpuCgbB),
         HardwareRevision::CpuCgbC
     );
     assert_eq!(

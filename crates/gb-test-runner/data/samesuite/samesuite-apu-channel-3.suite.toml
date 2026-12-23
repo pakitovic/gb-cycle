@@ -54,8 +54,7 @@ rom = "apu/channel_3/channel_3_stop_div.gb"
 [[case]]
 id = "samesuite-apu-channel-3-channel-3-extra-length-clocking-cgbb"
 rom = "apu/channel_3/channel_3_extra_length_clocking-cgbB.gb"
-disabled = true
-comment = "Disabled because SameSuite targets a CGB-B timing signature, but gb-cycle currently exposes active CGB0/CGB-C/CGB-D/CGB-E runner revisions only."
+revision = "cpu-cgb-b"
 
 [[case]]
 id = "samesuite-apu-channel-3-channel-3-first-sample"

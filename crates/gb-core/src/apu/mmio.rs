@@ -113,7 +113,7 @@ impl Apu {
                 }
             }
             ApuRegisterOwner::Channel4(register) => {
-                self.write_channel_4_register(register, value);
+                self.write_channel_4_register(register, value, speed_mode);
                 if matches!(register, Channel4Register::Nr44) && value & CHANNEL_TRIGGER_BIT != 0 {
                     self.clear_startup_silent_channel_mask(CHANNEL_ACTIVE_CH4);
                 }
@@ -196,7 +196,12 @@ impl Apu {
         }
     }
 
-    fn write_channel_4_register(&mut self, register: Channel4Register, value: u8) {
+    fn write_channel_4_register(
+        &mut self,
+        register: Channel4Register,
+        value: u8,
+        speed_mode: CgbSpeedMode,
+    ) {
         if self.master.powered {
             let step = self.effective_frame_sequencer_step();
             self.channels.channel_4.write_register(
@@ -204,6 +209,7 @@ impl Apu {
                 value,
                 self.console_model,
                 self.revision,
+                speed_mode,
                 step,
             );
         } else {

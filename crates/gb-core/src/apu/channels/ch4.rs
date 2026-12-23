@@ -1,4 +1,5 @@
 use crate::model::{ConsoleModel, HardwareRevision};
+use crate::speed::CgbSpeedMode;
 
 use super::super::common::{
     ChannelRuntimeState, DAC_ENABLE_REGISTER_MASK, EnvelopeState, ExtraLengthClockingContext,
@@ -38,6 +39,24 @@ pub(in crate::apu) struct Channel4Nr43LiveWriteState {
     pub(in crate::apu) last_trace: Option<ApuCh4Nr43LiveWriteTrace>,
 }
 
+/// Which set of `NR44` trigger offsets seeds the hidden CH4 counter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Channel4TriggerTiming {
+    Standard,
+    /// CPU-CGB-0 through CPU-CGB-C in double speed.
+    EarlyCgbDoubleSpeed,
+}
+
+impl Channel4TriggerTiming {
+    const fn new(revision: HardwareRevision, speed_mode: CgbSpeedMode) -> Self {
+        if revision.is_cgb_c_or_older() && matches!(speed_mode, CgbSpeedMode::Double) {
+            Self::EarlyCgbDoubleSpeed
+        } else {
+            Self::Standard
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(in crate::apu) struct Channel4State {
     nr41: u8,
@@ -70,15 +89,20 @@ impl Channel4State {
         value: u8,
         console_model: ConsoleModel,
         revision: HardwareRevision,
+        speed_mode: CgbSpeedMode,
         next_frame_sequencer_step: u8,
     ) {
         match register {
             Channel4Register::Nr41 => self.write_nr41(value),
-            Channel4Register::Nr42 => self.write_nr42(value, console_model),
-            Channel4Register::Nr43 => self.write_nr43_for_model(value, console_model),
-            Channel4Register::Nr44 => {
-                self.write_nr44(value, console_model, revision, next_frame_sequencer_step)
-            }
+            Channel4Register::Nr42 => self.write_nr42(value, console_model, revision),
+            Channel4Register::Nr43 => self.write_nr43_for_model(value, console_model, revision),
+            Channel4Register::Nr44 => self.write_nr44(
+                value,
+                console_model,
+                Channel4TriggerTiming::new(revision, speed_mode),
+                revision,
+                next_frame_sequencer_step,
+            ),
         }
     }
 
@@ -106,24 +130,29 @@ impl Channel4State {
         self.length_counter = pulse_length_counter_from_load(value);
     }
 
-    fn write_nr42(&mut self, value: u8, console_model: ConsoleModel) {
+    fn write_nr42(&mut self, value: u8, console_model: ConsoleModel, revision: HardwareRevision) {
         let dac_disabling = self.runtime.dac_enabled && value & DAC_ENABLE_REGISTER_MASK == 0;
         if dac_disabling {
             self.handle_hidden_counter_dac_disable();
         }
-        self.apply_live_envelope_write_effect(value, console_model);
+        self.apply_live_envelope_write_effect(value, console_model, revision);
         self.nr42 = value;
         self.runtime.set_dac_enabled(self.derived_dac_enabled());
     }
 
     #[cfg(test)]
     pub(in crate::apu) fn write_nr43(&mut self, value: u8) {
-        self.write_nr43_for_model(value, ConsoleModel::GameBoy);
+        self.write_nr43_for_model(value, ConsoleModel::GameBoy, HardwareRevision::DmgCpuC);
     }
 
-    pub(in crate::apu) fn write_nr43_for_model(&mut self, value: u8, console_model: ConsoleModel) {
+    pub(in crate::apu) fn write_nr43_for_model(
+        &mut self,
+        value: u8,
+        console_model: ConsoleModel,
+        revision: HardwareRevision,
+    ) {
         let old_nr43 = self.nr43;
-        let profile = channel4_nr43_live_write_profile(console_model);
+        let profile = channel4_nr43_live_write_profile(console_model, revision);
         let trace = trace_channel4_live_nr43_write(
             profile,
             self.runtime.active,
@@ -149,6 +178,7 @@ impl Channel4State {
         &mut self,
         value: u8,
         console_model: ConsoleModel,
+        trigger_timing: Channel4TriggerTiming,
         revision: HardwareRevision,
         next_frame_sequencer_step: u8,
     ) {
@@ -175,7 +205,7 @@ impl Channel4State {
                 self.pending_trigger_envelope_reload = write_plan.context.next_step_clocks_envelope;
             } else {
                 write_plan.observe_trigger_reloaded_zero_length(
-                    self.trigger(console_model, write_plan.context.next_step_clocks_envelope),
+                    self.trigger(trigger_timing, write_plan.context.next_step_clocks_envelope),
                 );
                 write_plan.observe_length_enabled_after_trigger(self.length_enabled);
             }
@@ -284,9 +314,14 @@ impl Channel4State {
         self.envelope.apply_write(value);
     }
 
-    fn apply_live_envelope_write_effect(&mut self, value: u8, console_model: ConsoleModel) {
+    fn apply_live_envelope_write_effect(
+        &mut self,
+        value: u8,
+        console_model: ConsoleModel,
+        revision: HardwareRevision,
+    ) {
         self.envelope
-            .apply_live_write_effect(console_model, self.runtime.active, value);
+            .apply_live_write_effect(console_model, revision, self.runtime.active, value);
     }
 
     fn decode_nr43(&mut self, value: u8) {
@@ -326,7 +361,7 @@ impl Channel4State {
         );
     }
 
-    fn trigger(&mut self, console_model: ConsoleModel, next_step_clocks_envelope: bool) -> bool {
+    fn trigger(&mut self, timing: Channel4TriggerTiming, next_step_clocks_envelope: bool) -> bool {
         let reloaded_zero_length = self.length_counter == 0;
         if self.length_counter == 0 {
             self.length_counter = PULSE_LENGTH_COUNTER_RELOAD;
@@ -334,7 +369,7 @@ impl Channel4State {
         }
 
         self.apply_envelope_write(self.nr42);
-        self.prepare_hidden_counter_start(console_model);
+        self.prepare_hidden_counter_start(timing);
         self.noise.period_timer = self.noise_timer_reload();
         self.envelope.reload(next_step_clocks_envelope);
         self.runtime.trigger();
@@ -358,7 +393,7 @@ impl Channel4State {
         if start_after_tick {
             let next_step_clocks_envelope = self.pending_trigger_envelope_reload;
             self.pending_trigger_envelope_reload = false;
-            self.trigger(ConsoleModel::GameBoy, next_step_clocks_envelope);
+            self.trigger(Channel4TriggerTiming::Standard, next_step_clocks_envelope);
         }
 
         if noise_clocking_suppressed(self.noise.clock_shift) {
@@ -425,7 +460,8 @@ impl Channel4State {
             self.nr43_live_write.noise_counter.wrapping_add(1) & NOISE_COUNTER_MASK;
     }
 
-    fn prepare_hidden_counter_start(&mut self, _console_model: ConsoleModel) {
+    fn prepare_hidden_counter_start(&mut self, timing: Channel4TriggerTiming) {
+        let early_cgb_double = matches!(timing, Channel4TriggerTiming::EarlyCgbDoubleSpeed);
         let was_started_with_dac_disabled = self.nr43_live_write.started_with_dac_disabled;
         self.nr43_live_write.counter_active = self.derived_dac_enabled();
         self.nr43_live_write.started_with_dac_disabled = !self.nr43_live_write.counter_active;
@@ -446,7 +482,9 @@ impl Channel4State {
         let mut instant_step = false;
         let mut div_1_glitch = false;
 
-        if divisor > 1 && self.nr43_live_write.counter_timer == 1 {
+        let early_cgb_reload_race =
+            early_cgb_double && self.nr43_live_write.counter_timer == 2 && self.runtime.active;
+        if divisor > 1 && (self.nr43_live_write.counter_timer == 1 || early_cgb_reload_race) {
             self.increment_hidden_counter();
         } else if self.nr43_live_write.counter_timer == 2 && alignment == 0 && self.runtime.active {
             if divisor == 0 {
@@ -486,12 +524,18 @@ impl Channel4State {
             }
         } else if divisor != 0 {
             if alignment & 2 != 0 {
-                counter_timer -= 2;
-            } else if divisor > 1
+                if early_cgb_double && divisor == 1 {
+                    counter_timer += 2;
+                } else {
+                    counter_timer -= 2;
+                }
+            } else if (divisor > 1 && !early_cgb_double)
                 || (divisor == 1 && self.runtime.active && (self.nr43 & 0xF0) == 0)
             {
                 counter_timer -= 4;
             }
+        } else if early_cgb_double {
+            counter_timer += 2;
         }
 
         if divisor > 1 {
@@ -506,6 +550,10 @@ impl Channel4State {
             } else {
                 counter_timer -= 4;
             }
+        }
+
+        if early_cgb_double && divisor == 0 && was_background_counting && !self.runtime.active {
+            counter_timer -= 1;
         }
 
         if div_1_glitch {
@@ -593,11 +641,16 @@ impl Channel4State {
     }
 }
 
-fn channel4_nr43_live_write_profile(console_model: ConsoleModel) -> Channel4Nr43LiveWriteProfile {
-    if console_model.is_cgb_family() {
-        Channel4Nr43LiveWriteProfile::CgbDirect
-    } else {
+fn channel4_nr43_live_write_profile(
+    console_model: ConsoleModel,
+    revision: HardwareRevision,
+) -> Channel4Nr43LiveWriteProfile {
+    if !console_model.is_cgb_family() {
         Channel4Nr43LiveWriteProfile::DmgPreCgbD
+    } else if revision.is_cgb_c_or_older() {
+        Channel4Nr43LiveWriteProfile::CgbPreCgbD
+    } else {
+        Channel4Nr43LiveWriteProfile::CgbDirect
     }
 }
 
@@ -647,7 +700,7 @@ mod tests {
     #[test]
     fn write_nr42_dac_disable_can_stop_or_preserve_background_counter() {
         let mut channel = Channel4State::default();
-        channel.write_nr42(0xF0, ConsoleModel::GameBoy);
+        channel.write_nr42(0xF0, ConsoleModel::GameBoy, HardwareRevision::DmgCpuC);
         channel.runtime.active = true;
         channel.write_nr43(0x01);
         channel.nr43_live_write.noise_counter = 0x1234;
@@ -655,19 +708,19 @@ mod tests {
         channel.nr43_live_write.counter_active = true;
         channel.nr43_live_write.background_counting = true;
 
-        channel.write_nr42(0x00, ConsoleModel::GameBoy);
+        channel.write_nr42(0x00, ConsoleModel::GameBoy, HardwareRevision::DmgCpuC);
 
         assert_eq!(channel.nr43_live_write.noise_counter, 0x1235);
         assert!(!channel.nr43_live_write.counter_active);
         assert!(!channel.nr43_live_write.background_counting);
 
         let mut inactive = Channel4State::default();
-        inactive.write_nr42(0xF0, ConsoleModel::GameBoy);
+        inactive.write_nr42(0xF0, ConsoleModel::GameBoy, HardwareRevision::DmgCpuC);
         inactive.write_nr43(0x00);
         inactive.nr43_live_write.background_counting = true;
         inactive.nr43_live_write.counter_active = true;
 
-        inactive.write_nr42(0x00, ConsoleModel::GameBoy);
+        inactive.write_nr42(0x00, ConsoleModel::GameBoy, HardwareRevision::DmgCpuC);
 
         assert!(!inactive.nr43_live_write.counter_active);
         assert!(inactive.nr43_live_write.background_counting);
@@ -720,12 +773,12 @@ mod tests {
     #[test]
     fn prepare_hidden_counter_start_can_increment_on_pending_gt_one_edge() {
         let mut channel = Channel4State::default();
-        channel.write_nr42(0xF0, ConsoleModel::GameBoy);
+        channel.write_nr42(0xF0, ConsoleModel::GameBoy, HardwareRevision::DmgCpuC);
         channel.write_nr43(0x02);
         channel.nr43_live_write.counter_timer = 1;
         channel.nr43_live_write.noise_counter = 0x1234;
 
-        channel.prepare_hidden_counter_start(ConsoleModel::GameBoy);
+        channel.prepare_hidden_counter_start(Channel4TriggerTiming::Standard);
 
         assert_eq!(channel.nr43_live_write.noise_counter, 0x1235);
         assert_eq!(channel.nr43_live_write.counter_timer, 10);
@@ -737,7 +790,7 @@ mod tests {
     #[test]
     fn prepare_hidden_counter_start_can_take_divider_one_glitch_and_instant_step() {
         let mut channel = Channel4State::default();
-        channel.write_nr42(0xF0, ConsoleModel::GameBoy);
+        channel.write_nr42(0xF0, ConsoleModel::GameBoy, HardwareRevision::DmgCpuC);
         channel.write_nr43(0x01);
         channel.runtime.active = true;
         channel.noise.lfsr_state = NOISE_LFSR_INITIAL_STATE;
@@ -746,7 +799,7 @@ mod tests {
         channel.nr43_live_write.alignment = 0;
         channel.nr43_live_write.did_step_counter = false;
 
-        channel.prepare_hidden_counter_start(ConsoleModel::GameBoy);
+        channel.prepare_hidden_counter_start(Channel4TriggerTiming::Standard);
 
         assert_eq!(channel.nr43_live_write.noise_counter, 1);
         assert_eq!(channel.nr43_live_write.counter_timer, 2);
@@ -757,25 +810,29 @@ mod tests {
     #[test]
     fn prepare_hidden_counter_start_covers_alignment_specific_paths() {
         let mut alignment_one_div_zero = Channel4State::default();
-        alignment_one_div_zero.write_nr42(0xF0, ConsoleModel::GameBoy);
+        alignment_one_div_zero.write_nr42(0xF0, ConsoleModel::GameBoy, HardwareRevision::DmgCpuC);
         alignment_one_div_zero.write_nr43(0x00);
         alignment_one_div_zero.nr43_live_write.alignment = 1;
-        alignment_one_div_zero.prepare_hidden_counter_start(ConsoleModel::GameBoy);
+        alignment_one_div_zero.prepare_hidden_counter_start(Channel4TriggerTiming::Standard);
         assert_eq!(alignment_one_div_zero.nr43_live_write.counter_timer, 7);
 
         let mut alignment_three_div_one = Channel4State::default();
-        alignment_three_div_one.write_nr42(0xF0, ConsoleModel::GameBoy);
+        alignment_three_div_one.write_nr42(0xF0, ConsoleModel::GameBoy, HardwareRevision::DmgCpuC);
         alignment_three_div_one.write_nr43(0x01);
         alignment_three_div_one.nr43_live_write.alignment = 3;
-        alignment_three_div_one.prepare_hidden_counter_start(ConsoleModel::GameBoy);
+        alignment_three_div_one.prepare_hidden_counter_start(Channel4TriggerTiming::Standard);
         assert_eq!(alignment_three_div_one.nr43_live_write.counter_timer, 11);
 
         let mut alignment_one_div_one_active = Channel4State::default();
-        alignment_one_div_one_active.write_nr42(0xF0, ConsoleModel::GameBoy);
+        alignment_one_div_one_active.write_nr42(
+            0xF0,
+            ConsoleModel::GameBoy,
+            HardwareRevision::DmgCpuC,
+        );
         alignment_one_div_one_active.write_nr43(0x01);
         alignment_one_div_one_active.runtime.active = true;
         alignment_one_div_one_active.nr43_live_write.alignment = 1;
-        alignment_one_div_one_active.prepare_hidden_counter_start(ConsoleModel::GameBoy);
+        alignment_one_div_one_active.prepare_hidden_counter_start(Channel4TriggerTiming::Standard);
         assert_eq!(
             alignment_one_div_one_active.nr43_live_write.counter_timer,
             5
@@ -787,7 +844,7 @@ mod tests {
         let mut divisor_gt_one_dac_disabled = Channel4State::default();
         divisor_gt_one_dac_disabled.write_nr43(0x02);
         divisor_gt_one_dac_disabled.nr43_live_write.alignment = 0;
-        divisor_gt_one_dac_disabled.prepare_hidden_counter_start(ConsoleModel::GameBoy);
+        divisor_gt_one_dac_disabled.prepare_hidden_counter_start(Channel4TriggerTiming::Standard);
         assert_eq!(
             divisor_gt_one_dac_disabled.nr43_live_write.counter_timer,
             14
@@ -804,13 +861,13 @@ mod tests {
         divisor_zero_background
             .nr43_live_write
             .started_with_dac_disabled = true;
-        divisor_zero_background.prepare_hidden_counter_start(ConsoleModel::GameBoy);
+        divisor_zero_background.prepare_hidden_counter_start(Channel4TriggerTiming::Standard);
         assert_eq!(divisor_zero_background.nr43_live_write.counter_timer, 34);
 
         let mut divisor_one_background = Channel4State::default();
         divisor_one_background.write_nr43(0x01);
         divisor_one_background.nr43_live_write.background_counting = true;
-        divisor_one_background.prepare_hidden_counter_start(ConsoleModel::GameBoy);
+        divisor_one_background.prepare_hidden_counter_start(Channel4TriggerTiming::Standard);
         assert_eq!(divisor_one_background.nr43_live_write.counter_timer, 6);
     }
 

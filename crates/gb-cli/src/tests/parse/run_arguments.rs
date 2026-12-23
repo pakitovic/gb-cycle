@@ -402,7 +402,7 @@ fn parse_run_arguments_rejects_invalid_sequences_and_missing_values() {
     assert_eq!(
         parse_run_arguments(["demo.gbc", "--model", "CGB", "--revision", "cpu-agb-0"])
             .expect_err("AGB0 hardware requires AGB model"),
-        "--revision cpu-agb-0 is not supported by --model CGB; expected one of: cpu-cgb-0, cpu-cgb-c, cpu-cgb-d, cpu-cgb-e"
+        "--revision cpu-agb-0 is not supported by --model CGB; expected one of: cpu-cgb-0, cpu-cgb-b, cpu-cgb-c, cpu-cgb-d, cpu-cgb-e"
     );
     assert_eq!(
         parse_run_arguments(["demo.gb", "--cgb-revision", "cgb-e"])
