@@ -205,13 +205,28 @@ fn finalize_cpu_micro_operation(
         bus.route_cpu_address_event(event, arbitration_state, ppu);
     }
 
-    if cpu.take_stop_div_reset_request() {
-        apply_stop_div_reset(apu, timer, speed.current_speed());
-    }
+    let stop_div_reset = cpu.take_stop_div_reset_request();
 
     if cpu.take_cgb_speed_switch_request() {
-        let _ = speed.begin_prepared_speed_switch();
-        cpu.set_speed_switch_pause(speed.current_speed().speed_switch_pause_t_cycles());
+        let selected_speed = speed.current_speed().toggled();
+        let pauses_cpu = cpu.speed_switch_pause_active();
+        if pauses_cpu {
+            let _ = speed.begin_prepared_speed_switch();
+        } else {
+            speed.begin_prepared_unpaused_speed_switch();
+        }
+
+        let effects = timer.switch_speed_with_effects(selected_speed, apu.revision(), pauses_cpu);
+        if effects.apu_frame_sequencer_edge {
+            apu.on_div_apu_edge();
+        }
+
+        apu.on_speed_switch(selected_speed);
+        if pauses_cpu {
+            cpu.set_speed_switch_pause(selected_speed.speed_switch_pause_t_cycles());
+        }
+    } else if stop_div_reset {
+        apply_stop_div_reset(apu, timer, speed.current_speed());
     }
 }
 
@@ -403,7 +418,7 @@ impl MachinePhaseRunner<'_> {
             if self
                 .pending_external_events
                 .take_external_serial_clock_pulse()
-                && !self.cpu_stop_active()
+                && !self.clocks_stopped()
                 && self.serial.queue_external_clock_pulse()
             {
                 context.push_external_event(ExternalEvent::ExternalSerialClock);
@@ -423,7 +438,8 @@ impl MachinePhaseRunner<'_> {
         S: TraceSink,
         O: MachineStepObserver,
     {
-        if !self.cpu_stop_active() {
+        self.speed.tick_t_cycle();
+        if !self.clocks_stopped() {
             observe_machine_step_region(observer, MachineStepRegion::Timer, || {
                 self.timer
                     .tick_t_cycle_for_speed(context, self.speed.current_speed());
@@ -445,13 +461,15 @@ impl MachinePhaseRunner<'_> {
     {
         self.bus.tick_cgb_infrared_t_cycle();
 
-        if !self.cpu_stop_active() {
+        if !self.clocks_stopped() {
             observe_machine_step_region(observer, MachineStepRegion::Apu, || {
                 self.apu
                     .tick_t_cycle_for_speed(context, self.speed.current_speed());
             });
 
-            let dma_requires_tick = self.dma.requires_t_cycle_tick();
+            // The CPU owns the DMA grid, so a speed-switch pause freezes a transfer in progress (DocBoy `double_speed/dma`).
+            let dma_frozen = self.cpu.speed_switch_pause_active();
+            let dma_requires_tick = !dma_frozen && self.dma.requires_t_cycle_tick();
             let (dma_bus_state, dma_arbitration_state, dma_transfer_work, dma_transfer_byte) =
                 if dma_requires_tick {
                     let boot_bus_state = self.boot.bus_state();
@@ -511,7 +529,12 @@ impl MachinePhaseRunner<'_> {
                         dma_transfer_byte,
                     )
                 } else {
-                    (DmaBusState::unrestricted(), None, None, None)
+                    let dma_bus_state = if dma_frozen {
+                        self.dma.bus_state()
+                    } else {
+                        DmaBusState::unrestricted()
+                    };
+                    (dma_bus_state, None, None, None)
                 };
             let dma_oam_active = dma_bus_state.active_region() == Some(DmaMemoryRegionImpact::Oam);
             let dma_oam_conflict = dma_transfer_work
@@ -607,15 +630,6 @@ impl MachinePhaseRunner<'_> {
                     );
                 });
             }
-        } else if self.cpu_speed_switch_pause_active() {
-            let dma_bus_state = self.dma.bus_state();
-            self.tick_ppu_video_domain(
-                context,
-                dma_bus_state,
-                dma_bus_state.active_region() == Some(DmaMemoryRegionImpact::Oam),
-                None,
-                observer,
-            );
         }
 
         tracer.emit_with(TraceSubsystem::Dma, TraceLevel::Trace, || {
@@ -1102,10 +1116,11 @@ impl MachinePhaseRunner<'_> {
         states
     }
 
-    fn cpu_speed_switch_pause_active(&self) -> bool {
+    /// `STOP` halts every clock, but the pause of a speed switch only halts the CPU.
+    fn clocks_stopped(&self) -> bool {
         matches!(
             self.cpu.execution_state(),
-            CpuExecutionState::SpeedSwitchPause { .. }
+            CpuExecutionState::Stopped | CpuExecutionState::ZombieStopped
         )
     }
 

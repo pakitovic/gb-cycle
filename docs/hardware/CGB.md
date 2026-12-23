@@ -44,7 +44,7 @@ CGB-only MMIO must be routed through typed owners, not through generic `FFxx` st
 ## Speed and timing contract
 
 - `SpeedController` owns `KEY1`, current speed, prepare-switch state, and save-state continuation.
-- A prepared CGB `STOP` toggles speed, clears the prepare bit, resets the shared divider through the speed-aware path, and enters the modeled speed-switch pause; CPU-visible bus traffic is absent during the pause while the LCD scan domain continues under its own cadence.
+- A prepared CGB `STOP` toggles speed, clears the prepare bit, resets the shared divider through the speed-aware path, and pauses the CPU for a little over `131072` T-cycles. The pause freezes the CPU and DMA only: the timer, serial, APU, and LCD domains keep running at the new speed. A pending interrupt cancels or shortens the pause. [`CPU.md`](CPU.md) owns the exact lengths.
 - Normal and double speed both advance the CPU-visible scheduler timeline, but LCD and APU work are gated to the undoubled domain in double speed. Timer, APU frame-sequencer, serial, DMA, and PPU consumers must use the shared speed-domain helpers instead of inventing local double-speed formulas.
 - The LCD/PPU dot model remains a scan-domain contract. Double speed must not be implemented as “twice as many dots per frame” or as a generic alteration of `LY`, `STAT`, or frame length.
 - RTC wall-clock progression remains cartridge-owned and must not inherit the CPU speed multiplier; the MBC3 contract is documented in [`CARTRIDGES-MBC.md`](CARTRIDGES-MBC.md).

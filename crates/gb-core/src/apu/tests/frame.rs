@@ -231,3 +231,41 @@ fn frame_sequencer_emits_length_sweep_and_envelope_clocks_on_the_documented_step
     assert_eq!(apu.frame_sequencer.sweep_clock_count, 2);
     assert_eq!(apu.frame_sequencer.envelope_clock_count, 1);
 }
+
+fn div_apu_edge_delay(apu: &mut Apu, speed_mode: CgbSpeedMode) -> u64 {
+    let div_apu = apu.snapshot().div_apu;
+    let mut context = CycleContext::for_cycle(TCycle::new(0));
+    context.push_derived_edge(DerivedEdge::ApuFrameSequencerEdge);
+    apu.tick_t_cycle_for_speed(&context, speed_mode);
+
+    (0..8)
+        .find(|&delay| {
+            if delay > 0 {
+                tick_apu_for_speed(apu, delay, speed_mode);
+            }
+            apu.snapshot().div_apu != div_apu
+        })
+        .expect("the DIV-APU edge should reach the frame sequencer")
+}
+
+#[test]
+fn div_apu_edges_arrive_late_after_an_odd_number_of_switches_to_double_speed() {
+    let mut apu = Apu::new(ConsoleModel::GameBoyColor);
+    apu.write_register(0xFF26, 0x80);
+    assert_eq!(div_apu_edge_delay(&mut apu, CgbSpeedMode::Normal), 0);
+
+    for expected_delay in [4, 0, 4] {
+        apu.on_speed_switch(CgbSpeedMode::Double);
+        assert_eq!(
+            div_apu_edge_delay(&mut apu, CgbSpeedMode::Double),
+            expected_delay
+        );
+        apu.on_speed_switch(CgbSpeedMode::Normal);
+        assert_eq!(div_apu_edge_delay(&mut apu, CgbSpeedMode::Normal), 0);
+    }
+
+    // Powering the APU on aligns its clock with the divider again.
+    apu.write_register(0xFF26, 0x00);
+    apu.write_register(0xFF26, 0x80);
+    assert_eq!(div_apu_edge_delay(&mut apu, CgbSpeedMode::Double), 0);
+}

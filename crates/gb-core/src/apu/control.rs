@@ -81,6 +81,8 @@ impl Apu {
         self.apu_clock = 0;
         self.t_cycle_phase = 0;
         self.skip_next_frame_sequencer_edge = false;
+        self.double_speed_frame_edge_late = false;
+        self.late_frame_edge_countdown = 0;
         self.preview_output_path();
     }
 
@@ -124,6 +126,8 @@ impl Apu {
                     });
                 self.skip_next_frame_sequencer_edge =
                     div_apu_signal_high && !self.console_model.is_cgb_family();
+                self.double_speed_frame_edge_late = false;
+                self.late_frame_edge_countdown = 0;
                 self.channels.mark_powered_on();
                 self.apu_clock = 0;
                 self.t_cycle_phase = 0;

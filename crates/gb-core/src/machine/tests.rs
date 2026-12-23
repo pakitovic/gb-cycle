@@ -592,19 +592,22 @@ fn cgb_stop_with_prepared_key1_switches_speed_and_preserves_lcd_domain_during_pa
         }
     );
 
-    let paused_timer_counter = machine.timer().snapshot().system_counter;
     let paused_ppu = machine.ppu().snapshot();
-    step_t_cycles(&mut machine, 16);
+    let divider_hold = crate::speed::CgbSpeedMode::Double.speed_switch_divider_hold_t_cycles();
+    assert_eq!(machine.timer().snapshot().system_counter, 0);
+    step_t_cycles(&mut machine, u64::from(divider_hold));
+    assert_eq!(machine.timer().snapshot().system_counter, 0);
+    step_t_cycles(&mut machine, 10);
     assert!(matches!(
         machine.cpu().execution_state(),
         CpuExecutionState::SpeedSwitchPause { .. }
     ));
-    assert_eq!(
-        machine.timer().snapshot().system_counter,
-        paused_timer_counter
-    );
+    assert_eq!(machine.timer().snapshot().system_counter, 10);
     assert_eq!(machine.ppu().snapshot().ly, paused_ppu.ly);
-    assert_eq!(machine.ppu().snapshot().line_dot, paused_ppu.line_dot + 16);
+    assert_eq!(
+        machine.ppu().snapshot().line_dot,
+        paused_ppu.line_dot + (u16::from(divider_hold) + 10) / 2
+    );
 
     step_until_cpu_state(
         &mut machine,
@@ -616,12 +619,73 @@ fn cgb_stop_with_prepared_key1_switches_speed_and_preserves_lcd_domain_during_pa
         machine.speed().current_speed(),
         crate::speed::CgbSpeedMode::Double
     );
+    // The clocks keep running for the 131072 T-cycles that follow the divider hold, which wrap the divider twice.
+    assert_eq!(machine.timer().snapshot().system_counter, 0);
+}
 
-    let resumed_timer_counter = machine.timer().snapshot().system_counter;
-    machine.step_t_cycle();
+#[test]
+fn cgb_speed_switch_pause_freezes_oam_dma() {
+    let mut machine = Machine::new(
+        MachineConfig::new(ConsoleModel::GameBoyColor).with_startup_mode(StartupMode::SkipBoot),
+    );
+    machine
+        .load_cartridge(build_cgb_native_test_rom(&[
+            0x3E, 0x01, // LD A,$01
+            0xE0, 0x4D, // LDH ($FF4D),A
+            0x3E, 0xC0, // LD A,$C0
+            0xE0, 0x46, // LDH ($FF46),A
+            0x10, 0x00, // STOP + padding byte
+        ]))
+        .expect("CGB native test ROM should load");
+
+    step_until_cpu_state(&mut machine, 128, "speed-switch pause", |state| {
+        matches!(state, CpuExecutionState::SpeedSwitchPause { .. })
+    });
+    let paused_dma = machine.dma().snapshot();
+    assert_ne!(
+        paused_dma.transfer_state,
+        crate::dma::DmaTransferState::Idle
+    );
+
+    step_t_cycles(&mut machine, 4_096);
+
+    assert!(matches!(
+        machine.cpu().execution_state(),
+        CpuExecutionState::SpeedSwitchPause { .. }
+    ));
+    assert_eq!(machine.dma().snapshot(), paused_dma);
+}
+
+#[test]
+fn cgb_speed_switch_with_a_pending_interrupt_takes_one_byte_and_does_not_pause() {
+    let mut machine = Machine::new(
+        MachineConfig::new(ConsoleModel::GameBoyColor).with_startup_mode(StartupMode::SkipBoot),
+    );
+    machine
+        .load_cartridge(build_cgb_native_test_rom(&[
+            0x3E, 0x01, // LD A,1
+            0xE0, 0x4D, // LDH [KEY1],A
+            0xE0, 0x0F, // LDH [IF],A
+            0xE0, 0xFF, // LDH [IE],A
+            0xAF, // XOR A
+            0x10, 0x3C, // STOP, whose second byte runs as INC A
+            0x3C, // INC A
+            0x18, 0xFE, // JR -2
+        ]))
+        .expect("test ROM should load");
+
+    for _ in 0..200 {
+        machine.step_t_cycle();
+        assert!(!matches!(
+            machine.cpu().execution_state(),
+            CpuExecutionState::SpeedSwitchPause { .. }
+        ));
+    }
+
+    assert_eq!(machine.cpu().registers().a, 2);
     assert_eq!(
-        machine.timer().snapshot().system_counter,
-        resumed_timer_counter.wrapping_add(1)
+        machine.speed().current_speed(),
+        crate::speed::CgbSpeedMode::Double
     );
 }
 

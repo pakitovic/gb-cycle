@@ -25,6 +25,9 @@ use trace::CpuTraceBusActivity;
 const LAST_MACHINE_CYCLE_T: u8 = 3;
 const DMG_HALT_WAKE_SAMPLE_T_CYCLE: u8 = 1;
 const CGB_HALT_WAKE_SAMPLE_T_CYCLE: u8 = 0;
+/// First idle T-cycles of a `HALT` with `IME = 0` in which a new request still triggers the `HALT` bug, as AGE `halt-m0-interrupt` measures.
+const DMG_HALT_BUG_WINDOW_T_CYCLES: u8 = 3;
+const CGB_HALT_BUG_WINDOW_T_CYCLES: u8 = 4;
 
 const FLAG_Z: u8 = 0x80;
 const FLAG_N: u8 = 0x40;
@@ -212,6 +215,10 @@ pub struct CpuCore {
     halt_control: HaltControlState,
     #[serde(default)]
     halt_idle_t_cycle: u8,
+    #[serde(default)]
+    halt_bug_window_t_cycles: u8,
+    #[serde(default)]
+    late_halt_bug_fetch: bool,
     last_bus_activity: Option<CpuTraceBusActivity>,
     last_address_event: Option<CpuAddressEvent>,
     stop_div_reset_requested: bool,
@@ -230,6 +237,10 @@ pub struct CpuSaveState {
     halt_control: HaltControlState,
     #[serde(default)]
     halt_idle_t_cycle: u8,
+    #[serde(default)]
+    halt_bug_window_t_cycles: u8,
+    #[serde(default)]
+    late_halt_bug_fetch: bool,
     last_bus_activity: Option<CpuTraceBusActivity>,
     last_address_event: Option<CpuAddressEvent>,
     stop_div_reset_requested: bool,
@@ -254,6 +265,8 @@ impl CpuCore {
             ime_state: self.ime_state,
             halt_control: self.halt_control,
             halt_idle_t_cycle: self.halt_idle_t_cycle,
+            halt_bug_window_t_cycles: self.halt_bug_window_t_cycles,
+            late_halt_bug_fetch: self.late_halt_bug_fetch,
             last_bus_activity: self.last_bus_activity,
             last_address_event: self.last_address_event,
             stop_div_reset_requested: self.stop_div_reset_requested,
@@ -271,6 +284,8 @@ impl CpuCore {
         self.ime_state = state.ime_state;
         self.halt_control = state.halt_control;
         self.halt_idle_t_cycle = state.halt_idle_t_cycle;
+        self.halt_bug_window_t_cycles = state.halt_bug_window_t_cycles;
+        self.late_halt_bug_fetch = state.late_halt_bug_fetch;
         self.last_bus_activity = state.last_bus_activity;
         self.last_address_event = state.last_address_event;
         self.stop_div_reset_requested = state.stop_div_reset_requested;

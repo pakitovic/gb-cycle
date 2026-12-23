@@ -19,6 +19,10 @@ impl CpuCore {
                 }
 
                 self.complete_fetch_opcode(bus_operation);
+
+                if std::mem::take(&mut self.late_halt_bug_fetch) {
+                    self.absorb_late_fetch_t_cycle();
+                }
             }
             CpuExecutionState::Execute { step, t_cycle } => {
                 if t_cycle < LAST_MACHINE_CYCLE_T {
@@ -55,6 +59,14 @@ impl CpuCore {
             | CpuExecutionState::Halted
             | CpuExecutionState::ZombieStopped
             | CpuExecutionState::Stopped => {}
+        }
+    }
+
+    fn absorb_late_fetch_t_cycle(&mut self) {
+        if let CpuExecutionState::FetchOpcode { t_cycle }
+        | CpuExecutionState::Execute { t_cycle, .. } = &mut self.execution_state
+        {
+            *t_cycle += 1;
         }
     }
 
@@ -113,10 +125,22 @@ impl CpuCore {
         // Stopped state follows a different contract: if IME=1 and the joypad
         // interrupt is pending, interrupt_control.rs routes it through the
         // explicit ServiceStopWakeBuggedInterrupt path.
-        if opcode == 0x10 && self.stop_completes_on_fetch_machine_cycle(bus_operation) {
-            self.request_stop_div_reset();
-            self.finish_instruction();
-            return;
+        // With a pending interrupt, a prepared CGB speed switch also happens on this M-cycle: `STOP` takes one byte and the CPU does not pause.
+        if opcode == 0x10 {
+            if self.cgb_speed_switch_prepared(bus_operation) {
+                if self
+                    .current_highest_pending_interrupt(bus_operation)
+                    .is_some()
+                {
+                    self.request_cgb_speed_switch();
+                    self.finish_instruction();
+                    return;
+                }
+            } else if self.stop_completes_on_fetch_machine_cycle(bus_operation) {
+                self.request_stop_div_reset();
+                self.finish_instruction();
+                return;
+            }
         }
 
         match self.decode_fetched_opcode(opcode) {
@@ -219,10 +243,6 @@ impl CpuCore {
         &mut self,
         bus_operation: &mut CpuExternalCallback<'_>,
     ) -> bool {
-        if self.cgb_speed_switch_prepared(bus_operation) {
-            return false;
-        }
-
         let wake_line_asserted = self.stop_wake_line_asserted(bus_operation);
         if !wake_line_asserted {
             return false;
@@ -341,6 +361,13 @@ impl CpuCore {
         self.execution_state = CpuExecutionState::SpeedSwitchPause {
             remaining_t_cycles: CGB_SPEED_SWITCH_PAUSE_T_CYCLES,
         };
+    }
+
+    pub(crate) fn speed_switch_pause_active(&self) -> bool {
+        matches!(
+            self.execution_state,
+            CpuExecutionState::SpeedSwitchPause { .. }
+        )
     }
 
     /// Replaces the nominal pause with the length for the speed the switch selected.

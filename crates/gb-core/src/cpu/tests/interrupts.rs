@@ -855,3 +855,89 @@ fn stop_wake_with_ime_enabled_and_a_pending_joypad_irq_enters_bugged_interrupt_s
         CpuExecutionState::FetchOpcode { t_cycle: 0 }
     );
 }
+
+#[test]
+fn request_in_the_first_idle_t_cycles_of_halt_still_triggers_the_halt_bug() {
+    // The next opcode fetch ends on the last T-cycle of the first idle M-cycle, or one later for a CGB request on that T-cycle.
+    for (model, request_t_cycle, expected_bug) in [
+        (ConsoleModel::GameBoy, 1, true),
+        (ConsoleModel::GameBoy, 3, true),
+        (ConsoleModel::GameBoy, 4, false),
+        (ConsoleModel::GameBoyColor, 1, true),
+        (ConsoleModel::GameBoyColor, 4, true),
+        (ConsoleModel::GameBoyColor, 5, false),
+    ] {
+        let mut cpu = CpuCore::new(model);
+        let mut bus = Bus::new(model);
+        // HALT, INC B, NOPs
+        let mut cartridge = build_test_cartridge(&[0x76, 0x04, 0x00, 0x00, 0x00, 0x00]);
+        let mut interrupts = InterruptController::new(model);
+        let mut joypad = Joypad::new(model);
+        cpu.apply_startup_state(CpuStartupState {
+            pc: 0x0100,
+            ..CpuStartupState::power_on_reset()
+        });
+        cpu.set_ime_disabled();
+        interrupts.write_ie(0x02);
+        interrupts.write_if(0x00);
+        let b = cpu.registers().b;
+
+        // The evaluation that ends the HALT opcode fetch enters the halted state.
+        tick_cpu_n_with_scheduler_interrupt_evaluation(
+            &mut cpu,
+            &mut bus,
+            &mut cartridge,
+            &mut interrupts,
+            &mut joypad,
+            4,
+        );
+        assert_eq!(cpu.execution_state(), CpuExecutionState::Halted);
+
+        for t_cycle in 1..=20 {
+            if t_cycle == request_t_cycle {
+                interrupts.request(InterruptSource::LcdStat);
+            }
+            tick_cpu_n_with_scheduler_interrupt_evaluation(
+                &mut cpu,
+                &mut bus,
+                &mut cartridge,
+                &mut interrupts,
+                &mut joypad,
+                1,
+            );
+        }
+
+        assert_eq!(
+            cpu.registers().b.wrapping_sub(b),
+            1 + u8::from(expected_bug),
+            "model={model:?} request at {request_t_cycle}"
+        );
+    }
+}
+
+#[test]
+fn pending_interrupt_ends_a_speed_switch_pause_on_the_grid_of_the_full_pause() {
+    for (request_remaining, expected_remaining) in [(102, 100), (100, 100), (99, 96)] {
+        let mut cpu = CpuCore::new(ConsoleModel::GameBoyColor);
+        let mut interrupts = InterruptController::new(ConsoleModel::GameBoyColor);
+        let mut joypad = Joypad::new(ConsoleModel::GameBoyColor);
+        interrupts.write_ie(0x02);
+
+        let sampled_at = (0..=request_remaining).rev().find(|&remaining_t_cycles| {
+            cpu.execution_state = CpuExecutionState::SpeedSwitchPause { remaining_t_cycles };
+            if remaining_t_cycles == request_remaining {
+                interrupts.request(InterruptSource::LcdStat);
+            }
+            cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad, false);
+            cpu.execution_state() != CpuExecutionState::SpeedSwitchPause { remaining_t_cycles }
+        });
+
+        assert_eq!(sampled_at, Some(expected_remaining));
+        assert_eq!(
+            cpu.execution_state(),
+            CpuExecutionState::SpeedSwitchPause {
+                remaining_t_cycles: 2,
+            }
+        );
+    }
+}

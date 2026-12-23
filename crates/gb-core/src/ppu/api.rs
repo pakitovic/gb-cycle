@@ -143,7 +143,7 @@ impl Ppu {
             || self.ly >= VISIBLE_SCANLINES
             || self.line_dot == 0
             || self.line_dot <= MODE2_DOTS
-            || self.cgb_vram_read_lock_pending()
+            || self.cgb_vram_lock_pending()
         {
             return None;
         }
@@ -1445,9 +1445,7 @@ impl Ppu {
     }
 
     pub(super) fn current_ly_read_advance_start_dot(&self) -> u16 {
-        if self.console_model.is_cgb_family() {
-            self.current_scanline_length() - CGB_LY_READ_ADVANCE_LEAD_DOTS
-        } else if self.is_restart_first_line_active() {
+        if self.is_restart_first_line_active() {
             LCD_REENABLE_LINE0_LY_READ_ADVANCE_START_DOT
         } else {
             LY_READ_ADVANCE_START_DOT

@@ -130,6 +130,7 @@ fn cgb_palette_data_access_blocks_in_mode3_but_blocked_writes_still_increment() 
         0xFF
     );
 
+    ppu.line_dot = MODE2_DOTS + 3;
     ppu.write_register_with_source(0xFF69, 0x12, PpuRegisterWriteSource::CpuMmioCommit);
 
     assert_eq!(ppu.read_register(0xFF68), 0xC1);

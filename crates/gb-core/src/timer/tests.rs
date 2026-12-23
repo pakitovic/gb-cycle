@@ -396,3 +396,64 @@ fn cgb_double_speed_div_write_uses_double_speed_apu_divider_bit() {
         timer.write_div_with_effects_for_speed(0x00, crate::speed::CgbSpeedMode::Double);
     assert!(double_effects.apu_frame_sequencer_edge);
 }
+
+fn timer_before_speed_switch(tac: u8, system_counter: u16) -> Timer {
+    let mut timer = Timer::new(ConsoleModel::GameBoyColor);
+    timer.write_tac(tac);
+    timer.system_counter = system_counter;
+    timer
+}
+
+#[test]
+fn speed_switch_reset_reaches_tima_late_for_some_clocks_and_revisions() {
+    use HardwareRevision::{CpuCgbC, CpuCgbE};
+
+    // The selected bit of every counter only rises within the next four T-cycles.
+    for (tac, counter, revision, pauses_cpu, expected_tima) in [
+        (0x04, 0x01FC, CpuCgbC, true, 0),
+        (0x05, 0x0004, CpuCgbC, true, 1),
+        (0x05, 0x0004, CpuCgbE, true, 1),
+        (0x06, 0x001C, CpuCgbC, true, 1),
+        (0x06, 0x001C, CpuCgbE, true, 0),
+        (0x06, 0x001C, CpuCgbE, false, 1),
+        (0x07, 0x007C, CpuCgbC, true, 1),
+        (0x07, 0x007C, CpuCgbE, true, 0),
+        (0x01, 0x0004, CpuCgbC, true, 0),
+        // A signal that is already high counts in every case.
+        (0x04, 0x0200, CpuCgbE, true, 1),
+        (0x06, 0x003C, CpuCgbC, true, 1),
+    ] {
+        let mut timer = timer_before_speed_switch(tac, counter);
+        timer.switch_speed_with_effects(CgbSpeedMode::Double, revision, pauses_cpu);
+
+        assert_eq!(timer.system_counter, 0);
+        assert_eq!(
+            timer.read_tima(),
+            expected_tima,
+            "tac={tac:#04X} counter={counter:#06X} revision={revision:?} pauses_cpu={pauses_cpu}"
+        );
+    }
+}
+
+#[test]
+fn speed_switch_holds_the_divider_in_reset() {
+    use HardwareRevision::{CpuCgbC, CpuCgbD, CpuCgbE};
+
+    for (selected_speed, revision, pauses_cpu, hold) in [
+        (CgbSpeedMode::Double, CpuCgbE, true, 6),
+        (CgbSpeedMode::Normal, CpuCgbE, true, 2),
+        (CgbSpeedMode::Double, CpuCgbC, false, 6),
+        (CgbSpeedMode::Normal, CpuCgbD, false, 6),
+        (CgbSpeedMode::Double, CpuCgbE, false, 2),
+    ] {
+        let mut timer = timer_before_speed_switch(0x00, 0x1234);
+        timer.switch_speed_with_effects(selected_speed, revision, pauses_cpu);
+
+        for t_cycle in 0..hold {
+            tick_timer(&mut timer, t_cycle);
+            assert_eq!(timer.system_counter, 0);
+        }
+        tick_timer(&mut timer, hold);
+        assert_eq!(timer.system_counter, 1);
+    }
+}
