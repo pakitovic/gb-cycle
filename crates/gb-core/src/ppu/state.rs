@@ -843,7 +843,6 @@ pub(super) struct BgPipelineState {
     pub(super) window_started_this_line: bool,
     pub(super) window_active_line_counter: u8,
     pub(super) window_start_count_this_line: u8,
-    pub(super) wx0_scx_shortening_applied: bool,
     pub(super) wx166_armed_this_line: bool,
     pub(super) startup_visible_tile3_scx_boundary_next_slice_previous_scx: Option<u8>,
     pub(super) startup_visible_tile3_scx_boundary_next_slice_old_prefix_pixels: u8,
@@ -1672,7 +1671,6 @@ impl BgPipelineState {
         self.window_started_this_line = false;
         self.window_active_line_counter = 0;
         self.window_start_count_this_line = 0;
-        self.wx0_scx_shortening_applied = false;
         self.wx166_armed_this_line = false;
         self.window_pixel_insertion_disabled_this_line = false;
         self.window_activation_transfer_x = None;
@@ -1769,7 +1767,6 @@ impl BgPipelineState {
         self.window_lcdc5_latch = lcdc5_latch;
         self.window_force_x0_this_line = force_x0_this_line;
         self.window_started_this_line = false;
-        self.wx0_scx_shortening_applied = false;
         self.wx166_armed_this_line = false;
         self.window_pixel_insertion_disabled_this_line = false;
         self.window_activation_transfer_x = None;
@@ -2293,15 +2290,6 @@ impl BgPipelineState {
         }
     }
 
-    pub(super) fn apply_wx0_scx_shortening(&mut self) {
-        if self.wx0_scx_shortening_applied || self.mode0_start_dot == 0 {
-            return;
-        }
-
-        self.wx0_scx_shortening_applied = true;
-        self.mode0_start_dot -= 1;
-    }
-
     pub(super) fn peek_startup_background_fetch_origin(&self) -> BgCachedSliceOrigin {
         match self.startup_fetch_seam {
             BgStartupFetchSeamState::PostAlignment {
@@ -2527,7 +2515,6 @@ impl Default for BgPipelineState {
             window_started_this_line: false,
             window_active_line_counter: 0,
             window_start_count_this_line: 0,
-            wx0_scx_shortening_applied: false,
             wx166_armed_this_line: false,
             window_pixel_insertion_disabled_this_line: false,
             window_activation_transfer_x: None,
@@ -3617,6 +3604,8 @@ pub(super) struct StatState {
     pub(super) startup_mode0_irq_phase_active: bool,
     #[serde(default)]
     pub(super) vblank_wrap_line0_stat_delay_active: bool,
+    #[serde(default)]
+    pub(super) cpu_double_speed: bool,
     #[serde(default)]
     pub(super) skip_boot_ly_read_lag_active: bool,
     #[serde(default)]

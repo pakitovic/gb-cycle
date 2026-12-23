@@ -778,10 +778,44 @@ fn cgb_lyc_zero_coincidence_rises_during_the_line_153_ly0_window() {
     assert_eq!(ppu.read_register(0xFF44), 0);
     assert!(!ppu.snapshot().lyc_coincidence);
 
-    ppu.tick();
+    ppu.tick_n(u64::from(
+        CGB_LINE_153_LYC0_COMPARE_START_DOT - CGB_LINE_153_LY_READ_ZERO_DOT,
+    ));
 
     assert_eq!(ppu.read_register(0xFF44), 0);
     assert!(ppu.snapshot().lyc_coincidence);
+}
+
+#[test]
+fn cgb_ly_read_advances_early_on_vblank_lines_and_in_the_blank_frame() {
+    for (ly, blank_frame) in [(40, false), (40, true), (143, false), (152, false)] {
+        let mut ppu = PpuTestRig::with_model(ConsoleModel::GameBoyColor);
+        ppu.apply_startup_state(PpuStartupState {
+            lcdc: 0x80,
+            stat: 0x00,
+            scy: 0x00,
+            scx: 0x00,
+            ly,
+            lyc: 0x00,
+            bgp: 0x00,
+            wy: 0x00,
+            wx: 0x00,
+            obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
+        });
+        ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
+        ppu.blank_frame_active = blank_frame;
+        ppu.startup_mode_latch = None;
+
+        ppu.line_dot = DOTS_PER_SCANLINE - CGB_LY_READ_ADVANCE_LEAD_DOTS - 1;
+        assert_eq!(ppu.read_register(0xFF44), ly, "ly={ly} blank={blank_frame}");
+
+        ppu.line_dot += 1;
+        assert_eq!(
+            ppu.read_register(0xFF44),
+            ly + 1,
+            "ly={ly} blank={blank_frame}"
+        );
+    }
 }
 
 #[test]

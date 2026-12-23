@@ -871,48 +871,50 @@ fn hdma_starts_one_block_immediately_for_each_visible_hblank_window() {
 
 #[test]
 fn hdma_waits_until_the_visible_hblank_start_seam_is_past() {
-    let mut dma = DmaController::new(ConsoleModel::GameBoyColor);
-    let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
+    for (speed_mode, trigger_delay_dots) in [(CgbSpeedMode::Normal, 2), (CgbSpeedMode::Double, 1)] {
+        let mut dma = DmaController::new(ConsoleModel::GameBoyColor);
+        let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
 
-    dma.write_hdma1(0xC1);
-    dma.write_hdma2(0x20);
-    dma.write_hdma3(0x08);
-    dma.write_hdma4(0x00);
-    dma.write_hdma5(0x80);
+        dma.write_hdma1(0xC1);
+        dma.write_hdma2(0x20);
+        dma.write_hdma3(0x08);
+        dma.write_hdma4(0x00);
+        dma.write_hdma5(0x80);
 
-    let mode0_start_dot = 100;
-    let early_hblank = VramDmaRuntimeContext::new_for_speed_at_dot(
-        PpuBusState::lcd_enabled(PpuAccessMode::HBlank),
-        0,
-        mode0_start_dot + 2,
-        mode0_start_dot,
-        false,
-        CgbSpeedMode::Normal,
-    );
-    assert_eq!(
-        dma.tick_t_cycle_with_vram_dma_context(&mut context, early_hblank),
-        None
-    );
-    assert_eq!(dma.current_transfer(), None);
-    assert_eq!(dma.read_hdma5(), 0x00);
+        let mode0_start_dot = 100;
+        let early_hblank = VramDmaRuntimeContext::new_for_speed_at_dot(
+            PpuBusState::lcd_enabled(PpuAccessMode::HBlank),
+            0,
+            mode0_start_dot + trigger_delay_dots,
+            mode0_start_dot,
+            false,
+            speed_mode,
+        );
+        assert_eq!(
+            dma.tick_t_cycle_with_vram_dma_context(&mut context, early_hblank),
+            None
+        );
+        assert_eq!(dma.current_transfer(), None);
+        assert_eq!(dma.read_hdma5(), 0x00);
 
-    let eligible_hblank = VramDmaRuntimeContext::new_for_speed_at_dot(
-        PpuBusState::lcd_enabled(PpuAccessMode::HBlank),
-        0,
-        mode0_start_dot + 3,
-        mode0_start_dot,
-        false,
-        CgbSpeedMode::Normal,
-    );
-    assert_eq!(
-        dma.tick_t_cycle_with_vram_dma_context(&mut context, eligible_hblank),
-        None
-    );
-    assert_eq!(
-        dma.current_transfer().map(DmaTransfer::kind),
-        Some(DmaTransferKind::Hdma)
-    );
-    assert!(dma.cpu_stall_active());
+        let eligible_hblank = VramDmaRuntimeContext::new_for_speed_at_dot(
+            PpuBusState::lcd_enabled(PpuAccessMode::HBlank),
+            0,
+            mode0_start_dot + trigger_delay_dots + 1,
+            mode0_start_dot,
+            false,
+            speed_mode,
+        );
+        assert_eq!(
+            dma.tick_t_cycle_with_vram_dma_context(&mut context, eligible_hblank),
+            None
+        );
+        assert_eq!(
+            dma.current_transfer().map(DmaTransfer::kind),
+            Some(DmaTransferKind::Hdma)
+        );
+        assert!(dma.cpu_stall_active());
+    }
 }
 
 #[test]

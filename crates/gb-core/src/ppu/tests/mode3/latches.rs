@@ -114,11 +114,15 @@ fn mode3_fetch_and_window_helper_contexts_keep_addressing_rules_explicit() {
     assert_eq!(window_fetch.tile_data_address(0x05, 1), 0x0055);
     assert!(window_fetch.uses_unsigned_tile_data());
 
-    let activation =
-        PpuMode3WindowActivationState::new(registers, registers.window_enabled(), false);
+    let activation = PpuMode3WindowActivationState::new(
+        registers,
+        registers.window_enabled(),
+        false,
+        ConsoleModel::GameBoy,
+    );
     assert!(activation.runtime_enabled());
     assert!(activation.is_wx_zero());
-    assert!(!activation.is_wx_166());
+    assert!(!activation.wx166_defers_to_next_line());
     assert_eq!(activation.trigger_x(), Some(0));
 
     let wx166 = PpuMode3WindowActivationState::new(
@@ -128,9 +132,22 @@ fn mode3_fetch_and_window_helper_contexts_keep_addressing_rules_explicit() {
         },
         registers.window_enabled(),
         false,
+        ConsoleModel::GameBoy,
     );
-    assert!(wx166.is_wx_166());
+    assert!(wx166.wx166_defers_to_next_line());
     assert_eq!(wx166.trigger_x(), Some(159));
+
+    let cgb_wx166 = PpuMode3WindowActivationState::new(
+        PpuVisibleRegisters {
+            wx: 166,
+            ..registers
+        },
+        registers.window_enabled(),
+        false,
+        ConsoleModel::GameBoyColor,
+    );
+    assert!(!cgb_wx166.wx166_defers_to_next_line());
+    assert_eq!(cgb_wx166.trigger_x(), Some(159));
 
     let forced_x0 = PpuMode3WindowActivationState::new(
         PpuVisibleRegisters {
@@ -139,9 +156,10 @@ fn mode3_fetch_and_window_helper_contexts_keep_addressing_rules_explicit() {
         },
         registers.window_enabled(),
         true,
+        ConsoleModel::GameBoy,
     );
     assert_eq!(forced_x0.trigger_x(), Some(0));
-    assert!(!forced_x0.is_wx_166());
+    assert!(!forced_x0.wx166_defers_to_next_line());
 
     let prepared = PpuMode3PreparedWindowLine::new(true, false, true);
     assert!(prepared.wy_triggered());
@@ -150,7 +168,7 @@ fn mode3_fetch_and_window_helper_contexts_keep_addressing_rules_explicit() {
 }
 
 #[test]
-fn cgb_window_activation_does_not_treat_lcdc0_as_bg_window_disable() {
+fn window_activation_does_not_treat_lcdc0_as_bg_window_disable() {
     let visible = PpuVisibleRegisters {
         lcdc: LCDC_ENABLE_BIT | LCDC_WINDOW_ENABLE_BIT,
         wx: 7,
@@ -158,12 +176,15 @@ fn cgb_window_activation_does_not_treat_lcdc0_as_bg_window_disable() {
     };
     let latches = PpuMode3RegisterLatches::from_mmio(visible);
 
-    let activation = PpuMode3WindowActivationState::new(
-        latches.window_activation_registers(ConsoleModel::GameBoyColor),
-        visible.window_enabled(),
-        false,
-    );
+    for console_model in [ConsoleModel::GameBoy, ConsoleModel::GameBoyColor] {
+        let activation = PpuMode3WindowActivationState::new(
+            latches.window_activation_registers(console_model),
+            visible.window_enabled(),
+            false,
+            console_model,
+        );
 
-    assert!(activation.runtime_enabled());
-    assert_eq!(activation.trigger_x(), Some(0));
+        assert!(activation.runtime_enabled());
+        assert_eq!(activation.trigger_x(), Some(0));
+    }
 }

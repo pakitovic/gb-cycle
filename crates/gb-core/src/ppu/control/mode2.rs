@@ -25,8 +25,7 @@ impl Ppu {
     pub(in crate::ppu) fn current_cpu_visible_access_mode(&self) -> PpuAccessMode {
         if self.runtime.blank_frame_active && self.is_lcd_enabled() && self.line_dot != 0 {
             return self
-                .lcd_restart_phase
-                .raster_state(self.ly, self.line_dot - 1)
+                .lcd_restart_raster_state(self.line_dot - 1)
                 .map(PpuRasterState::access_mode)
                 .unwrap_or_else(|| self.current_access_mode());
         }
@@ -34,12 +33,21 @@ impl Ppu {
         self.current_access_mode()
     }
 
+    pub(in crate::ppu) fn lcd_restart_raster_state(&self, line_dot: u16) -> Option<PpuRasterState> {
+        if !self.is_restart_first_line_active() {
+            return None;
+        }
+
+        self.lcd_restart_phase
+            .raster_state(self.ly, line_dot, self.current_mode0_start_dot())
+    }
+
     pub(in crate::ppu) fn current_raster_state(&self) -> PpuRasterState {
         if !self.is_lcd_enabled() {
             return PpuRasterState::Disabled;
         }
 
-        if let Some(raster_state) = self.lcd_restart_phase.raster_state(self.ly, self.line_dot) {
+        if let Some(raster_state) = self.lcd_restart_raster_state(self.line_dot) {
             return raster_state;
         }
 
@@ -230,10 +238,7 @@ impl Ppu {
     pub(in crate::ppu) fn mode2_scan_tick_due(&self) -> bool {
         self.is_lcd_enabled()
             && self.ly < VISIBLE_SCANLINES
-            && self
-                .lcd_restart_phase
-                .raster_state(self.ly, self.line_dot)
-                .is_none()
+            && !self.is_restart_first_line_active()
             && self.line_dot != 0
             && self.line_dot <= MODE2_DOTS
             && self.line_dot.is_multiple_of(MODE2_T_CYCLES_PER_OAM_ENTRY)
@@ -300,6 +305,7 @@ impl Ppu {
             registers,
             window_enabled,
             self.runtime.bg_pipeline_state.window_force_x0_this_line,
+            self.console_model,
         )
     }
 

@@ -41,24 +41,23 @@ impl PpuLcdRestartPhase {
         matches!(self, Self::FirstLineAfterEnable) && ly == 0
     }
 
+    /// Line `0` after an LCD enable has no OAM scan: it reads as HBlank until Mode `3` starts.
     pub(in crate::ppu) const fn raster_state(
         self,
         ly: u8,
         line_dot: u16,
+        mode0_start_dot: u16,
     ) -> Option<PpuRasterState> {
         if self.is_first_line_after_enable_active(ly) {
-            let (mode, mode_dot) = if line_dot < LCD_REENABLE_LINE0_MODE3_START_DOT {
-                (PpuAccessMode::HBlank, line_dot)
-            } else if line_dot < LCD_REENABLE_LINE0_MODE0_RESTORE_DOT {
-                (
-                    PpuAccessMode::Drawing,
-                    line_dot.saturating_sub(LCD_REENABLE_LINE0_MODE3_START_DOT),
-                )
-            } else {
+            let (mode, mode_dot) = if line_dot < MODE2_DOTS {
                 (
                     PpuAccessMode::HBlank,
-                    line_dot.saturating_sub(LCD_REENABLE_LINE0_MODE0_RESTORE_DOT),
+                    line_dot.saturating_sub(LCD_REENABLE_INITIAL_LINE_DOT),
                 )
+            } else if line_dot < mode0_start_dot {
+                (PpuAccessMode::Drawing, line_dot - MODE2_DOTS)
+            } else {
+                (PpuAccessMode::HBlank, line_dot - mode0_start_dot)
             };
             Some(PpuRasterState::LcdRestartFirstLine { mode, mode_dot })
         } else {

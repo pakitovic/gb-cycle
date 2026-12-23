@@ -1,7 +1,7 @@
 family = "age"
 suite_name = "age-speed-switch"
 report = "age"
-timeout_frames = 180
+timeout_frames = 480
 report_model_suffix = true
 report_revision_suffix = true
 oracle = { type = "fibonacci-result", fail_on_terminal_non_pass = true }

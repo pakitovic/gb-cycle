@@ -677,12 +677,20 @@ impl VramDmaHBlankWindow {
         ly: u8,
         line_dot: u16,
         mode0_start_dot: u16,
+        speed_mode: CgbSpeedMode,
     ) -> Self {
         if !ppu.is_lcd_enabled() {
             return Self::LcdDisabled;
         }
 
-        if ly < 144 && matches!(ppu.mode(), PpuAccessMode::HBlank) && line_dot > mode0_start_dot + 2
+        let trigger_delay_dots = match speed_mode {
+            CgbSpeedMode::Normal => 2,
+            CgbSpeedMode::Double => 1,
+        };
+
+        if ly < 144
+            && matches!(ppu.mode(), PpuAccessMode::HBlank)
+            && line_dot > mode0_start_dot + trigger_delay_dots
         {
             Self::VisibleHBlank { ly }
         } else {
@@ -739,6 +747,7 @@ impl VramDmaRuntimeContext {
             self.ppu_ly,
             self.ppu_line_dot,
             self.ppu_mode0_start_dot,
+            self.speed_mode,
         )
     }
 

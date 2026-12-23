@@ -236,7 +236,7 @@ fn cgb_dmg_software_same_line_startnow_suppresses_wx_retrigger_but_allows_lcdc5_
 }
 
 #[test]
-fn first_window_tile_skips_the_normal_push_entry_delay() {
+fn first_window_tile_is_pushed_right_after_its_fetch() {
     let mut ppu = PpuTestRig::dmg();
     let mut vram = crate::bus::VramDomain::from_bytes(&[0; TEST_VRAM_BYTES]);
     vram.set_acquired(BusMaster::Ppu, true);
@@ -249,10 +249,12 @@ fn first_window_tile_skips_the_normal_push_entry_delay() {
     ppu.bg_pipeline_state.fetcher.tile_high = 0x33;
 
     assert!(!ppu.advance_bg_fetcher(&VramBusView::new(BusMaster::Ppu, &mut vram)));
-    assert_eq!(ppu.bg_pipeline_state.fetcher.stage, PpuBgFetcherStage::Push);
-    assert!(ppu.bg_pipeline_state.push.pending);
+    assert_eq!(
+        ppu.bg_pipeline_state.fetcher.stage,
+        PpuBgFetcherStage::TileIndex
+    );
+    assert!(!ppu.bg_pipeline_state.push.pending);
     assert_eq!(ppu.bg_pipeline_state.push.entry_delay_remaining, 0);
-    assert!(ppu.bg_pipeline_state.push.just_activated_window_tile);
     assert!(
         !ppu.bg_pipeline_state
             .fetcher
@@ -345,7 +347,6 @@ fn wx_zero_starts_after_first_visible_scx_discard_dot() {
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Priming;
 
     let transfer_dot = ppu.advance_mode3_output_phase();
-    ppu.maybe_apply_wx0_shortening_after_transfer_dot(transfer_dot);
 
     assert_eq!(
         transfer_dot.kind,
@@ -359,27 +360,6 @@ fn wx_zero_starts_after_first_visible_scx_discard_dot() {
         ppu.bg_pipeline_state.fetcher.source,
         PpuBgFetcherSource::Window
     );
-}
-
-#[test]
-fn wx_zero_last_scx_discard_shortening_is_applied_from_the_served_transfer_dot() {
-    let mut ppu = PpuTestRig::dmg();
-    ppu.visible_registers.lcdc = 0xF1;
-    ppu.visible_registers.wx = 0;
-    ppu.pipeline_registers = ppu.visible_registers;
-    ppu.ly = 0;
-    ppu.line_dot = MODE2_DOTS + MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT + 2;
-    ppu.bg_pipeline_state.window_wy_latch = true;
-    ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT + 3;
-    ppu.bg_pipeline_state.startup_fifo_placeholders = 1;
-    ppu.bg_pipeline_state.initial_scx_discard = 3;
-    ppu.bg_pipeline_state.scx_discard_remaining = 1;
-    ppu.bg_pipeline_state.current_transfer_x = 0;
-    let transfer_dot = ppu.advance_mode3_output_phase();
-    ppu.maybe_apply_wx0_shortening_after_transfer_dot(transfer_dot);
-
-    assert_eq!(ppu.bg_pipeline_state.mode0_start_dot, MODE0_START_DOT + 2);
-    assert!(!ppu.bg_pipeline_state.window_started_this_line);
 }
 
 #[test]
@@ -818,47 +798,59 @@ fn same_scanline_window_restart_advances_to_the_next_internal_row() {
     );
 }
 
+fn window_line_mode0_start_dot(mut ppu: PpuTestRig, lcdc: u8, wx: u8, scx: u8, line: u8) -> u16 {
+    ppu.apply_startup_state(PpuStartupState {
+        lcdc,
+        stat: 0x82,
+        scy: 0x00,
+        scx,
+        ly: 0x00,
+        lyc: 0x00,
+        bgp: 0x00,
+        wy: 0x00,
+        wx,
+        obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
+    });
+    if line != 0 {
+        ppu.advance_until_line_start(line);
+    }
+    ppu.advance_until_hblank();
+    ppu.snapshot().mode0_start_dot
+}
+
+/// Expected values from AGE `stat-mode-window`.
 #[test]
-fn wx_zero_with_scx_discard_shortens_window_start_timing_by_one_dot() {
-    let mut wx_zero = PpuTestRig::dmg();
-    wx_zero.write_bg_tile_row(0, 0, 0x55, 0x33);
-    wx_zero.write_window_tilemap_entry(0, 0, 0);
-    wx_zero.apply_startup_state(PpuStartupState {
-        lcdc: 0xF1,
-        stat: 0x82,
-        scy: 0x00,
-        scx: 0x03,
-        ly: 0x00,
-        lyc: 0x00,
-        bgp: 0x00,
-        wy: 0x00,
-        wx: 0x00,
-        obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
-    });
+fn window_activation_costs_six_dots_and_wx_zero_with_scx_one_more() {
+    for lcdc in [0xF1, 0xF0] {
+        for scx in 0..8 {
+            let without_window = MODE0_START_DOT + u16::from(scx);
 
-    let mut wx_seven = PpuTestRig::dmg();
-    wx_seven.write_bg_tile_row(0, 0, 0x55, 0x33);
-    wx_seven.write_window_tilemap_entry(0, 0, 0);
-    wx_seven.apply_startup_state(PpuStartupState {
-        lcdc: 0xF1,
-        stat: 0x82,
-        scy: 0x00,
-        scx: 0x03,
-        ly: 0x00,
-        lyc: 0x00,
-        bgp: 0x00,
-        wy: 0x00,
-        wx: 0x07,
-        obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
-    });
+            assert_eq!(
+                window_line_mode0_start_dot(PpuTestRig::dmg(), lcdc, 7, scx, 1),
+                without_window + 6,
+                "WX=7 LCDC={lcdc:02X} SCX={scx}"
+            );
+            assert_eq!(
+                window_line_mode0_start_dot(PpuTestRig::dmg(), lcdc, 0, scx, 1),
+                without_window + 6 + u16::from(scx != 0),
+                "WX=0 LCDC={lcdc:02X} SCX={scx}"
+            );
+        }
+    }
+}
 
-    wx_zero.advance_until_hblank();
-    wx_seven.advance_until_hblank();
-
-    assert_eq!(
-        wx_zero.snapshot().mode0_start_dot + 1,
-        wx_seven.snapshot().mode0_start_dot
-    );
+/// Expected values from AGE `stat-mode-window`.
+#[test]
+fn dmg_wx_166_lines_start_inside_the_window_without_extra_dots() {
+    for line in 1..5 {
+        for scx in 0..8 {
+            assert_eq!(
+                window_line_mode0_start_dot(PpuTestRig::dmg(), 0xF1, 166, scx, line),
+                MODE0_START_DOT + u16::from(scx),
+                "line {line} SCX={scx}"
+            );
+        }
+    }
 }
 
 #[test]

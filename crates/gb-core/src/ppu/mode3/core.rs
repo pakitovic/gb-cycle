@@ -42,6 +42,7 @@ impl Ppu {
                 let mode3_start_scx = self.mode3_register_latches().mode3_start_scx();
                 let current_obj_height = self.mode3_register_latches().current_obj_height();
                 self.runtime.bg_pipeline_state.start_line(mode3_start_scx);
+                self.maybe_start_line_inside_window();
                 self.runtime.obj_pipeline_state.mode3_line_start_obj_height = current_obj_height;
             });
         }
@@ -114,7 +115,8 @@ impl Ppu {
                     self.maybe_apply_pending_dmg_live_wx_trigger_glitch(output_dot);
                     self.maybe_apply_pending_dmg_previsible_wx_carry(output_dot, vram);
                 }
-                self.maybe_apply_wx0_shortening_after_transfer_dot(output_dot);
+                self.maybe_expire_dmg_previsible_wx_retarget();
+                self.maybe_expire_pending_dmg_live_wx_trigger_glitch();
                 let _ = self.maybe_start_window_after_transfer_dot(output_dot);
                 if dmg_software_contract {
                     self.maybe_apply_pending_cgb_previsible_wx_phase_repaint(vram);

@@ -2,7 +2,7 @@ use super::*;
 
 impl Ppu {
     pub(in crate::ppu) fn prepare_visible_scanline_state(&mut self) {
-        if self.line_dot != 1 || self.ly >= VISIBLE_SCANLINES {
+        if self.line_dot != self.line_entry_dot() + 1 || self.ly >= VISIBLE_SCANLINES {
             return;
         }
 
@@ -20,6 +20,14 @@ impl Ppu {
             window_lcdc5_latch,
             prepared_line.force_x0_this_line(),
         );
+    }
+
+    fn line_entry_dot(&self) -> u16 {
+        if self.is_restart_first_line_active() {
+            LCD_REENABLE_INITIAL_LINE_DOT
+        } else {
+            0
+        }
     }
 
     pub(in crate::ppu) fn live_lyc_coincidence(&self) -> bool {
@@ -98,7 +106,7 @@ impl Ppu {
     }
 
     fn regular_line_dot0_compare_window(&self) -> bool {
-        self.line_dot == 0 && self.ly != TOTAL_SCANLINES - 1
+        self.line_dot == self.line_entry_dot() && self.ly != TOTAL_SCANLINES - 1
     }
 
     pub(in crate::ppu) fn lyc_coincidence_for_readback(&self) -> bool {
@@ -185,10 +193,7 @@ impl Ppu {
         let lcd_restart_first_line = self
             .lcd_restart_phase
             .is_first_line_after_enable_active(self.ly);
-        if lcd_restart_first_line
-            && (self.line_dot < LCD_REENABLE_LINE0_MODE3_START_DOT
-                || self.line_dot < self.lcd_reenable_line0_mode0_irq_dot())
-        {
+        if lcd_restart_first_line && self.line_dot < self.lcd_reenable_line0_mode0_irq_dot() {
             return PpuAccessMode::Drawing;
         }
 
@@ -236,13 +241,13 @@ impl Ppu {
     }
 
     fn lcd_reenable_line0_mode0_irq_dot(&self) -> u16 {
-        if self.console_model.is_dmg_family() {
-            return DMG_LCD_REENABLE_LINE0_MODE0_IRQ_DOT + u16::from(self.scx & 0x07);
-        }
+        let delay_dots = if self.console_model.is_dmg_family() {
+            DMG_LCD_RESTART_MODE0_STAT_IRQ_DELAY_DOTS
+        } else {
+            CGB_MODE0_STAT_IRQ_DELAY_DOTS
+        };
 
-        LCD_REENABLE_LINE0_MODE0_RESTORE_DOT
-            + CGB_MODE0_STAT_IRQ_DELAY_DOTS
-            + u16::from(self.scx & 0x07)
+        self.current_mode0_start_dot() + delay_dots
     }
 
     fn mode0_stat_irq_edge_hidden_from_same_cycle_cpu_if(&self) -> bool {
@@ -282,18 +287,26 @@ impl Ppu {
         }
     }
 
+    fn mode2_stat_pretrigger_dots(&self) -> u16 {
+        if self.runtime.stat_state.cpu_double_speed {
+            DOUBLE_SPEED_MODE2_STAT_PRETRIGGER_DOTS
+        } else {
+            MODE2_STAT_PRETRIGGER_DOTS
+        }
+    }
+
     fn ordinary_mode2_stat_pretrigger_source(&self) -> bool {
         self.stat_interrupt_enable & STAT_MODE2_INTERRUPT_ENABLE_BIT != 0
             && self.is_lcd_enabled()
             && self.ly + 1 < VISIBLE_SCANLINES
-            && self.line_dot + 4 >= self.current_scanline_length()
+            && self.line_dot + self.mode2_stat_pretrigger_dots() >= self.current_scanline_length()
     }
 
     fn ordinary_mode2_stat_pretrigger_edge(&self) -> bool {
         self.stat_interrupt_enable & STAT_MODE2_INTERRUPT_ENABLE_BIT != 0
             && self.is_lcd_enabled()
             && self.ly + 1 < VISIBLE_SCANLINES
-            && self.line_dot + 4 == self.current_scanline_length()
+            && self.line_dot + self.mode2_stat_pretrigger_dots() == self.current_scanline_length()
     }
 
     fn mode2_vblank_entry_stat_pretrigger_dots(&self) -> Option<u16> {
@@ -441,7 +454,7 @@ impl Ppu {
             && self.is_lcd_enabled()
             && self.ly + 1 == VISIBLE_SCANLINES
             && self.current_access_mode() == PpuAccessMode::HBlank
-            && self.line_dot + 4 >= self.current_scanline_length()
+            && self.line_dot + self.mode2_stat_pretrigger_dots() >= self.current_scanline_length()
     }
 
     pub(crate) fn dmg_mode2_vblank_entry_interrupt_service_deferred(&self) -> bool {
@@ -450,7 +463,7 @@ impl Ppu {
             && self.is_lcd_enabled()
             && self.ly + 1 == VISIBLE_SCANLINES
             && self.current_access_mode() == PpuAccessMode::HBlank
-            && self.line_dot + 4 >= self.current_scanline_length()
+            && self.line_dot + self.mode2_stat_pretrigger_dots() >= self.current_scanline_length()
     }
 
     pub(in crate::ppu) fn compute_stat_irq_line(&self, quirk_active: bool) -> bool {
@@ -463,7 +476,7 @@ impl Ppu {
         }
 
         let new_line = self.compute_stat_irq_line(quirk_active);
-        if self.line_dot != 0 {
+        if self.line_dot != self.line_entry_dot() {
             self.runtime.stat_state.dot0_lyc_stat_irq_edge_pending = false;
         }
         let line_153_lyc0_pretrigger_request = !self.runtime.stat_state.irq_line
@@ -531,16 +544,14 @@ impl Ppu {
         self.runtime.interrupts_awaiting_next_dot = 0;
     }
 
-    /// Holds the requests that this dot raised until the next one. CGB-family mode and VBlank interrupts reach `IF` one dot after the PPU event; `already_pending` keeps the requests that were published before the dot ran. The `LYC` comparator edges at the start of a line and on line `153` are already in `IF` on their own dot.
+    /// Holds the requests that this dot raised until the next one. At normal speed, CGB-family interrupts reach `IF` one dot after the PPU event; at double speed they are in `IF` on their own dot. `already_pending` keeps the requests that were published before the dot ran. The `LYC = 0` edge on line `153` is already in `IF` on its own dot.
     pub(in crate::ppu) fn hold_cgb_interrupts_until_next_dot(&mut self, already_pending: u8) {
-        if !self.console_model.is_cgb_family() {
+        if !self.console_model.is_cgb_family() || self.runtime.stat_state.cpu_double_speed {
             return;
         }
 
         let mut published = already_pending;
-        if self.dot0_lyc_stat_irq_edge_is_cancellable()
-            || self.line_153_lyc0_stat_irq_pretrigger_source()
-        {
+        if self.line_153_lyc0_stat_irq_pretrigger_source() {
             published |= PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
         }
 

@@ -263,24 +263,21 @@ fn lcd_reenable_first_line_skips_mode2_and_enters_mode3_late() {
     assert_eq!(restart.mode_dot, 0);
     assert_eq!(restart.mode2_scanned_entries, 0);
 
-    ppu.tick_n(u64::from(LCD_REENABLE_LINE0_MODE3_START_DOT - 1));
+    ppu.tick_n(u64::from(MODE2_DOTS - 1 - LCD_REENABLE_INITIAL_LINE_DOT));
 
     let line0_mode0_tail = ppu.snapshot();
-    assert_eq!(
-        line0_mode0_tail.line_dot,
-        LCD_REENABLE_LINE0_MODE3_START_DOT - 1
-    );
+    assert_eq!(line0_mode0_tail.line_dot, MODE2_DOTS - 1);
     assert_eq!(line0_mode0_tail.mode, PpuAccessMode::HBlank);
     assert_eq!(
         line0_mode0_tail.mode_dot,
-        LCD_REENABLE_LINE0_MODE3_START_DOT - 1
+        MODE2_DOTS - 1 - LCD_REENABLE_INITIAL_LINE_DOT
     );
     assert_eq!(line0_mode0_tail.mode2_scanned_entries, 0);
 
     ppu.tick();
 
     let first_mode3_dot = ppu.snapshot();
-    assert_eq!(first_mode3_dot.line_dot, LCD_REENABLE_LINE0_MODE3_START_DOT);
+    assert_eq!(first_mode3_dot.line_dot, MODE2_DOTS);
     assert_eq!(first_mode3_dot.mode, PpuAccessMode::Drawing);
     assert_eq!(first_mode3_dot.mode_dot, 0);
     assert_eq!(first_mode3_dot.mode2_scanned_entries, 0);
@@ -392,7 +389,7 @@ fn first_frame_after_lcd_reenable_stays_visibly_blank_while_the_raster_runs() {
         PpuVisibleOutputState::ForcedBlank
     );
     assert!(first_blank_line.blank_frame_active);
-    assert_eq!(first_blank_line.visible_pixels_output, 153);
+    assert_eq!(first_blank_line.visible_pixels_output, 160);
     assert_eq!(&first_blank_line.current_scanline_pixels[..8], &[0; 8]);
 
     ppu.advance_until_next_frame_start();
@@ -409,4 +406,22 @@ fn first_frame_after_lcd_reenable_stays_visibly_blank_while_the_raster_runs() {
     let visible_line = ppu.snapshot();
     assert_eq!(visible_line.visible_output, PpuVisibleOutputState::Driving);
     assert_eq!(&visible_line.current_scanline_pixels[..8], &[2; 8]);
+}
+
+#[test]
+fn lcd_enable_takes_effect_one_dot_later_at_double_speed() {
+    for (double_speed, delay_t_cycles) in [
+        (false, CPU_LCDC_ENABLE_EFFECT_DELAY_T_CYCLES),
+        (true, DOUBLE_SPEED_CPU_LCDC_ENABLE_EFFECT_DELAY_T_CYCLES),
+    ] {
+        let mut ppu = cgb_lcd_rig(0x11, 0x00, 0x00, 0x00, 0xFC);
+        ppu.set_cpu_double_speed(double_speed);
+        ppu.write_register_with_source(0xFF40, 0x91, PpuRegisterWriteSource::CpuMmioCommit);
+
+        ppu.tick_n(u64::from(delay_t_cycles) - 1);
+        assert!(!ppu.is_lcd_enabled(), "double_speed={double_speed}");
+
+        ppu.tick();
+        assert!(ppu.is_lcd_enabled(), "double_speed={double_speed}");
+    }
 }
