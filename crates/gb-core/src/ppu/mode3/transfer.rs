@@ -6,10 +6,7 @@ impl Ppu {
         plan: Mode3TransferServicePlan,
         vram: &VramBusView<'_>,
     ) -> Mode3TransferDot {
-        if self.console_model.is_dmg_family()
-            || self.console_model.is_cgb_family()
-                && self.operating_mode.uses_dmg_software_contract()
-        {
+        if self.console_model.is_dmg_family() {
             self.apply_pending_dmg_window_lcdc4_output_repaint(vram);
         }
         let pixel = self.take_transfer_service_bg_pixel(plan);
@@ -77,6 +74,7 @@ impl Ppu {
         let _ = pixel
             .expect("startup scx discard must consume one effective BG FIFO slot before output");
         self.runtime.bg_pipeline_state.scx_discard_remaining -= 1;
+        self.record_cgb_hidden_pixel_drop();
         Mode3TransferDot::served(plan.result_kind, true)
     }
 
@@ -88,6 +86,7 @@ impl Ppu {
         let _ =
             pixel.expect("pre-visible startup transfer must consume one effective BG FIFO slot");
         self.runtime.bg_pipeline_state.current_transfer_x += 1;
+        self.record_cgb_hidden_pixel_drop();
         Mode3TransferDot::served(plan.result_kind, false)
     }
 
@@ -98,6 +97,7 @@ impl Ppu {
     ) -> Mode3TransferDot {
         let _ = pixel.expect("hidden transfer must consume one effective BG FIFO slot");
         self.runtime.bg_pipeline_state.current_transfer_x += 1;
+        self.record_cgb_hidden_pixel_drop();
         let _ = self.pop_obj_fifo_pixel();
         Mode3TransferDot::served(plan.result_kind, false)
     }
@@ -176,6 +176,7 @@ impl Ppu {
                 dmg_bg_forced_white,
             );
             self.consume_dmg_bgp_cpu_commit_bg_visible_hold(output_pixel);
+            self.record_visible_pixel_line_dot(visible_x_index);
         }
         if dmg_family
             || self.console_model.is_cgb_family()
@@ -234,6 +235,17 @@ impl Ppu {
             }
             return Some(BgOutputPixel::new(pixel.color, cgb_bg_attrs));
         };
+        if self.uses_cgb_fetch_timeline() {
+            self.runtime.panel.current_scanline_bg_dot_contexts[visible_x] =
+                Some(PpuRecentBgDotContext {
+                    source: cached.cached.source,
+                    fetch_x: cached.cached.fetch_x,
+                    pixel_index: cached.pixel_index,
+                    tile_index: cached.cached.tile_index,
+                });
+            let color = self.cgb_fetch_timeline_pixel(cached.cached, cached.pixel_index, vram);
+            return Some(BgOutputPixel::new(color, None));
+        }
         cgb_bg_attrs = cached.cached.cgb_bg_attrs;
         let visible_tile2_scy_tilemap_override = self
             .compute_startup_visible_tile2_scy_tilemap_retarget_pixel(
@@ -368,34 +380,6 @@ impl Ppu {
         pixel_index: u8,
         vram: &VramBusView<'_>,
     ) -> Option<u8> {
-        if self.console_model.is_cgb_family()
-            && self.operating_mode.uses_dmg_software_contract()
-            && matches!(
-                cached.origin,
-                BgCachedSliceOrigin::StartupContinuation(BgStartupContinuationSlice::VisibleTile2)
-            )
-        {
-            if !self
-                .runtime
-                .bg_pipeline_state
-                .cgb_dmg_scy_startup_retarget_active
-            {
-                return None;
-            }
-
-            let retarget = self
-                .scy_obj_phase_policy()?
-                .cgb_dmg_software_startup_visible_tile2_tilemap_retarget(self.ly, pixel_index)?;
-
-            return Some(self.read_startup_visible_tile2_scy_retargeted_pixel(
-                cached,
-                pixel_index,
-                retarget.tilemap_row_delta,
-                retarget.tiledata_row_delta,
-                vram,
-            ));
-        }
-
         self.runtime.bg_pipeline_state.startup_scy_tiledata_latch?;
 
         if !matches!(
@@ -525,34 +509,6 @@ impl Ppu {
         pixel_index: u8,
         vram: &VramBusView<'_>,
     ) -> Option<u8> {
-        if self.console_model.is_cgb_family()
-            && self.operating_mode.uses_dmg_software_contract()
-            && matches!(
-                cached.origin,
-                BgCachedSliceOrigin::StartupContinuation(BgStartupContinuationSlice::VisibleTile3)
-            )
-        {
-            if !self
-                .runtime
-                .bg_pipeline_state
-                .cgb_dmg_scy_startup_retarget_active
-            {
-                return None;
-            }
-
-            let retarget = self
-                .scy_obj_phase_policy()?
-                .cgb_dmg_software_startup_visible_tile3_tilemap_retarget(self.ly, pixel_index)?;
-
-            return Some(self.read_startup_visible_tile2_scy_retargeted_pixel(
-                cached,
-                pixel_index,
-                retarget.tilemap_row_delta,
-                retarget.tiledata_row_delta,
-                vram,
-            ));
-        }
-
         self.runtime.bg_pipeline_state.startup_scy_tiledata_latch?;
 
         if !matches!(

@@ -89,6 +89,16 @@ impl Ppu {
         let previous_visible = self.visible_palette_register_value(register);
         self.write_palette_register_storage(register, value);
 
+        if self.uses_cgb_compatibility_rgb555_adapter() {
+            if self
+                .dmg_palette_conflict_retroactive_pixels(register)
+                .is_some()
+            {
+                self.apply_cgb_palette_write_to_pipeline_lead(register, value);
+            }
+            return;
+        }
+
         let Some(plan) = self.plan_dmg_palette_write(register, previous_visible, value, source)
         else {
             return;
@@ -897,16 +907,7 @@ impl Ppu {
 
         if desired_onset_x > visible_pixels_output {
             let hold_pixels = desired_onset_x.saturating_sub(visible_pixels_output);
-            if self.uses_cgb_compatibility_rgb555_adapter()
-                && previous_visible == 0x00
-                && value == 0xFF
-                && visible_pixels_output >= 140
-            {
-                self.set_dmg_bgp_cpu_commit_output_override(None, 0);
-                self.start_dmg_bgp_cpu_commit_bg_visible_hold(previous_visible, hold_pixels, value);
-            } else {
-                self.set_dmg_bgp_cpu_commit_output_override(Some(previous_visible), hold_pixels);
-            }
+            self.set_dmg_bgp_cpu_commit_output_override(Some(previous_visible), hold_pixels);
         } else {
             self.set_dmg_bgp_cpu_commit_output_override(Some(value), 1);
         }
@@ -971,7 +972,7 @@ impl Ppu {
         const EARLY_WRITE1_ONSETS: [u8; 19] =
             [0, 8, 9, 10, 11, 12, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 8, 9, 10];
 
-        let onset = match write_index {
+        match write_index {
             0 if sprite_x < EARLY_WRITE0_ONSETS.len() => Some(EARLY_WRITE0_ONSETS[sprite_x]),
             1 if sprite_x < EARLY_WRITE1_ONSETS.len() => Some(EARLY_WRITE1_ONSETS[sprite_x]),
             2..=5 => self
@@ -984,20 +985,6 @@ impl Ppu {
                     _ => unreachable!(),
                 }),
             _ => None,
-        }?;
-
-        Some(self.adjust_cgb_dmg_software_single_left_sprite_bgp_onset(write_index, onset))
-    }
-
-    fn adjust_cgb_dmg_software_single_left_sprite_bgp_onset(
-        &self,
-        write_index: usize,
-        onset: u8,
-    ) -> u8 {
-        if self.uses_cgb_compatibility_rgb555_adapter() && matches!(write_index, 1 | 3 | 4) {
-            onset.saturating_sub(1)
-        } else {
-            onset
         }
     }
 
@@ -1016,7 +1003,7 @@ impl Ppu {
         let sprite_x = self.mode2_scan_state.selected_sprite(0)?.x;
         // The second write on the same scanline exposes a short transient seam
         // before the final palette reaches the left-edge boundary.
-        let (mut transient_start_x, final_onset_x) = match sprite_x {
+        let (transient_start_x, final_onset_x) = match sprite_x {
             7 => (5, 12),
             8..=14 => (sprite_x.saturating_sub(2), sprite_x.saturating_sub(1)),
             15 => (12, 12),
@@ -1026,18 +1013,6 @@ impl Ppu {
         let final_onset_x = match sprite_x {
             14 => 12,
             _ => final_onset_x,
-        };
-        let final_onset_x = if self.uses_cgb_compatibility_rgb555_adapter() {
-            match sprite_x {
-                7..=13 => final_onset_x.saturating_sub(1),
-                14 | 15 => {
-                    transient_start_x = 11;
-                    11
-                }
-                _ => final_onset_x,
-            }
-        } else {
-            final_onset_x
         };
 
         Some((transient_start_x, final_onset_x))
@@ -1061,15 +1036,6 @@ impl Ppu {
         let sprite_x = self.mode2_scan_state.selected_sprite(0)?.x as usize;
         if sprite_x == 0 {
             return Some(visible_pixels_output.saturating_sub(4));
-        }
-        if self.uses_cgb_compatibility_rgb555_adapter() {
-            const CGB_DMG_SOFTWARE_LATE_BLACK_PULSE_ONSETS: [u8; 18] = [
-                150, 147, 148, 149, 150, 151, 151, 151, 150, 151, 152, 153, 154, 155, 155, 155,
-                150, 151,
-            ];
-            return CGB_DMG_SOFTWARE_LATE_BLACK_PULSE_ONSETS
-                .get(sprite_x)
-                .copied();
         }
         const LATE_BLACK_PULSE_ONSETS: [u8; 18] = [
             150, 147, 148, 149, 150, 151, 151, 151, 150, 151, 152, 153, 154, 155, 155, 155, 156,

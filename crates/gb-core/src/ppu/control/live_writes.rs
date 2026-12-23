@@ -3,7 +3,7 @@ use super::*;
 impl Ppu {
     pub(in crate::ppu) fn pixel_pipeline_bgp(&self) -> u8 {
         let latches = self.mode3_register_latches();
-        if !self.uses_dmg_palette_live_write_model() {
+        if self.console_model.is_cgb_family() || !self.uses_dmg_palette_live_write_model() {
             return latches.visible().bgp;
         }
 
@@ -61,8 +61,7 @@ impl Ppu {
         &mut self,
         write_context: PpuMode3LiveRegisterWriteContext,
     ) {
-        if !self.operating_mode.uses_dmg_software_contract()
-            || !write_context.lcdc_changed(LCDC_BG_TILE_MAP_BIT)
+        if !self.console_model.is_dmg_family() || !write_context.lcdc_changed(LCDC_BG_TILE_MAP_BIT)
         {
             return;
         }
@@ -78,12 +77,9 @@ impl Ppu {
 
         let current_bg_tilemap_select = write_context.current_lcdc() & LCDC_BG_TILE_MAP_BIT != 0;
         let phase_table = policy.observed_lcdc3_phase_table();
-        let decision = if self.console_model.is_cgb_family() {
-            phase_table.cgb_dmg_software_live_write_decision(write_index, current_bg_tilemap_select)
-        } else {
+        let Some(decision) =
             phase_table.live_write_decision(write_index, current_bg_tilemap_select)
-        };
-        let Some(decision) = decision else {
+        else {
             return;
         };
         if decision.clear_visible_tile2_live_refetch {
@@ -107,36 +103,15 @@ impl Ppu {
         &mut self,
         write_context: PpuMode3LiveRegisterWriteContext,
     ) {
-        if !(self.console_model.is_dmg_family()
-            || self.console_model.is_cgb_family()
-                && self.operating_mode.uses_dmg_software_contract())
+        if !self.console_model.is_dmg_family()
             || !write_context.lcdc_changed(LCDC_BG_WINDOW_TILE_DATA_BIT)
         {
             return;
         }
 
-        if self.console_model.is_cgb_family()
-            && self.operating_mode.uses_dmg_software_contract()
-            && write_context.previous_lcdc() & LCDC_BG_WINDOW_TILE_DATA_BIT == 0
-            && write_context.current_lcdc() & LCDC_BG_WINDOW_TILE_DATA_BIT != 0
-            && self.current_window_line_counter() >= 24
-        {
-            self.runtime
-                .bg_pipeline_state
-                .apply_dmg_lcdc4_output_override_to_window_seam_slices_up_to(
-                    BgTileDataSelect::Signed8800,
-                    self.bg_pipeline_state.fetcher.fetch_x,
-                );
-            self.runtime.panel.pending_dmg_window_lcdc4_output_repaint =
-                Some(BgTileDataSelect::Signed8800);
-        }
-
         if write_context.previous_lcdc() & LCDC_BG_WINDOW_TILE_DATA_BIT != 0
             && write_context.current_lcdc() & LCDC_BG_WINDOW_TILE_DATA_BIT == 0
-            && (self.current_window_line_counter() >= 24
-                || self.console_model.is_cgb_family()
-                    && self.operating_mode.uses_dmg_software_contract()
-                    && self.current_window_line_counter() >= 16)
+            && self.current_window_line_counter() >= 24
         {
             self.runtime
                 .bg_pipeline_state
@@ -158,15 +133,8 @@ impl Ppu {
         };
 
         let phase_table = policy.observed_lcdc4_phase_table();
-        let override_decision = if self.console_model.is_cgb_family()
-            && self.operating_mode.uses_dmg_software_contract()
-        {
-            phase_table.cgb_dmg_software_startup_override_for_target_select(target_select, self.ly)
-        } else {
-            phase_table.startup_override_for_target_select(target_select)
-        };
-
-        let Some(override_decision) = override_decision else {
+        let Some(override_decision) = phase_table.startup_override_for_target_select(target_select)
+        else {
             return;
         };
 
@@ -246,6 +214,17 @@ impl Ppu {
             return;
         }
 
+        let bg_enabled = write_context.current_lcdc() & LCDC_BG_ENABLE_BIT != 0;
+        if self.console_model.is_cgb_family() {
+            let affected = self.visible_pixels_output_within_dots(CGB_LCDC_BG_ENABLE_LEAD_DOTS);
+            self.repaint_dmg_lcdc0_panel_range(
+                affected.start as u8,
+                affected.end as u8,
+                bg_enabled,
+            );
+            return;
+        }
+
         let write_index = self
             .runtime
             .panel
@@ -257,12 +236,7 @@ impl Ppu {
             return;
         };
         let onset_table = policy.observed_lcdc0_onset_table();
-        let onset_visible_x = if self.console_model.is_cgb_family() {
-            onset_table.cgb_dmg_software_onset_visible_x(write_index)
-        } else {
-            onset_table.onset_visible_x(write_index)
-        };
-        let Some(onset_visible_x) = onset_visible_x else {
+        let Some(onset_visible_x) = onset_table.onset_visible_x(write_index) else {
             return;
         };
         let previous_bg_enabled = write_context.previous_lcdc() & LCDC_BG_ENABLE_BIT != 0;
@@ -275,7 +249,6 @@ impl Ppu {
             return;
         }
 
-        let bg_enabled = write_context.current_lcdc() & LCDC_BG_ENABLE_BIT != 0;
         self.repaint_dmg_lcdc0_panel_range(onset_visible_x, visible_pixels_output, bg_enabled);
         self.start_dmg_lcdc0_bg_enable_visible_hold(previous_bg_enabled, 0);
     }

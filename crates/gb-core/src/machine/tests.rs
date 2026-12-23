@@ -3611,3 +3611,41 @@ fn dmg_family_custom_boot_uses_the_boot_rom_raster_handoff_only_on_dmg0() {
         assert_eq!((ppu.ly, ppu.line_dot), expected);
     }
 }
+
+#[test]
+fn dmg_palette_writes_commit_one_t_cycle_later_only_up_to_cgb_c_at_normal_speed() {
+    use super::step::ppu_mmio_commit_delay_t_cycles;
+    use crate::model::HardwareRevision;
+
+    let delay = |address, revision, speed| {
+        ppu_mmio_commit_delay_t_cycles(address, revision, ConsoleModel::GameBoyColor, speed)
+    };
+    for address in 0xFF47..=0xFF49 {
+        for (revision, expected) in [
+            (HardwareRevision::CpuCgb0, 1),
+            (HardwareRevision::CpuCgbC, 1),
+            (HardwareRevision::CpuCgbD, 0),
+            (HardwareRevision::CpuCgbE, 0),
+        ] {
+            assert_eq!(delay(address, revision, CgbSpeedMode::Normal), expected);
+            assert_eq!(delay(address, revision, CgbSpeedMode::Double), 0);
+        }
+        assert_eq!(
+            ppu_mmio_commit_delay_t_cycles(
+                address,
+                HardwareRevision::DmgCpuC,
+                ConsoleModel::GameBoy,
+                CgbSpeedMode::Normal,
+            ),
+            0
+        );
+    }
+    assert_eq!(
+        delay(0xFF45, HardwareRevision::CpuCgbE, CgbSpeedMode::Normal),
+        1
+    );
+    assert_eq!(
+        delay(0xFF40, HardwareRevision::CpuCgbC, CgbSpeedMode::Normal),
+        0
+    );
+}

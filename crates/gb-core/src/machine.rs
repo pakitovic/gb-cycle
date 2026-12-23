@@ -347,7 +347,7 @@ impl<S: TraceSink> Machine<S> {
             cpu: CpuCore::new(console_model),
             bus: Bus::new_with_revision_and_operating_mode(console_model, revision, operating_mode),
             apu: Apu::new_with_revision(console_model, revision),
-            ppu: Ppu::new(console_model),
+            ppu: Ppu::new_with_revision(console_model, revision),
             dma: DmaController::new(console_model),
             timer: Timer::new(console_model),
             serial: Serial::new_with_operating_mode(console_model, operating_mode),
