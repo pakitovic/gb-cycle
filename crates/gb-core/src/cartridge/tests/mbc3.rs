@@ -193,6 +193,47 @@ fn strict_validation_admits_mbc30_64kib_sram_configurations_as_explicit_variant(
 }
 
 #[test]
+fn mbc3_headers_above_2mib_rom_load_as_mbc30_regardless_of_sram() {
+    for (cartridge_type, ram_size_code, ram_len) in [
+        (0x0F, 0x00, None),
+        (0x11, 0x00, None),
+        (0x10, 0x03, Some(32 * 1024)),
+        (0x13, 0x03, Some(32 * 1024)),
+    ] {
+        let rom = build_banked_mbc3_rom(cartridge_type, 0x07, ram_size_code);
+        let report = CartridgeSlot::load(rom, &CompatibilityPolicy::strict())
+            .expect("4 MiB MBC3-family ROM should load as MBC30");
+        let Some(CartridgeDevice::Mbc3(mut cartridge)) = report.cartridge().device.clone() else {
+            panic!("expected MBC3-family cartridge");
+        };
+
+        assert_eq!(cartridge.classification.detected_name(), "MBC30");
+        assert_eq!(cartridge.variant, Mbc3Variant::Mbc30);
+        assert_eq!(cartridge.ram.as_ref().map(Vec::len), ram_len);
+
+        for bank in [0x01, 0x7F, 0x80, 0xFF] {
+            cartridge.write_rom(0x2000, bank);
+            assert_eq!(cartridge.read_rom(0x4000), bank);
+        }
+    }
+}
+
+#[test]
+fn ram_less_mbc3_at_the_2mib_limit_stays_standard() {
+    let rom = build_banked_mbc3_rom(0x11, 0x06, 0x00);
+    let report =
+        CartridgeSlot::load(rom, &CompatibilityPolicy::strict()).expect("MBC3 should load");
+    let Some(CartridgeDevice::Mbc3(mut cartridge)) = report.cartridge().device.clone() else {
+        panic!("expected MBC3 cartridge");
+    };
+
+    assert_eq!(cartridge.classification.detected_name(), "MBC3");
+    assert_eq!(cartridge.variant, Mbc3Variant::Standard);
+    cartridge.write_rom(0x2000, 0x80);
+    assert_eq!(cartridge.read_rom(0x4000), 0x01);
+}
+
+#[test]
 fn mbc30_reaches_extended_rom_banks_and_preserves_zero_to_one_translation() {
     let rom = build_banked_mbc3_rom(0x13, 0x07, 0x05);
     let report =
