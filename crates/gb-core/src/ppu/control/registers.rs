@@ -311,6 +311,10 @@ impl Ppu {
             return mode;
         }
 
+        if self.console_model.is_cgb_family() {
+            return self.cgb_vram_read_access_mode();
+        }
+
         let published_line_dot = self.line_dot.saturating_sub(1);
         self.bus_access_mode_for_line_dot(published_line_dot)
     }
