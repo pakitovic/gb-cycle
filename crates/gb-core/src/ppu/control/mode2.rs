@@ -281,56 +281,23 @@ impl Ppu {
         }
     }
 
-    pub(in crate::ppu) fn window_activation_registers(&self) -> PpuVisibleRegisters {
-        let register_latches = self.mode3_register_latches();
-        let mut registers = register_latches.window_activation_registers(self.console_model);
-        if self.console_model.is_dmg_family()
-            && self.runtime.bg_pipeline_state.visible_pixels_output == 0
-            && !self.runtime.bg_pipeline_state.window_started_this_line
-            && register_latches.visible().wx < 8
-            && register_latches.visible().wx != register_latches.pipeline().wx
-        {
-            registers.wx = register_latches.visible().wx;
-        }
-        if self.console_model.is_dmg_family()
-            && self
-                .runtime
-                .bg_pipeline_state
-                .dmg_window_restart
-                .previsible_wx_cancel_uses_visible_wx_once
-        {
-            registers.wx = register_latches.visible().wx;
-        }
-        registers
-    }
-
     pub(in crate::ppu) fn window_activation_state(&self) -> PpuMode3WindowActivationState {
-        let registers = self.window_activation_registers();
-        let window_enabled = if self.console_model.is_cgb_family() {
-            self.runtime.bg_pipeline_state.window_lcdc5_latch
-        } else {
-            registers.window_enabled()
-        };
-
         PpuMode3WindowActivationState::new(
-            registers,
-            window_enabled,
-            self.runtime.bg_pipeline_state.window_force_x0_this_line,
+            self.window_comparator_wx(),
+            self.window_comparator_enabled(),
+            self.runtime.bg_pipeline_state.window_wx0_match == Some(true),
             self.console_model,
         )
     }
 
     pub(in crate::ppu) fn mode3_window_policy(&self) -> PpuMode3WindowPolicy {
-        let visible_registers = self.mode3_register_latches().visible();
-        let fetcher_window_enabled = if self.console_model.is_cgb_family() {
-            self.runtime.bg_pipeline_state.window_lcdc5_latch
-        } else {
-            visible_registers.window_enabled()
-        };
+        let activation = self.window_activation_state();
+        // The fetcher follows the committed `LCDC.5`. A window that starts on a write that has not committed yet must not be dropped for it.
+        let fetcher_window_enabled = activation.runtime_enabled()
+            || self.mode3_register_latches().visible().window_enabled();
 
         PpuMode3WindowPolicy::new(
-            visible_registers,
-            self.window_activation_state(),
+            activation,
             fetcher_window_enabled,
             self.runtime.bg_pipeline_state.window_wy_latch,
             self.runtime.bg_pipeline_state.window_started_this_line,

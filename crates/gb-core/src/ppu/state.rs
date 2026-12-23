@@ -828,6 +828,21 @@ impl std::ops::Index<usize> for BgFifo {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct WindowMatch {
+    pub(super) window_enabled: bool,
+}
+
+/// What the background fetcher and FIFO held when a CGB-family window start replaced them.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct CgbWindowActivationBackground {
+    pub(super) fetcher: BgFetcherState,
+    pub(super) push: BgPushState,
+    pub(super) fill: BgFifoFillState,
+    pub(super) fifo: BgFifo,
+    pub(super) startup_fifo_placeholders: u8,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct BgPipelineState {
     pub(super) fetcher: BgFetcherState,
@@ -839,6 +854,9 @@ pub(super) struct BgPipelineState {
     pub(super) mode3_started: bool,
     pub(super) initial_scx_capture_pending: bool,
     pub(super) mode0_start_dot: u16,
+    /// Dot that output the last pixel but one, which is what the Mode `0` STAT request follows.
+    #[serde(default)]
+    pub(super) second_to_last_pixel_dot: Option<u16>,
     pub(super) initial_scx_discard: u8,
     pub(super) scx_discard_remaining: u8,
     pub(super) startup_source_state: Mode3StartupSourceState,
@@ -858,13 +876,19 @@ pub(super) struct BgPipelineState {
     /// window is still being fetched (no pixel served since activation).
     #[serde(default)]
     pub(super) window_activation_transfer_x: Option<u8>,
-    pub(super) window_lcdc5_latch: bool,
-    pub(super) window_force_x0_this_line: bool,
+    /// Outcome of this line's `WX = 0` comparison, which happens seven dots before the window that it starts.
+    #[serde(default)]
+    pub(super) window_wx0_match: Option<bool>,
+    /// A `WX` match on the previous dot, and whether `LCDC.5` was set then. The window starts one dot after its match.
+    #[serde(default)]
+    pub(super) pending_window_match: Option<WindowMatch>,
+    /// Background state that a CGB-family window start replaced, kept while the window is still being activated.
+    #[serde(default)]
+    pub(super) cgb_window_activation_background: Option<CgbWindowActivationBackground>,
     pub(super) window_started_this_line: bool,
     pub(super) window_active_line_counter: u8,
     pub(super) window_start_count_this_line: u8,
     pub(super) wx166_armed_this_line: bool,
-    pub(super) deferred_window_match_transfer_dot: Option<Mode3TransferDot>,
     pub(super) startup_visible_tile3_scx_boundary_next_slice_previous_scx: Option<u8>,
     pub(super) startup_visible_tile3_scx_boundary_next_slice_old_prefix_pixels: u8,
     pub(super) startup_scy_tiledata_latch: Option<BgStartupScyTiledataLatch>,
@@ -1248,7 +1272,6 @@ impl CgbPendingPrevisibleWxPhaseRepaint {
 pub(super) struct DmgWindowRestartState {
     pub(super) pending_window_reenable_resume: Option<DmgPendingWindowReenableResume>,
     pub(super) previsible_wx_retarget: Option<DmgPrevisibleWxRetarget>,
-    pub(super) previsible_wx_cancel_uses_visible_wx_once: bool,
     pub(super) previsible_wx_cancel_background_override_onset_x: Option<u8>,
     pub(super) previsible_wx_retained_trigger_glitch_x: Option<u8>,
     pub(super) pending_previsible_wx_onset_glitch: Option<u8>,
@@ -1264,17 +1287,15 @@ impl DmgWindowRestartState {
 
     pub(super) fn apply_followup_markers(
         &mut self,
-        cancel_uses_visible_wx_once: bool,
         cancel_background_override_onset_x: Option<u8>,
         retained_trigger_glitch_x: Option<u8>,
     ) {
-        self.previsible_wx_cancel_uses_visible_wx_once = cancel_uses_visible_wx_once;
         self.previsible_wx_cancel_background_override_onset_x = cancel_background_override_onset_x;
         self.previsible_wx_retained_trigger_glitch_x = retained_trigger_glitch_x;
     }
 
     pub(super) fn clear_followup_markers(&mut self) {
-        self.apply_followup_markers(false, None, None);
+        self.apply_followup_markers(None, None);
     }
 
     pub(super) fn clear_followup_overrides(&mut self) {
@@ -1765,6 +1786,7 @@ impl BgPipelineState {
         self.mode3_started = false;
         self.initial_scx_capture_pending = false;
         self.mode0_start_dot = MODE0_START_DOT;
+        self.second_to_last_pixel_dot = None;
         self.initial_scx_discard = 0;
         self.scx_discard_remaining = 0;
         self.startup_source_state = Mode3StartupSourceState::FifoBacked;
@@ -1775,13 +1797,13 @@ impl BgPipelineState {
         self.saw_right_edge_visible_same_x_cluster_this_line = false;
         self.obj_alignment_paid_tile = None;
         self.window_wy_latch = false;
-        self.window_lcdc5_latch = false;
-        self.window_force_x0_this_line = false;
+        self.window_wx0_match = None;
+        self.pending_window_match = None;
+        self.cgb_window_activation_background = None;
         self.window_started_this_line = false;
         self.window_active_line_counter = 0;
         self.window_start_count_this_line = 0;
         self.wx166_armed_this_line = false;
-        self.deferred_window_match_transfer_dot = None;
         self.window_pixel_insertion_disabled_this_line = false;
         self.window_activation_transfer_x = None;
         self.startup_visible_tile3_scx_boundary_next_slice_previous_scx = None;
@@ -1799,6 +1821,7 @@ impl BgPipelineState {
         self.initial_scx_capture_pending = true;
         self.initial_scx_discard = 0;
         self.mode0_start_dot = MODE0_START_DOT;
+        self.second_to_last_pixel_dot = None;
         self.scx_discard_remaining = 0;
         self.fifo.clear();
         self.startup_fetch_seam = BgStartupFetchSeamState::AlignmentSeedPending;
@@ -1865,18 +1888,13 @@ impl BgPipelineState {
         }
     }
 
-    pub(super) fn prepare_window_line(
-        &mut self,
-        wy_latch: bool,
-        lcdc5_latch: bool,
-        force_x0_this_line: bool,
-    ) {
-        self.window_wy_latch = wy_latch;
-        self.window_lcdc5_latch = lcdc5_latch;
-        self.window_force_x0_this_line = force_x0_this_line;
+    pub(super) fn prepare_window_line(&mut self) {
+        self.window_wy_latch = false;
+        self.window_wx0_match = None;
+        self.pending_window_match = None;
+        self.cgb_window_activation_background = None;
         self.window_started_this_line = false;
         self.wx166_armed_this_line = false;
-        self.deferred_window_match_transfer_dot = None;
         self.window_pixel_insertion_disabled_this_line = false;
         self.window_activation_transfer_x = None;
         self.startup_visible_tile3_scx_boundary_next_slice_previous_scx = None;
@@ -2605,6 +2623,7 @@ impl Default for BgPipelineState {
             mode3_started: false,
             initial_scx_capture_pending: false,
             mode0_start_dot: MODE0_START_DOT,
+            second_to_last_pixel_dot: None,
             initial_scx_discard: 0,
             scx_discard_remaining: 0,
             startup_source_state: Mode3StartupSourceState::FifoBacked,
@@ -2615,13 +2634,13 @@ impl Default for BgPipelineState {
             saw_right_edge_visible_same_x_cluster_this_line: false,
             obj_alignment_paid_tile: None,
             window_wy_latch: false,
-            window_lcdc5_latch: false,
-            window_force_x0_this_line: false,
+            window_wx0_match: None,
+            pending_window_match: None,
+            cgb_window_activation_background: None,
             window_started_this_line: false,
             window_active_line_counter: 0,
             window_start_count_this_line: 0,
             wx166_armed_this_line: false,
-            deferred_window_match_transfer_dot: None,
             window_pixel_insertion_disabled_this_line: false,
             window_activation_transfer_x: None,
             startup_visible_tile3_scx_boundary_next_slice_previous_scx: None,
@@ -3693,19 +3712,24 @@ pub(super) struct WindowState {
     pub(super) wy_triggered: bool,
     pub(super) pending_wx166_next_line: bool,
     pub(super) window_line_counter: u8,
-    /// DMG-family frame latch for the disabled-window pixel insertion glitch: set when the WY
-    /// comparison matches while `LCDC.5` is enabled, cleared at frame start. See
-    /// `docs/hardware/PPU.md` (window pixel insertion glitch).
+    /// `WY` on the previous dot and on the one before it.
     #[serde(default)]
-    pub(super) dmg_window_pixel_insertion_armed: bool,
+    pub(super) wy_history: [u8; 2],
+    /// Only set while the PPU runs a dot.
+    #[serde(skip)]
+    pub(super) announced_cpu_write: Option<CpuAnnouncedWrite>,
 }
 
 impl WindowState {
     pub(super) fn reset(&mut self) {
-        self.wy_triggered = false;
+        self.reset_for_vblank();
         self.pending_wx166_next_line = false;
+    }
+
+    /// A `WX = 166` match on line `143` stays pending through VBlank and reaches line `0` of the next frame.
+    pub(super) fn reset_for_vblank(&mut self) {
+        self.wy_triggered = false;
         self.window_line_counter = 0;
-        self.dmg_window_pixel_insertion_armed = false;
     }
 }
 

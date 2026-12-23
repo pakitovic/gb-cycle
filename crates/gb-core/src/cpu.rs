@@ -2,6 +2,7 @@ use crate::model::ConsoleModel;
 use crate::scheduler::InterruptSource;
 
 mod alu;
+mod announced_write;
 mod api;
 mod bus;
 mod cycle;
@@ -12,6 +13,7 @@ mod registers;
 mod state;
 mod trace;
 
+pub(crate) use announced_write::CpuAnnouncedWrite;
 #[cfg(test)]
 use decode::{
     AluOperation, ConditionCode, DecodedOpcode, DirectAddressSource, Register8, Register8Operand,

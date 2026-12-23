@@ -5,14 +5,29 @@ const LIGHT_TILE: u8 = 0x10;
 const DARK_TILE: u8 = 0x11;
 const MARK_TILE: u8 = 0x12;
 
-/// Runs one line and applies each write at the end of its line dot, where CPU writes land.
+/// Runs one line and applies each write at the end of its line dot, where CPU writes land. As on the machine, the PPU also learns of each write up to four T-cycles before.
 fn run_line_with_writes(ppu: &mut PpuTestRig, writes: &[(u16, u16, u8)]) -> Vec<u8> {
     ppu.advance_until_line_start(LINE);
+    let t_cycles_per_dot = if ppu.stat_state.cpu_double_speed {
+        2
+    } else {
+        1
+    };
     while ppu.line_dot < 400 {
         let line_dot = ppu.line_dot;
         for &(_, address, value) in writes.iter().filter(|write| write.0 == line_dot) {
             ppu.write_register(address, value);
         }
+        let announced_write = writes.iter().find_map(|&(write_dot, address, value)| {
+            let dots_to_commit = write_dot.checked_sub(line_dot + 1)?;
+            let t_cycles_to_commit = dots_to_commit * t_cycles_per_dot;
+            (t_cycles_to_commit < 4).then_some(CpuAnnouncedWrite {
+                address,
+                value,
+                t_cycles_to_commit: t_cycles_to_commit as u8,
+            })
+        });
+        ppu.set_announced_cpu_write(announced_write);
         ppu.tick();
     }
     ppu.current_scanline_bg_pixels.to_vec()
@@ -84,11 +99,14 @@ fn dmg_window_disable_keeps_a_committed_tile_and_resumes_at_the_lcd_column() {
 }
 
 #[test]
-fn double_speed_wx_write_in_the_match_dot_cancels_the_window() {
-    // Gambatte `window/on_screen/late_wx_ds_1` and `_ds_2`.
-    for (double_speed, write_dot, starts) in
-        [(true, 91, false), (true, 93, true), (false, 91, true)]
-    {
+fn cgb_wx_write_that_lands_right_after_the_match_dot_cancels_the_window() {
+    // The match is on dot 91. Double speed comes from Gambatte `window/on_screen/late_wx_ds_1` and `_ds_2`.
+    for (double_speed, write_dot, starts) in [
+        (true, 91, false),
+        (true, 93, true),
+        (false, 92, false),
+        (false, 93, true),
+    ] {
         let mut ppu = rig(ConsoleModel::GameBoyColor, 0xF1, 7);
         ppu.set_cpu_double_speed(double_speed);
         let pixels = run_line_with_writes(&mut ppu, &[(write_dot, 0xFF4B, 0xFF)]);

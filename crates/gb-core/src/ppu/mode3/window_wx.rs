@@ -520,8 +520,12 @@ impl Ppu {
         }
     }
 
+    /// The match only disturbs the window when the FIFO sits on a tile boundary.
     fn push_dmg_live_wx_trigger_glitch_pixel(&mut self) {
-        self.runtime.bg_pipeline_state.fifo.push_back(0);
+        let fifo = &mut self.runtime.bg_pipeline_state.fifo;
+        if fifo.len().is_multiple_of(usize::from(BG_TILE_WIDTH)) {
+            fifo.push_back(0);
+        }
     }
 
     fn dmg_live_wx_write_can_still_start_later_this_line(&self, wx: u8) -> bool {
@@ -539,33 +543,53 @@ impl Ppu {
                 .is_multiple_of(BG_TILE_WIDTH)
     }
 
-    /// At double speed the CPU writes twice as often as the PPU can settle a `WX` match, so a register write that lands in the match dot still decides whether the window starts. The match is therefore held until the next dot, which first replays the window edge and the fetcher step that this dot leaves out.
-    pub(in crate::ppu) fn defer_double_speed_window_match(
-        &mut self,
-        transfer_dot: Mode3TransferDot,
-    ) -> bool {
-        if !self.runtime.stat_state.cpu_double_speed
-            || self.window_start_decision(transfer_dot) != PpuMode3WindowStartDecision::StartNow
-        {
-            return false;
-        }
-        self.runtime
-            .bg_pipeline_state
-            .deferred_window_match_transfer_dot = Some(transfer_dot);
-        true
+    /// True from a window start until its first tile reaches the FIFO.
+    pub(super) fn window_activation_in_progress(&self) -> bool {
+        let state = &self.runtime.bg_pipeline_state;
+        state.fetcher.source == PpuBgFetcherSource::Window
+            && state.window_activation_transfer_x == Some(state.current_transfer_x)
+            && state.fifo.is_empty()
     }
 
-    pub(in crate::ppu) fn finish_double_speed_window_match(&mut self, vram: &VramBusView<'_>) {
-        let Some(transfer_dot) = self
-            .runtime
-            .bg_pipeline_state
-            .deferred_window_match_transfer_dot
-            .take()
-        else {
+    /// Clearing `LCDC.5` while the CGB family is still activating the window ends the activation at once: the background goes on with the pixels that it had already fetched, and Mode `3` only keeps the dots already lost.
+    pub(in crate::ppu) fn maybe_cancel_cgb_window_activation(&mut self) {
+        let state = &mut self.runtime.bg_pipeline_state;
+        if state.cgb_window_activation_background.is_none() {
             return;
-        };
-        let _ = self.maybe_start_window_after_transfer_dot(transfer_dot);
-        let _ = self.advance_bg_fetcher(vram);
+        }
+        if state.window_activation_transfer_x != Some(state.current_transfer_x) {
+            state.cgb_window_activation_background = None;
+            return;
+        }
+        // An object at the current position holds its pixel back, so there is nothing to resume yet.
+        if self.window_comparator_enabled()
+            || self.current_dot_has_pending_obj_hit()
+            || self.runtime.obj_pipeline_state.fetch.stage != PpuObjFetcherStage::Idle
+        {
+            return;
+        }
+        let state = &mut self.runtime.bg_pipeline_state;
+        if let Some(background) = state.cgb_window_activation_background.take() {
+            state.fetcher = background.fetcher;
+            state.push = background.push;
+            state.fill = background.fill;
+            state.fifo = background.fifo;
+            state.startup_fifo_placeholders = background.startup_fifo_placeholders;
+        }
+    }
+
+    /// The `WX = 0` comparison belongs to the first of the seven positions left of the screen. The window that it starts begins on the last one.
+    fn latch_window_wx0_match(&mut self, transfer_dot: Mode3TransferDot) {
+        let state = &self.runtime.bg_pipeline_state;
+        if transfer_dot.is_served()
+            && state.window_wx0_match.is_none()
+            && state.current_transfer_x != 0
+            && state.scx_discard_remaining == 0
+            && state.visible_pixels_output == 0
+        {
+            let matched = state.window_wy_latch && self.window_comparator_wx() == 0;
+            self.runtime.bg_pipeline_state.window_wx0_match = Some(matched);
+        }
     }
 
     fn window_start_decision(&self, transfer_dot: Mode3TransferDot) -> PpuMode3WindowStartDecision {
@@ -631,11 +655,8 @@ impl Ppu {
             return true;
         }
 
+        self.latch_window_wx0_match(transfer_dot);
         let decision = self.window_start_decision(transfer_dot);
-        self.runtime
-            .bg_pipeline_state
-            .dmg_window_restart
-            .previsible_wx_cancel_uses_visible_wx_once = false;
 
         match decision {
             PpuMode3WindowStartDecision::NotReady => {
@@ -643,41 +664,67 @@ impl Ppu {
                 false
             }
             PpuMode3WindowStartDecision::ArmWx166NextLine => {
-                self.runtime.window_state.pending_wx166_next_line = true;
-                self.runtime.bg_pipeline_state.wx166_armed_this_line = true;
+                self.arm_window_for_next_line();
                 false
             }
-            PpuMode3WindowStartDecision::StartNow => {
-                if self.console_model.is_cgb_family()
-                    && self.operating_mode.uses_dmg_software_contract()
-                    && self.runtime.bg_pipeline_state.window_started_this_line
-                    && self.runtime.bg_pipeline_state.fetcher.source == PpuBgFetcherSource::Window
-                {
-                    return false;
-                }
-                self.runtime
-                    .bg_pipeline_state
-                    .dmg_window_restart
-                    .pending_window_reenable_resume = None;
-                self.runtime
-                    .bg_pipeline_state
-                    .dmg_late_window_enable_override = None;
-                self.clear_dmg_previsible_wx_live_trigger_glitch();
-                if let Some(retarget) = self
-                    .runtime
-                    .bg_pipeline_state
-                    .dmg_window_restart
-                    .previsible_wx_retarget
-                    .take()
-                {
-                    self.apply_dmg_previsible_wx_restart(retarget, retarget.window_pixel_offset);
-                } else {
-                    self.start_window_fetcher_restart();
-                }
-                true
+            PpuMode3WindowStartDecision::Match => {
+                self.runtime.bg_pipeline_state.pending_window_match = Some(WindowMatch {
+                    window_enabled: self.window_comparator_enabled(),
+                });
+                false
             }
         }
     }
+
+    /// The window that `WX` asks for is already being fetched, so another match has nothing to start.
+    fn window_is_being_fetched(&self) -> bool {
+        self.runtime.bg_pipeline_state.window_started_this_line
+            && self.runtime.bg_pipeline_state.fetcher.source == PpuBgFetcherSource::Window
+    }
+
+    /// Starts the window that matched on the previous dot. The background fetcher kept running in between, so a match with `LCDC.5` clear leaves no trace. On the DMG family, setting `LCDC.5` on this dot is still in time, but the background pixel of this dot goes out first.
+    pub(in crate::ppu) fn finish_window_match(&mut self, vram: &VramBusView<'_>) {
+        let Some(window_match) = self.runtime.bg_pipeline_state.pending_window_match.take() else {
+            return;
+        };
+        if self.window_is_being_fetched() {
+            return;
+        }
+        if !window_match.window_enabled {
+            if self.console_model.is_dmg_family() && self.window_comparator_enabled() {
+                self.runtime.bg_pipeline_state.pending_window_match = Some(WindowMatch {
+                    window_enabled: true,
+                });
+            }
+            return;
+        }
+        self.runtime
+            .bg_pipeline_state
+            .dmg_window_restart
+            .pending_window_reenable_resume = None;
+        self.runtime
+            .bg_pipeline_state
+            .dmg_late_window_enable_override = None;
+        self.clear_dmg_previsible_wx_live_trigger_glitch();
+        if let Some(retarget) = self
+            .runtime
+            .bg_pipeline_state
+            .dmg_window_restart
+            .previsible_wx_retarget
+            .take()
+        {
+            self.apply_dmg_previsible_wx_restart(retarget, retarget.window_pixel_offset);
+        } else {
+            self.start_window_fetcher_restart();
+        }
+        // The activation dot was the one that matched, so the first tile index can already be read on this one.
+        let _ = self.advance_bg_fetcher(vram);
+        self.runtime
+            .bg_pipeline_state
+            .fetcher
+            .tile_index_ready_line_dot = self.line_dot;
+    }
+
     pub(in crate::ppu) fn start_window_fetcher_restart(&mut self) {
         let window_line_counter = self
             .runtime
@@ -687,17 +734,23 @@ impl Ppu {
         self.start_window_fetcher_restart_with_row_mode(window_line_counter, true, 0, false);
     }
 
-    /// A `WX = 166` match from the previous line starts this line with the window already active, so its fetch adds no dots.
+    /// A `WX = 166` match from the previous line starts this line with the window already active, so its fetch adds no dots. The hidden tile left of the screen already belongs to the window, so the screen starts at its second column.
     pub(in crate::ppu) fn maybe_start_line_inside_window(&mut self) {
-        if !self.runtime.bg_pipeline_state.window_force_x0_this_line
-            || !self.window_activation_state().runtime_enabled()
+        if !mem::take(&mut self.runtime.window_state.pending_wx166_next_line)
+            || !self.window_comparator_enabled()
         {
             return;
+        }
+        if self.lcdc & LCDC_WINDOW_ENABLE_BIT == 0 {
+            // The write that enables the window has not committed yet.
+            self.count_reenabled_pending_window_row();
         }
 
         let active_line_counter = self.runtime.window_state.window_line_counter;
         let bg_pipeline_state = &mut self.runtime.bg_pipeline_state;
-        bg_pipeline_state.fetcher.start_window(0);
+        bg_pipeline_state
+            .fetcher
+            .start_window_with_pixel_offset(0, u16::from(BG_TILE_WIDTH));
         bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileIndex;
         bg_pipeline_state.fetcher.tile_index_ready_line_dot = self.line_dot;
         bg_pipeline_state.fetcher.first_window_tile_after_activation = false;
@@ -705,7 +758,31 @@ impl Ppu {
         bg_pipeline_state.window_activation_transfer_x = Some(0);
         bg_pipeline_state.window_active_line_counter = active_line_counter;
         bg_pipeline_state.window_start_count_this_line = 1;
-        bg_pipeline_state.window_force_x0_this_line = false;
+    }
+
+    /// The `WX = 166` match comes too late to start the window on this line. With the window enabled and not started yet, it still advances the window row, and the next line advances it again.
+    fn arm_window_for_next_line(&mut self) {
+        let window_enabled = self.window_comparator_enabled();
+        let window_is_being_fetched = self.window_is_being_fetched();
+        self.runtime.window_state.pending_wx166_next_line = true;
+        let state = &mut self.runtime.bg_pipeline_state;
+        state.wx166_armed_this_line = true;
+        if window_enabled && !window_is_being_fetched {
+            state.window_start_count_this_line = state.window_start_count_this_line.wrapping_add(1);
+        }
+    }
+
+    /// Setting `LCDC.5` while a `WX = 166` match waits for the next line starts the window again, which costs one more row.
+    pub(in crate::ppu) fn route_window_enable_write(&mut self, previous_lcdc: u8) {
+        let window_set = self.lcdc & !previous_lcdc & LCDC_WINDOW_ENABLE_BIT != 0;
+        if window_set && self.runtime.window_state.pending_wx166_next_line {
+            self.count_reenabled_pending_window_row();
+        }
+    }
+
+    fn count_reenabled_pending_window_row(&mut self) {
+        let window_state = &mut self.runtime.window_state;
+        window_state.window_line_counter = window_state.window_line_counter.wrapping_add(1);
     }
 
     fn apply_dmg_previsible_wx_restart(
@@ -762,12 +839,11 @@ impl Ppu {
             };
         }
 
-        let cancel_uses_visible_wx_once = late_visible_write
+        let cancels_retarget = late_visible_write
             && ctx.pending_previsible_trigger_x
                 == Some(ctx.visible_pixels_output.saturating_add(1));
         let followup_markers = DmgPrevisibleWxFollowupMarkers {
-            cancel_uses_visible_wx_once,
-            cancel_background_override_onset_x: if cancel_uses_visible_wx_once
+            cancel_background_override_onset_x: if cancels_retarget
                 && !ctx.live_wx_can_still_start_later_this_line
             {
                 ctx.pending_previsible_trigger_x
@@ -776,7 +852,7 @@ impl Ppu {
             },
             retained_trigger_glitch_x: if late_visible_write
                 && ctx.pending_previsible_trigger_x.is_some()
-                && !cancel_uses_visible_wx_once
+                && !cancels_retarget
             {
                 ctx.pending_previsible_trigger_x
             } else {
@@ -787,7 +863,7 @@ impl Ppu {
         if late_visible_write {
             return DmgPrevisibleWxPlan {
                 followup_markers,
-                action: if cancel_uses_visible_wx_once {
+                action: if cancels_retarget {
                     DmgPrevisibleWxPlanAction::ClearRetargetAndGapArtifacts
                 } else if ctx.pending_previsible_trigger_x.is_some() {
                     DmgPrevisibleWxPlanAction::ClearOnsetGlitch
@@ -979,6 +1055,16 @@ impl Ppu {
         preserve_fifo: bool,
     ) {
         let bg_resume_fetch_pixel = self.runtime.bg_pipeline_state.fetcher.next_fetch_pixel;
+        if self.console_model.is_cgb_family() && !self.operating_mode.uses_dmg_software_contract() {
+            let state = &mut self.runtime.bg_pipeline_state;
+            state.cgb_window_activation_background = Some(CgbWindowActivationBackground {
+                fetcher: state.fetcher,
+                push: state.push,
+                fill: state.fill,
+                fifo: state.fifo.clone(),
+                startup_fifo_placeholders: state.startup_fifo_placeholders,
+            });
+        }
         if !preserve_fifo {
             self.runtime.bg_pipeline_state.fifo.clear();
         }
@@ -1008,7 +1094,6 @@ impl Ppu {
                 .window_start_count_this_line
                 .wrapping_add(1);
         }
-        self.runtime.bg_pipeline_state.window_force_x0_this_line = false;
         self.clear_dmg_previsible_wx_restart_transients();
     }
 
@@ -1035,7 +1120,6 @@ impl Ppu {
             .bg_pipeline_state
             .dmg_window_restart
             .apply_followup_markers(
-                markers.cancel_uses_visible_wx_once,
                 markers.cancel_background_override_onset_x,
                 markers.retained_trigger_glitch_x,
             );

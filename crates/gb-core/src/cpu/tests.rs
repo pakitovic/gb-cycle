@@ -5,6 +5,7 @@ use crate::interrupts::InterruptController;
 use crate::joypad::Joypad;
 use crate::model::CompatibilityPolicy;
 
+mod announced_write;
 mod cb;
 mod control_flow;
 mod internal;

@@ -26,3 +26,4 @@ mod mode2;
 mod panel;
 mod published_stat;
 mod registers;
+mod window_registers;

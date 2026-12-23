@@ -56,7 +56,7 @@ impl Ppu {
             ) {
                 return;
             }
-        } else if self.console_model.is_dmg_family()
+        } else if !cgb_dmg_software_contract
             && self.runtime.bg_pipeline_state.fetcher.stage != PpuBgFetcherStage::WindowActivating
             && self.line_dot
                 > self
@@ -64,7 +64,7 @@ impl Ppu {
                     .bg_pipeline_state
                     .fetcher
                     .tile_index_ready_line_dot
-                    + DMG_WINDOW_FETCH_LEAD_DOTS
+                    + self.window_enable_write_lead_dots()
         {
             // The window tile was already committed, so it finishes before the background resumes.
             return;
@@ -778,10 +778,6 @@ impl Ppu {
     }
 
     fn visible_window_origin_x(&self) -> Option<u8> {
-        if self.runtime.bg_pipeline_state.window_force_x0_this_line {
-            return Some(0);
-        }
-
         match self.mode3_register_latches().visible().wx {
             0..=166 => Some(self.mode3_register_latches().visible().wx.saturating_sub(7)),
             _ => None,

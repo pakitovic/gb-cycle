@@ -133,12 +133,10 @@ fn same_scanline_previsible_wx_retarget_restarts_on_the_existing_window_row() {
         .dmg_window_restart
         .previsible_wx_retarget = Some(DmgPrevisibleWxRetarget::new(2, 3, 5));
 
-    assert!(
-        ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::served(
-            Mode3TransferDotKind::ServedVisiblePixel,
-            false,
-        ))
-    );
+    assert!(ppu.start_window_after(Mode3TransferDot::served(
+        Mode3TransferDotKind::ServedVisiblePixel,
+        false,
+    )));
     assert_eq!(ppu.bg_pipeline_state.window_active_line_counter, 3);
     assert_eq!(ppu.bg_pipeline_state.window_start_count_this_line, 1);
     assert_eq!(
@@ -171,12 +169,10 @@ fn same_scanline_previsible_wx_retarget_uses_its_own_trigger_even_after_a_later_
         .dmg_window_restart
         .previsible_wx_retarget = Some(DmgPrevisibleWxRetarget::new(93, 96, 95));
 
-    assert!(
-        ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::served(
-            Mode3TransferDotKind::ServedVisiblePixel,
-            false,
-        ))
-    );
+    assert!(ppu.start_window_after(Mode3TransferDot::served(
+        Mode3TransferDotKind::ServedVisiblePixel,
+        false,
+    )));
     assert!(ppu.bg_pipeline_state.window_started_this_line);
     assert_eq!(ppu.bg_pipeline_state.window_active_line_counter, 96);
     assert_eq!(
@@ -208,12 +204,10 @@ fn same_scanline_startnow_can_consume_a_pending_previsible_retarget_even_before_
         .dmg_window_restart
         .previsible_wx_retarget = Some(DmgPrevisibleWxRetarget::new(3, 5, 2));
 
-    assert!(
-        ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::served(
-            Mode3TransferDotKind::ServedVisiblePixel,
-            false,
-        ))
-    );
+    assert!(ppu.start_window_after(Mode3TransferDot::served(
+        Mode3TransferDotKind::ServedVisiblePixel,
+        false,
+    )));
     assert!(ppu.bg_pipeline_state.window_started_this_line);
     assert_eq!(ppu.bg_pipeline_state.window_active_line_counter, 5);
     assert_eq!(ppu.bg_pipeline_state.window_start_count_this_line, 1);
@@ -271,23 +265,11 @@ fn same_scanline_late_wx_write_cancels_the_next_pending_previsible_start() {
             .previsible_wx_retarget,
         None
     );
-    assert!(
-        ppu.bg_pipeline_state
-            .dmg_window_restart
-            .previsible_wx_cancel_uses_visible_wx_once
-    );
-    assert!(
-        !ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::served(
-            Mode3TransferDotKind::ServedVisiblePixel,
-            false,
-        ))
-    );
+    assert!(!ppu.start_window_after(Mode3TransferDot::served(
+        Mode3TransferDotKind::ServedVisiblePixel,
+        false,
+    )));
     assert!(!ppu.bg_pipeline_state.window_started_this_line);
-    assert!(
-        !ppu.bg_pipeline_state
-            .dmg_window_restart
-            .previsible_wx_cancel_uses_visible_wx_once
-    );
 }
 
 #[test]

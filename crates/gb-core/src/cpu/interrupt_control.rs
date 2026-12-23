@@ -280,38 +280,27 @@ impl CpuCore {
                 self.advance_interrupt_service(source, INTERRUPT_SERVICE_STEP_PUSH_PC_HIGH);
             }
             INTERRUPT_SERVICE_STEP_PUSH_PC_HIGH => {
-                let upper_pc_push_targets_ie = self.registers.sp == 0xFFFF;
                 self.push_pc_high_at_sp(bus_operation);
-                if upper_pc_push_targets_ie {
-                    let pending_mask = self.current_pending_interrupt_mask(bus_operation);
-                    let current_ie = self.current_interrupt_enable_mask(bus_operation);
-                    // The accepted source was already acknowledged in IF when
-                    // service began, but it remains latched internally until
-                    // the upper-byte IE write has a chance to cancel or
-                    // retarget the dispatch.
-                    let candidate_mask = pending_mask | (current_ie & source.mask());
+                // Hardware only reads `IE & IF` for the vector after this push, so a request of higher priority that arrives during the dispatch takes it over, and a push into `IE` can cancel or retarget it. The accepted source was already acknowledged in `IF` when the service began.
+                let pending_mask = self.current_pending_interrupt_mask(bus_operation);
+                let current_ie = self.current_interrupt_enable_mask(bus_operation);
+                let candidate_mask = pending_mask | (current_ie & source.mask());
 
-                    if let Some(next_source) =
-                        InterruptSource::highest_priority_from_mask(candidate_mask)
-                    {
-                        if next_source != source {
-                            self.request_interrupt(source, bus_operation);
-                            self.acknowledge_interrupt(next_source, bus_operation);
-                        }
-                        self.advance_interrupt_service(
-                            next_source,
-                            INTERRUPT_SERVICE_STEP_PUSH_PC_LOW_AND_COMMIT_VECTOR,
-                        );
-                    } else {
+                if let Some(next_source) =
+                    InterruptSource::highest_priority_from_mask(candidate_mask)
+                {
+                    if next_source != source {
                         self.request_interrupt(source, bus_operation);
-                        self.registers.pc = 0x0000;
-                        self.finish_interrupt_service();
+                        self.acknowledge_interrupt(next_source, bus_operation);
                     }
-                } else {
                     self.advance_interrupt_service(
-                        source,
+                        next_source,
                         INTERRUPT_SERVICE_STEP_PUSH_PC_LOW_AND_COMMIT_VECTOR,
                     );
+                } else {
+                    self.request_interrupt(source, bus_operation);
+                    self.registers.pc = 0x0000;
+                    self.finish_interrupt_service();
                 }
             }
             INTERRUPT_SERVICE_STEP_PUSH_PC_LOW_AND_COMMIT_VECTOR => {

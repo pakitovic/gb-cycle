@@ -1,5 +1,8 @@
 use super::*;
 
+/// Keeps window tiles apart from background tiles when an object checks whether its tile already paid the alignment stall.
+const WINDOW_TILE_GRID_BASE: u16 = 0x100;
+
 impl Ppu {
     pub(in crate::ppu) fn latch_object_fetch_hits(&mut self) {
         if !self.obj_enabled() {
@@ -50,6 +53,7 @@ impl Ppu {
         if !self
             .current_dot_arbitration()
             .can_start_obj_fetch(start_source)
+            || self.window_activation_in_progress()
         {
             return false;
         }
@@ -71,10 +75,9 @@ impl Ppu {
             current_obj_height,
         );
         let match_transfer_x = self.runtime.bg_pipeline_state.current_transfer_x;
-        let match_bg_x = u16::from(match_transfer_x)
-            + u16::from(self.runtime.bg_pipeline_state.initial_scx_discard);
-        let match_tile = match_bg_x / 8;
-        let match_phase = (match_bg_x % 8) as u8;
+        let match_layer_x = self.obj_match_layer_x(match_transfer_x);
+        let match_tile = match_layer_x / 8;
+        let match_phase = (match_layer_x % 8) as u8;
         if self.runtime.bg_pipeline_state.obj_alignment_paid_tile != Some(match_tile) {
             self.runtime.bg_pipeline_state.obj_alignment_paid_tile = Some(match_tile);
             self.runtime
@@ -96,6 +99,25 @@ impl Ppu {
                 .interrupt_for_object_fetch();
         }
         true
+    }
+
+    /// Position of an object match on the tile grid of the layer being fetched, which sets how long the object waits for the background fetcher. A window started on this line brings its own grid.
+    fn obj_match_layer_x(&self, match_transfer_x: u8) -> u16 {
+        let state = &self.runtime.bg_pipeline_state;
+        match state.window_activation_transfer_x {
+            Some(start_x) if start_x != 0 && state.fetcher.source == PpuBgFetcherSource::Window => {
+                // `WX = 0` starts the window on its last hidden column.
+                let hidden_columns = if state.window_wx0_match == Some(true) {
+                    7
+                } else {
+                    0
+                };
+                WINDOW_TILE_GRID_BASE
+                    + hidden_columns
+                    + u16::from(match_transfer_x.saturating_sub(start_x))
+            }
+            _ => u16::from(match_transfer_x) + u16::from(state.initial_scx_discard),
+        }
     }
 
     pub(in crate::ppu) fn current_obj_hit_ownership(&self) -> ObjHitOwnership {

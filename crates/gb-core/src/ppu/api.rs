@@ -255,6 +255,9 @@ impl Ppu {
         previous_mmio_registers: PpuVisibleRegisters,
     ) {
         self.route_live_wx_write(register, value, previous_mmio_registers);
+        if register == PpuRegister::Lcdc {
+            self.route_window_enable_write(previous_mmio_registers.lcdc);
+        }
 
         let Some(route) =
             self.build_mode3_live_background_write_route(register, previous_mmio_registers)
@@ -354,7 +357,6 @@ impl Ppu {
         }
         if self.uses_cgb_fetch_timeline() {
             // The fetch timeline already recorded the write, so only the bits that act on the output or on the window are left.
-            self.apply_cgb_lcdc5_live_window_enable_write(route.write_context);
             self.apply_dmg_lcdc0_live_bg_enable_write(route.write_context);
             self.apply_dmg_lcdc1_live_obj_enable_write(route.write_context);
             self.apply_dmg_lcdc2_live_obj_size_write(route.write_context);
@@ -424,7 +426,6 @@ impl Ppu {
             );
         self.bg_pipeline_state
             .apply_window_activation_tilemap_select_latch_to_seam_slices();
-        self.apply_cgb_lcdc5_live_window_enable_write(route.write_context);
         self.apply_dmg_lcdc3_live_bg_tilemap_write(route.write_context);
         self.apply_dmg_lcdc4_live_bg_tiledata_write(route.write_context);
         self.apply_cgb_lcdc4_same_cycle_tiledata_glitch(route.write_context);
@@ -1088,6 +1089,7 @@ impl Ppu {
             PpuStepRegion::VisiblePrep,
             || {
                 self.prepare_visible_scanline_state();
+                self.advance_window_wy_comparators();
             },
         );
         if self.mode2_scan_tick_due() {
@@ -1137,9 +1139,12 @@ impl Ppu {
                         self.clear_boot_power_on_ppu_phase();
                     }
                     if self.ly >= VISIBLE_SCANLINES {
-                        self.window_state.reset();
+                        self.window_state.reset_for_vblank();
                         self.stat_state.skip_boot_ly_read_lag_active = false;
                         self.clear_boot_power_on_ppu_phase();
+                    }
+                    if wraps_to_frame_start && self.console_model.is_dmg_family() {
+                        self.restart_window_frame_latch();
                     }
                     self.mode2_scan_state.reset_scanline();
                     self.bg_pipeline_state.reset();

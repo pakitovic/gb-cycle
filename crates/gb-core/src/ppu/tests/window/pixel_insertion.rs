@@ -9,9 +9,10 @@ fn make_armed_ppu(model: ConsoleModel, wx: u8, visible_pixels_output: u8) -> Ppu
     ppu.lcdc = WINDOW_OFF_LCDC;
     ppu.visible_registers.lcdc = WINDOW_OFF_LCDC;
     ppu.pipeline_registers.lcdc = WINDOW_OFF_LCDC;
+    ppu.wx = wx;
     ppu.visible_registers.wx = wx;
     ppu.pipeline_registers.wx = wx;
-    ppu.window_state.dmg_window_pixel_insertion_armed = true;
+    ppu.window_state.wy_triggered = true;
     ppu.bg_pipeline_state.visible_pixels_output = visible_pixels_output;
     ppu.bg_pipeline_state.current_transfer_x = visible_pixels_output + 8;
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT;
@@ -42,7 +43,7 @@ fn disabled_window_push_at_wx_inserts_one_blank_pixel_and_keeps_the_row_pending(
             .collect::<Vec<_>>(),
         vec![0]
     );
-    assert_eq!(ppu.bg_pipeline_state.mode0_start_dot, MODE0_START_DOT + 1);
+    assert_eq!(ppu.bg_pipeline_state.mode0_start_dot, MODE0_START_DOT);
 
     let _ = ppu.bg_pipeline_state.fifo.pop_front();
     ppu.bg_pipeline_state.visible_pixels_output += 1;
@@ -70,7 +71,7 @@ fn disabled_window_push_off_wx_pushes_the_row() {
 #[test]
 fn pixel_insertion_needs_the_frame_wy_latch_a_clear_window_bit_and_dmg_hardware() {
     let mut unarmed = make_armed_ppu(ConsoleModel::GameBoy, 40, 33);
-    unarmed.window_state.dmg_window_pixel_insertion_armed = false;
+    unarmed.window_state.wy_triggered = false;
     assert_eq!(unarmed.advance_bg_push(), BgPushDotResult::QueuedFill);
 
     let mut window_on = make_armed_ppu(ConsoleModel::GameBoy, 40, 33);
@@ -131,33 +132,6 @@ fn startup_seed_push_matches_wx_seven_minus_fine_scx_and_leads_the_row_with_a_bl
 }
 
 #[test]
-fn window_pixel_insertion_arms_only_on_the_wy_line_with_the_window_enabled() {
-    let mut ppu = Ppu::new(ConsoleModel::GameBoy);
-    ppu.visible_registers.wy = 9;
-    ppu.pipeline_registers.wy = 9;
-    ppu.ly = 8;
-    ppu.maybe_arm_dmg_window_pixel_insertion(true);
-    assert!(!ppu.window_state.dmg_window_pixel_insertion_armed);
-
-    ppu.ly = 9;
-    ppu.maybe_arm_dmg_window_pixel_insertion(false);
-    assert!(!ppu.window_state.dmg_window_pixel_insertion_armed);
-
-    ppu.maybe_arm_dmg_window_pixel_insertion(true);
-    assert!(ppu.window_state.dmg_window_pixel_insertion_armed);
-
-    ppu.window_state.reset();
-    assert!(!ppu.window_state.dmg_window_pixel_insertion_armed);
-
-    let mut cgb = Ppu::new(ConsoleModel::GameBoyColor);
-    cgb.visible_registers.wy = 9;
-    cgb.pipeline_registers.wy = 9;
-    cgb.ly = 9;
-    cgb.maybe_arm_dmg_window_pixel_insertion(true);
-    assert!(!cgb.window_state.dmg_window_pixel_insertion_armed);
-}
-
-#[test]
 fn aborting_the_window_before_it_serves_a_pixel_suppresses_insertion_for_the_line() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
     ppu.bg_pipeline_state.current_transfer_x = 17;
@@ -201,7 +175,7 @@ fn window_lcdc5_disable_while_fetching_reaches_the_suppression_through_the_fetch
     ppu.lcdc = disabled;
     ppu.visible_registers.lcdc = disabled;
     ppu.pipeline_registers.lcdc = disabled;
-    ppu.bg_pipeline_state.window_lcdc5_latch = false;
+    ppu.lcdc &= !LCDC_WINDOW_ENABLE_BIT;
     let mut vram = crate::bus::VramDomain::from_bytes(&[0; 0x2000]);
     vram.set_acquired(BusMaster::Ppu, true);
     ppu.maybe_abort_window_fetcher_to_background(&VramBusView::new(BusMaster::Ppu, &mut vram));

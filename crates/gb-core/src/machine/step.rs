@@ -685,6 +685,12 @@ impl MachinePhaseRunner<'_> {
         }
         self.ppu
             .set_cpu_double_speed(self.speed.current_speed() == CgbSpeedMode::Double);
+        let announced_write = if self.dma.cpu_stall_active() {
+            None
+        } else {
+            self.cpu.announced_write()
+        };
+        self.ppu.set_announced_cpu_write(announced_write);
         self.ppu.tick_t_cycle_with_observer(
             context,
             oam_view,

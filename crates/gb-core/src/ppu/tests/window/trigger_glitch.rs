@@ -44,11 +44,6 @@ fn same_scanline_late_wx_write_keeps_a_previsible_restart_armed_until_the_trigge
             .pending_previsible_wx_carry,
         Some(DmgPendingPrevisibleWxCarry::new(92, 93, 96, 95))
     );
-    assert!(
-        !ppu.bg_pipeline_state
-            .dmg_window_restart
-            .previsible_wx_cancel_uses_visible_wx_once
-    );
 }
 
 #[test]
@@ -558,6 +553,7 @@ fn same_scanline_live_wx_write_after_visible_output_waits_until_the_new_trigger(
     ));
     assert_eq!(ppu.bg_pipeline_state.fifo.len(), 1);
 
+    ppu.bg_pipeline_state.fifo.clear();
     ppu.bg_pipeline_state.visible_pixels_output = 3;
     ppu.maybe_apply_pending_dmg_live_wx_trigger_glitch(Mode3TransferDot::served(
         Mode3TransferDotKind::ServedVisiblePixel,
@@ -570,8 +566,7 @@ fn same_scanline_live_wx_write_after_visible_output_waits_until_the_new_trigger(
             .pending_live_wx_trigger_glitch,
         None
     );
-    assert_eq!(ppu.bg_pipeline_state.fifo.len(), 2);
-    assert_eq!(ppu.bg_pipeline_state.fifo.back(), Some(&0));
+    assert_eq!(ppu.bg_pipeline_state.fifo.iter().collect::<Vec<_>>(), [&0]);
 }
 
 #[test]
@@ -729,7 +724,6 @@ fn same_scanline_live_wx_write_can_push_the_glitch_pixel_immediately() {
     ppu.bg_pipeline_state.window_wy_latch = true;
     ppu.bg_pipeline_state.window_started_this_line = true;
     ppu.bg_pipeline_state.visible_pixels_output = 3;
-    ppu.bg_pipeline_state.fifo.push_back(2);
 
     ppu.maybe_arm_dmg_live_wx_trigger_glitch(10);
 
@@ -739,8 +733,7 @@ fn same_scanline_live_wx_write_can_push_the_glitch_pixel_immediately() {
             .pending_live_wx_trigger_glitch,
         None
     );
-    assert_eq!(ppu.bg_pipeline_state.fifo.len(), 2);
-    assert_eq!(ppu.bg_pipeline_state.fifo.back(), Some(&0));
+    assert_eq!(ppu.bg_pipeline_state.fifo.iter().collect::<Vec<_>>(), [&0]);
 }
 
 #[test]
