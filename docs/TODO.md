@@ -33,10 +33,9 @@ PPU hardening toward a hardware-true engine (post PR #245): the sprite Mode 3 pe
 
 ## Phase 7 — Audio
 
-- [APU][CH3-EXTRA-LENGTH-CLOCKING-CGB-B] SameSuite `channel_3_extra_length_clocking-cgbB` expects CH3 on CPU-CGB-B to need one more `NR34` write than CPU-CGB-0 before extra length clocking disables the channel. CPU-CGB-A and CPU-CGB-B currently share the CPU-CGB-0 rule on all channels, so that ROM does not match, and its row stays disabled because the runner does not expose CPU-CGB-B. Next step: expose CPU-CGB-B in the runner, then model the CH3 difference.
-- [APU][CH1-FREQ-CHANGE-CGB-C] SameSuite `channel_1_freq_change_timing-cgb0BC` fails on CPU-CGB-C. Next step: compare the CH1 period-write timing of CPU-CGB-C against later revisions.
 - [APU][SKIPBOOT-HIDDEN-STATE] Direct boot reconstructs visible audio state, powered state, wave-RAM policy, channel-active mask, and shared-divider-derived `DIV-APU` phase, but HPF history, pulse duty/timer continuation, CH3 sample-buffer/index continuation, and CH4 LFSR/noise-timer continuation remain unverified boot-handoff state.
-- [APU][CH4-NR43-CGB-REVISION] Live `NR43` writes use the `DmgPreCgbD` profile only on DMG-family models; every CGB revision, including CPU-CGB-0 through CPU-CGB-C, takes the `CgbDirect` profile, despite the profile name. Next step: confirm the pre-CGB-D behavior with an isolated CH4 output oracle, then select the profile by `HardwareRevision`.
+- [APU][NR43-SAME-SHIFT-DMG] Live `NR43` writes that keep the clock shift are ignored on DMG-family models, while CPU-CGB-0 through CPU-CGB-C pass them through `FF` like any other write. SameBoy does so on every revision before CPU-CGB-D, DMG included. Next step: confirm the DMG behavior with a hardware capture or a DMG CH4 output oracle, then drop the exception.
+- [APU][NR10-WRITE-RACE-CGB-C] On CPU-CGB-C and older, an `NR10` write during a pending sweep calculation can corrupt it. SameBoy models the race and marks parts of it as dependent on the individual unit; gb-cycle does not model it. Next step: find a hardware oracle that is stable across units.
 - [APU][ZOMBIE-MODE-DMG-MATRIX] Live `NR12` / `NR22` / `NR42` writes use the full shared matrix on CGB-family models, but DMG-family models only apply the increment that Pan Docs documents as consistent across units. Next step: extend the DMG path only with a revision-scoped oracle or hardware evidence.
 
 ## Phase 9 — Final DMG hardening, differential validation, and closure

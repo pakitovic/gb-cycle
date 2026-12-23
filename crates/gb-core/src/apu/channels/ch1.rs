@@ -53,6 +53,8 @@ pub(in crate::apu) struct Channel1SweepState {
     pub(in crate::apu) enabled: bool,
     pub(in crate::apu) shadow_period: u16,
     completed_addend: u16,
+    #[serde(default)]
+    completed_shadow_period: u16,
     pub(in crate::apu) negate_calculated_since_trigger: bool,
     #[serde(default)]
     pub(in crate::apu) delayed_calculation_t_cycles: u16,
@@ -84,6 +86,12 @@ impl Channel1SweepState {
         self.phase = Self::phase_from_pace(pace);
         self.timer = Self::timer_from_phase(self.phase);
         self.enabled = active && (pace != 0 || sweep_shift_from_nr10(nr10) != 0);
+    }
+
+    /// CPU-CGB-C and older recheck the last completed calculation on every `NR10` write as if the old value held the negate bit, whatever it was.
+    fn early_cgb_nr10_write_overflows(&self, new_nr10: u8) -> bool {
+        !sweep_decreases_from_nr10(new_nr10)
+            && self.completed_shadow_period + self.completed_addend >= PULSE_PERIOD_MAX
     }
 
     fn write_nr10(
@@ -182,6 +190,7 @@ impl Channel1SweepState {
         self.timer = Self::timer_from_phase(self.phase);
         self.enabled = pace != 0 || sweep_shift_from_nr10(nr10) != 0;
         self.completed_addend = 0;
+        self.completed_shadow_period = 0;
         self.negate_calculated_since_trigger = false;
         self.restart_hold_t_cycles = if console_model.is_cgb_family() {
             cgb_ch1_sweep_restart_hold_t_cycles(revision)
@@ -403,6 +412,9 @@ impl Channel1SweepState {
             runtime.active = false;
         }
         self.completed_addend = self.delayed_calculation_addend;
+        if self.restart_hold_t_cycles == 0 {
+            self.completed_shadow_period = self.delayed_calculation_shadow_period;
+        }
         self.clear_delayed_calculation();
     }
 
@@ -590,7 +602,6 @@ impl Channel1SweepState {
     }
 
     fn observe_calculation(&mut self, calculation: SweepCalculation) {
-        self.completed_addend = calculation.addend;
         self.negate_calculated_since_trigger |= calculation.decreases;
     }
 
@@ -643,10 +654,10 @@ impl Channel1State {
         next_frame_sequencer_step: u8,
     ) {
         match register {
-            Channel1Register::Nr10 => self.write_nr10(value, console_model),
+            Channel1Register::Nr10 => self.write_nr10(value, console_model, revision),
             Channel1Register::Nr11 => self.write_nr11(value),
-            Channel1Register::Nr12 => self.write_nr12(value, console_model),
-            Channel1Register::Nr13 => self.write_nr13(value, console_model),
+            Channel1Register::Nr12 => self.write_nr12(value, console_model, revision),
+            Channel1Register::Nr13 => self.write_nr13(value, console_model, revision),
             Channel1Register::Nr14 => self.write_nr14(
                 value,
                 console_model,
@@ -684,9 +695,12 @@ impl Channel1State {
         (self.nr14 & NR14_READ_MASK) | NR14_FORCED_HIGH_MASK
     }
 
-    fn write_nr10(&mut self, value: u8, console_model: ConsoleModel) {
+    fn write_nr10(&mut self, value: u8, console_model: ConsoleModel, revision: HardwareRevision) {
         let old_nr10 = self.nr10;
         self.nr10 = value & NR10_WRITABLE_MASK;
+        if revision.is_cgb_c_or_older() && self.sweep.early_cgb_nr10_write_overflows(self.nr10) {
+            self.pulse.runtime.active = false;
+        }
         self.sweep.write_nr10(
             console_model,
             old_nr10,
@@ -702,14 +716,14 @@ impl Channel1State {
         self.pulse.apply_length_duty_write(value);
     }
 
-    fn write_nr12(&mut self, value: u8, console_model: ConsoleModel) {
+    fn write_nr12(&mut self, value: u8, console_model: ConsoleModel, revision: HardwareRevision) {
         self.pulse
-            .apply_live_envelope_write_effect(console_model, value);
+            .apply_live_envelope_write_effect(console_model, revision, value);
         self.nr12 = value;
         self.pulse.apply_dac_enabled(self.derived_dac_enabled());
     }
 
-    fn write_nr13(&mut self, value: u8, console_model: ConsoleModel) {
+    fn write_nr13(&mut self, value: u8, console_model: ConsoleModel, revision: HardwareRevision) {
         if self.sweep.recalculation.reload_countdown == 2
             && self.sweep.recalculation.reload_period_reloaded
         {
@@ -720,7 +734,7 @@ impl Channel1State {
         self.sweep.recalculation.reload_period_pending = false;
         if console_model.is_cgb_family() {
             self.pulse
-                .reload_period_after_write_if_just_sampled(self.period_value());
+                .reload_period_after_write_if_just_sampled(revision, self.period_value());
         }
     }
 
@@ -772,7 +786,7 @@ impl Channel1State {
             }
             if console_model.is_cgb_family() {
                 self.pulse
-                    .reload_period_after_write_if_just_sampled(self.period_value());
+                    .reload_period_after_write_if_just_sampled(revision, self.period_value());
             }
         }
 

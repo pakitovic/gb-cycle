@@ -5,7 +5,7 @@ use super::super::common::{
     ChannelRuntimeState, EnvelopeState, ExtraLengthClockingContext, LENGTH_ENABLE_BIT,
     PULSE_DUTY_MASK, PULSE_DUTY_SHIFT, PULSE_DUTY_STEP_MASK, PULSE_LENGTH_COUNTER_RELOAD,
     apply_extra_length_clocking_u8, cgb_pulse_trigger_delay_t_cycles, clock_length_counter_u8,
-    pulse_length_counter_from_load, pulse_timer_reload,
+    pulse_length_counter_from_load, pulse_reload_min_clocks_remaining, pulse_timer_reload,
     pulse_timer_reload_preserving_trigger_phase, pulse_waveform_high,
 };
 
@@ -89,10 +89,11 @@ impl PulseChannelState {
     pub(in crate::apu) fn apply_live_envelope_write_effect(
         &mut self,
         console_model: ConsoleModel,
+        revision: HardwareRevision,
         value: u8,
     ) {
         self.envelope
-            .apply_live_write_effect(console_model, self.runtime.active, value);
+            .apply_live_write_effect(console_model, revision, self.runtime.active, value);
     }
 
     pub(in crate::apu) fn apply_dac_enabled(&mut self, dac_enabled: bool) {
@@ -218,8 +219,15 @@ impl PulseChannelState {
         reloaded_zero_length
     }
 
-    pub(in crate::apu) fn reload_period_after_write_if_just_sampled(&mut self, period_value: u16) {
-        if self.just_sampled {
+    pub(in crate::apu) fn reload_period_after_write_if_just_sampled(
+        &mut self,
+        revision: HardwareRevision,
+        period_value: u16,
+    ) {
+        if self.just_sampled
+            && self.just_sampled_reload_clocks_remaining
+                >= pulse_reload_min_clocks_remaining(revision)
+        {
             self.period_timer = pulse_timer_reload(period_value);
         }
     }
