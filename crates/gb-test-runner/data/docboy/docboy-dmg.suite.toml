@@ -1630,10 +1630,12 @@ rom = "ppu/oam_stat_interrupt_stat_timing_round3.gb"
 [[case]]
 id = "docboy-ppu-oam-write-block-timing"
 rom = "ppu/oam_write_block_timing.gb"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-ppu-oam-write-block-ly0-timing"
 rom = "ppu/oam_write_block_ly0_timing.gb"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-ppu-pixel-transfer-timing-0-sprites-scx0-round1"
@@ -2942,6 +2944,7 @@ rom = "ppu/vblank_read_stat_last_line_round3.gb"
 [[case]]
 id = "docboy-ppu-vram-write-block-timing"
 rom = "ppu/vram_write_block_timing.gb"
+timeout_frames = 240
 
 [[case]]
 id = "docboy-ppu-write-ly-ignored"

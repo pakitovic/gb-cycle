@@ -15,11 +15,16 @@ impl Ppu {
     }
 
     pub fn new(console_model: ConsoleModel) -> Self {
+        Self::new_with_revision(console_model, console_model.default_revision())
+    }
+
+    pub fn new_with_revision(console_model: ConsoleModel, revision: HardwareRevision) -> Self {
         let operating_mode = console_model.default_operating_mode();
         let cgb_obj_priority_mode =
             CgbObjPriorityMode::for_model_and_mode(console_model, operating_mode);
         Self {
             console_model,
+            revision,
             operating_mode,
             cgb_obj_priority_mode,
             cgb_opri_latch: cgb_obj_priority_mode.opri_bit(),
@@ -134,6 +139,7 @@ impl Ppu {
             || self.ly >= VISIBLE_SCANLINES
             || self.line_dot == 0
             || self.line_dot <= MODE2_DOTS
+            || self.cgb_vram_read_lock_pending()
         {
             return None;
         }
@@ -945,7 +951,10 @@ impl Ppu {
     fn cgb_palette_data_read_blocked(&self, source: PpuRegisterReadSource) -> bool {
         let mode = match source {
             PpuRegisterReadSource::Immediate => self.current_access_mode(),
-            PpuRegisterReadSource::CpuBusOperation => self.current_published_bus_access_mode(),
+            // The AGE VRAM read window is not evidence for palette RAM, so this keeps the shared edge.
+            PpuRegisterReadSource::CpuBusOperation => {
+                self.bus_access_mode_for_line_dot(self.line_dot.saturating_sub(1))
+            }
         };
         mode == PpuAccessMode::Drawing
     }

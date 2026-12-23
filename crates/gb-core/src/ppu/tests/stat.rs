@@ -1,5 +1,6 @@
 mod advanced_tails;
 mod bus;
+mod cgb_bus;
 mod mode_edges;
 mod multi_sprite;
 mod orchestration;

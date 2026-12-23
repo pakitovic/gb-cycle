@@ -83,6 +83,7 @@ Even in a DMG-only implementation, treat VRAM, WRAM, OAM, cartridge space, HRAM,
 - In native CGB mode, CPU reads and writes to `0x8000-0x9FFF` use the `VBK`-selected VRAM bank; DMG-family models and CGB-family `GbCompatible` mode keep the CPU-visible path on bank `0`.
 - CPU reads and writes to VRAM must respect PPU access timing.
 - On DMG, CPU VRAM access should be allowed in Modes `0`, `1`, and `2`, and blocked during Mode `3`.
+- The CGB family has its own CPU-visible VRAM and OAM window edges, which depend on the CPU speed and, for OAM reads, on the revision; [`PPU.md`](PPU.md) owns the exact dots.
 - With the LCD disabled through `LCDC.7 = 0`, ordinary PPU-mode VRAM restrictions should be lifted immediately because the active raster pipeline is no longer running.
 - When blocked, CPU writes should be ignored and CPU reads should return the blocked-access result rather than the stored VRAM byte, typically `0xFF`.
 - The PPU and CPU must not have incompatible direct paths to VRAM that bypass shared access policy.

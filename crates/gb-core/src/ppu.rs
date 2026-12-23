@@ -1,6 +1,6 @@
 use crate::bus::{BusMaster, OamBusView, VramBusView};
 use crate::cartridge::CartridgeHeader;
-use crate::model::{ConsoleModel, OperatingMode, StartupMode};
+use crate::model::{ConsoleModel, HardwareRevision, OperatingMode, StartupMode};
 use crate::scheduler::{CycleContext, InterruptSource};
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -750,6 +750,7 @@ impl DerefMut for PpuRuntimeState {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Ppu {
     console_model: ConsoleModel,
+    revision: HardwareRevision,
     #[serde(default)]
     operating_mode: OperatingMode,
     #[serde(default)]

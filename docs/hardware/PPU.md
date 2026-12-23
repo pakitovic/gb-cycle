@@ -189,6 +189,12 @@ Use those sections first when designing or reimplementing the PPU. Consult [PPU-
 - Entering VBlank at `LY = 144` should be able to request both the dedicated VBlank interrupt and the LCD STAT interrupt for Mode `1` independently when the corresponding `STAT` enable is set.
 - [inference] On DMG-family hardware, the dedicated VBlank request at line `144` is also hidden from same-cycle CPU `IF` reads until aggregation completes, which lets a boundary `IF` probe observe a pending STAT bit without also seeing the just-raised VBlank bit in that same T-cycle.
 - The same live mode state that feeds `STAT` must also feed VRAM/OAM accessibility decisions so software polling `STAT` sees the same timing the bus uses for blocking.
+- [inference] CGB-family VRAM and OAM windows start from the mode one dot behind the raster and add a few fixed offsets, which AGE `vram-read`, `oam-read`, and `oam-write` pin at both CPU speeds:
+  - At normal speed the CPU loses VRAM reads two dots after Mode `3` starts; at double speed it loses them with the mode.
+  - OAM writes lock two dots before the end of every line whose next line scans OAM, line `153` included and line `143` excluded.
+  - On line `0` after an LCD enable, which has no OAM scan, OAM writes lock one dot before OAM reads.
+  - CPU-CGB-E OAM reads also lock two dots before the line ends, and at normal speed they unlock one dot later after Mode `3`. CPU-CGB-B and CPU-CGB-C reads follow the line and mode edges. CPU-CGB-D and AGB have no oracle and use the CPU-CGB-E window.
+- CGB palette data reads do not share the VRAM read window: no oracle covers their exact edge, so they keep the shared Mode `3` pre-lock.
 - On the shared scheduler, the PPU dot tick should happen before current-cycle bus arbitration and interrupt aggregation so `STAT`, LCD IRQ requests, `LY`, and VRAM/OAM restrictions remain coherent for that T-cycle.
 - CPU MMIO side effects that commit after the earlier PPU dot tick of a T-cycle should still reach the owning PPU state before same-cycle interrupt aggregation.
 
@@ -418,7 +424,7 @@ Use those sections first when designing or reimplementing the PPU. Consult [PPU-
 - Future `CGB`, `AGB`, `AGS`, and `GBP` support must not inherit this DMG-family bug automatically, even when running monochrome software.
 - During Mode `2`, the PPU should expose the currently scanned OAM row as explicit state. That row is an `8`-byte slice, and Mode `2` should advance through the `20` rows at one row per `4` dots (`1` M-cycle as a descriptive grouping only).
 - OAM corruption logic must therefore consume both the current live PPU mode and the current Mode `2` row instead of relying only on a coarse "OAM blocked" flag.
-- The first OAM row, `FE00-FE07` (objects `0` and `1`), should remain immune when it is the currently scanned row; the SameBoy-backed read mirror below is a separate previous-row side effect.
+- The first OAM row, `FE00-FE07` (objects `0` and `1`), should remain immune to the ordinary patterns when it is the currently scanned row; the SameBoy-backed read mirror and the accepted-write pattern below are separate side effects.
 
 ## OAM corruption trigger baseline
 
@@ -438,6 +444,7 @@ Use those sections first when designing or reimplementing the PPU. Consult [PPU-
 - In that write pattern, `a` is the current row's first word before corruption, `b` is the previous row's first word, and `c` is the previous row's third word.
 - A read-triggered corruption should keep its own first-word formula, `b | (a & c)`, while preserving the same "copy the previous row's last three words" structure.
 - [inference] SameBoy's research-backed reference implementation also mirrors the read-corruption first-word result into the previous row's first word, but only on rows whose byte offset has bit `3` set (odd rows). Rows whose offset satisfies `& 0x18 == 0x10` or `& 0x18 == 0x00` take SameBoy's distinct secondary/tertiary read-corruption paths, which are not modeled here, so the mirror must stay gated to odd rows. Keep the mirror as a read-only refinement of the Pan Docs formula and do not apply it to write-triggered corruption.
+- [inference] OAM still accepts a CPU write on the first dot of a visible line while the scan already drives row `0`. That write lands and also corrupts row `0`: its last three words become the last three words of the written row, and its first word becomes `((a ^ c) & (b ^ c)) ^ c`, where `a` is row `0`'s first word, `b` is the written row's first word, and `c` is the written word after the write. AGE `oam-write-dmgC` and DocBoy `oam_bug_push_round1`/`round2` and `oam_bug_ld_hl*_a_round3*` agree on it.
 - `write + inc/dec` in the same effective CPU step should behave as one effective write corruption, not as two stacked write corruptions.
 - `read + inc/dec` should have its own dedicated path rather than being synthesized from "read corruption plus write corruption". That complex path should remain gated off for the first four rows and for the last row, matching the documented row exceptions.
 - In the complex `read + inc/dec` path, let `a` be the first word two rows before the current row, `b` the first word of the previous row, `c` the first word of the current row, and `d` the third word of the previous row. The first word of the previous row should first become `(b & (a | c | d)) | (a & c & d)`.
@@ -623,4 +630,4 @@ Boot / startup / model gating:
 - leaking the boot-facing `CustomBoot` PPU publication phase into `RealBoot` or `SkipBoot`
 - modeling OAM corruption as an opcode blacklist instead of as Mode `2` plus micro-event hardware behavior
 - treating all blocked OAM access the same and thereby triggering OAM corruption during Mode `3`
-- forgetting that the first OAM row is special and should remain immune to the basic corruption patterns
+- forgetting that the first OAM row is special: it is immune to the basic corruption patterns, but an accepted write on the first dot of a line corrupts it

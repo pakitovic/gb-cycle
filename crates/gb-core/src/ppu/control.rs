@@ -19,6 +19,7 @@ struct PpuPublishedStatModeContext {
     current_mode: PpuAccessMode,
 }
 
+mod cgb_bus_access;
 mod irq;
 mod live_writes;
 mod mode2;
