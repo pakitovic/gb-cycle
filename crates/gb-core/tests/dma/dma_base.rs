@@ -31,7 +31,7 @@ fn ff46_write_builds_a_starting_oam_transfer_with_normalized_dmg_metadata() {
     assert_eq!(progress.remaining_bytes(), 160);
     assert_eq!(transfer.timing().total_t_cycles(), 648);
     assert_eq!(transfer.timing().first_byte_delay_t_cycles(), 8);
-    assert_eq!(transfer.timing().cpu_bus_restriction_delay_t_cycles(), 5);
+    assert_eq!(transfer.timing().cpu_bus_restriction_delay_t_cycles(), 8);
     assert_eq!(transfer.timing().t_cycles_per_byte(), 4);
     assert_eq!(
         transfer.cpu_impact_policy(),
@@ -58,13 +58,13 @@ fn scheduler_ticks_move_oam_dma_from_starting_to_active_and_then_completed() {
     );
 
     machine.write_bus(0xFF46, 0x12);
-    for expected_elapsed_t_cycles in 1..=4 {
+    for expected_elapsed_t_cycles in 1..=7 {
         machine.step_t_cycle();
 
         let starting_progress = match machine.dma().transfer_state() {
             DmaTransferState::Starting(progress) => progress,
             state => panic!(
-                "expected starting transfer during the post-write machine cycle, got {state:?}"
+                "expected starting transfer during the two post-write machine cycles, got {state:?}"
             ),
         };
         assert_eq!(
@@ -80,35 +80,16 @@ fn scheduler_ticks_move_oam_dma_from_starting_to_active_and_then_completed() {
 
     let active_progress = match machine.dma().transfer_state() {
         DmaTransferState::Active(progress) => progress,
-        state => panic!("expected active transfer after fifth tick, got {state:?}"),
+        state => panic!("expected active transfer on the eighth tick, got {state:?}"),
     };
-    assert_eq!(active_progress.elapsed_t_cycles(), 5);
-    assert_eq!(active_progress.completed_bytes(), 0);
-    assert_eq!(active_progress.first_byte_delay_remaining_t_cycles(), 3);
+    assert_eq!(active_progress.elapsed_t_cycles(), 8);
+    assert_eq!(active_progress.completed_bytes(), 1);
+    assert_eq!(active_progress.first_byte_delay_remaining_t_cycles(), 0);
     assert_eq!(
         machine.dma().bus_state(),
         DmaBusState::external_bus_blocked(Some(DmaMemoryRegionImpact::Oam))
+            .with_cpu_conflict_source_address(Some(0x1200))
     );
-
-    for _ in 0..2 {
-        machine.step_t_cycle();
-    }
-
-    let first_byte_progress = match machine.dma().transfer_state() {
-        DmaTransferState::Active(progress) => progress,
-        state => panic!("expected active transfer before the first byte, got {state:?}"),
-    };
-    assert_eq!(first_byte_progress.elapsed_t_cycles(), 7);
-    assert_eq!(first_byte_progress.completed_bytes(), 0);
-
-    machine.step_t_cycle();
-
-    let first_byte_progress = match machine.dma().transfer_state() {
-        DmaTransferState::Active(progress) => progress,
-        state => panic!("expected the first DMA byte on the eighth tick, got {state:?}"),
-    };
-    assert_eq!(first_byte_progress.elapsed_t_cycles(), 8);
-    assert_eq!(first_byte_progress.completed_bytes(), 1);
 
     for _ in 0..639 {
         machine.step_t_cycle();
@@ -149,10 +130,10 @@ fn dma_trace_shows_start_and_completion_points_with_progress_metadata() {
     let trace = machine.tracer().sink().render_text();
 
     assert!(trace.contains(
-        "subsystem=dma level=trace message=\"t_cycle=0 phase=autonomous_peripheral_ticks console_model=GameBoy status=Ready transfer_state=Starting transfer_kind=Oam transfer_family=FullBurst block_size=1 advance_condition=EveryTCycle oam_speed_mode=Normal lcd_domain_duration_dots=648 first_byte_delay_t_cycles=8 first_byte_delay_remaining_t_cycles=7 cpu_bus_restriction_delay_t_cycles=5 cpu_bus_restriction_delay_remaining_t_cycles=4 cpu_bus_restriction_active=false elapsed_t_cycles=1 completed_bytes=0 remaining_bytes=160 completed_blocks=0 remaining_blocks=160 byte_phase_t_cycles=1 total_t_cycles=648 cpu_access_policy=Unrestricted active_region=None"
+        "subsystem=dma level=trace message=\"t_cycle=0 phase=autonomous_peripheral_ticks console_model=GameBoy status=Ready transfer_state=Starting transfer_kind=Oam transfer_family=FullBurst block_size=1 advance_condition=EveryTCycle oam_speed_mode=Normal lcd_domain_duration_dots=648 first_byte_delay_t_cycles=8 first_byte_delay_remaining_t_cycles=7 cpu_bus_restriction_delay_t_cycles=8 cpu_bus_restriction_delay_remaining_t_cycles=7 cpu_bus_restriction_active=false elapsed_t_cycles=1 completed_bytes=0 remaining_bytes=160 completed_blocks=0 remaining_blocks=160 byte_phase_t_cycles=1 total_t_cycles=648 cpu_access_policy=Unrestricted active_region=None"
     ));
     assert!(trace.contains(
-        "subsystem=dma level=trace message=\"t_cycle=648 phase=autonomous_peripheral_ticks console_model=GameBoy status=Ready transfer_state=Completed transfer_kind=Oam transfer_family=FullBurst block_size=1 advance_condition=EveryTCycle oam_speed_mode=Normal lcd_domain_duration_dots=648 first_byte_delay_t_cycles=8 first_byte_delay_remaining_t_cycles=0 cpu_bus_restriction_delay_t_cycles=5 cpu_bus_restriction_delay_remaining_t_cycles=0 cpu_bus_restriction_active=true elapsed_t_cycles=648 completed_bytes=160 remaining_bytes=0 completed_blocks=160 remaining_blocks=0 byte_phase_t_cycles=0 total_t_cycles=648 cpu_access_policy=Unrestricted active_region=None"
+        "subsystem=dma level=trace message=\"t_cycle=648 phase=autonomous_peripheral_ticks console_model=GameBoy status=Ready transfer_state=Completed transfer_kind=Oam transfer_family=FullBurst block_size=1 advance_condition=EveryTCycle oam_speed_mode=Normal lcd_domain_duration_dots=648 first_byte_delay_t_cycles=8 first_byte_delay_remaining_t_cycles=0 cpu_bus_restriction_delay_t_cycles=8 cpu_bus_restriction_delay_remaining_t_cycles=0 cpu_bus_restriction_active=true elapsed_t_cycles=648 completed_bytes=160 remaining_bytes=0 completed_blocks=160 remaining_blocks=0 byte_phase_t_cycles=0 total_t_cycles=648 cpu_access_policy=Unrestricted active_region=None"
     ));
     assert!(trace.contains(&format!(
         "cpu_access_policy={:?} active_region={:?}",
@@ -163,7 +144,7 @@ fn dma_trace_shows_start_and_completion_points_with_progress_metadata() {
 
 #[test]
 fn oam_dma_copies_the_latched_source_page_contents_into_oam_after_completion() {
-    let mut machine = halted_skip_boot_machine(ConsoleModel::GameBoy);
+    let mut machine = hram_spinning_skip_boot_machine(ConsoleModel::GameBoy);
 
     seed_dma_source_page(&mut machine, 0xC1, 0x19);
     seed_dma_source_page(&mut machine, 0xC2, 0x5C);
@@ -198,7 +179,7 @@ fn oam_dma_copies_the_latched_source_page_contents_into_oam_after_completion() {
 #[test]
 fn cgb_oam_dma_edge_source_pages_fill_oam_with_ff() {
     for source_page in [0xE0, 0xFD, 0xFE, 0xFF] {
-        let mut machine = halted_skip_boot_machine(ConsoleModel::GameBoyColor);
+        let mut machine = hram_spinning_skip_boot_machine(ConsoleModel::GameBoyColor);
         machine.write_bus(0xFF40, 0x00);
         let echo_source_start = (u16::from(source_page) << 8) - 0x2000;
         seed_dma_source_range(&mut machine, echo_source_start, 0x21);
@@ -271,7 +252,7 @@ fn dma_status_view_reports_lifecycle_progress_and_bus_impact_without_ff46_readba
     );
     assert!(machine.dma().has_in_flight_transfer());
 
-    for _ in 0..4 {
+    for _ in 0..7 {
         machine.step_t_cycle();
     }
     let warm_up_status = machine.dma().transfer_status();
@@ -284,9 +265,10 @@ fn dma_status_view_reports_lifecycle_progress_and_bus_impact_without_ff46_readba
     assert_eq!(
         active_bus_impact.bus_state(),
         DmaBusState::external_bus_blocked(Some(DmaMemoryRegionImpact::Oam))
+            .with_cpu_conflict_source_address(Some(0x1200))
     );
 
-    for _ in 0..643 {
+    for _ in 0..640 {
         machine.step_t_cycle();
     }
 
@@ -317,8 +299,7 @@ fn oam_dma_progress_and_partial_oam_contents_remain_observable_before_completion
     machine.write_bus(0xFE02, 0xE2);
     machine.write_bus(0xFF46, 0xC1);
 
-    machine.step_t_cycle();
-    for _ in 0..3 {
+    for _ in 0..7 {
         machine.step_t_cycle();
     }
 
@@ -326,9 +307,9 @@ fn oam_dma_progress_and_partial_oam_contents_remain_observable_before_completion
         DmaTransferState::Starting(progress) => progress,
         state => panic!("expected DMA warm-up through the post-write machine cycle, got {state:?}"),
     };
-    assert_eq!(warm_up_progress.elapsed_t_cycles(), 4);
+    assert_eq!(warm_up_progress.elapsed_t_cycles(), 7);
     assert_eq!(warm_up_progress.completed_bytes(), 0);
-    assert_eq!(warm_up_progress.first_byte_delay_remaining_t_cycles(), 4);
+    assert_eq!(warm_up_progress.first_byte_delay_remaining_t_cycles(), 1);
     assert_eq!(machine.dma().bus_state(), DmaBusState::unrestricted());
 
     let mut warm_up_bus = machine.bus().clone();
@@ -342,34 +323,6 @@ fn oam_dma_progress_and_partial_oam_contents_remain_observable_before_completion
     );
 
     machine.step_t_cycle();
-
-    let active_progress = match machine.dma().transfer_state() {
-        DmaTransferState::Active(progress) => progress,
-        state => {
-            panic!("expected active DMA transfer after the post-write machine cycle, got {state:?}")
-        }
-    };
-    assert_eq!(active_progress.elapsed_t_cycles(), 5);
-    assert_eq!(active_progress.completed_bytes(), 0);
-    assert_eq!(active_progress.remaining_bytes(), 160);
-    assert_eq!(
-        machine.dma().bus_state(),
-        DmaBusState::external_bus_blocked(Some(DmaMemoryRegionImpact::Oam))
-    );
-
-    let mut active_bus = machine.bus().clone();
-    assert_eq!(
-        read_cartridgeless_bus_harness(&mut active_bus, 0xFE00),
-        0xE0
-    );
-    assert_eq!(
-        read_cartridgeless_bus_harness(&mut active_bus, 0xFE01),
-        0xE1
-    );
-
-    for _ in 0..3 {
-        machine.step_t_cycle();
-    }
 
     let first_byte_progress = match machine.dma().transfer_state() {
         DmaTransferState::Active(progress) => progress,
@@ -392,9 +345,7 @@ fn oam_dma_progress_and_partial_oam_contents_remain_observable_before_completion
 
 #[test]
 fn oam_dma_completion_happens_after_the_last_active_transfer_t_cycle() {
-    let mut machine = Machine::new(
-        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
-    );
+    let mut machine = hram_spinning_skip_boot_machine(ConsoleModel::GameBoy);
 
     seed_dma_source_page(&mut machine, 0xC1, 0x47);
     machine.write_bus(0xFF46, 0xC1);

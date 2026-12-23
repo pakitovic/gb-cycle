@@ -7,11 +7,14 @@ use crate::speed::CgbSpeedMode;
 const OAM_DMA_DESTINATION_START: u16 = 0xFE00;
 const OAM_DMA_TRANSFER_BYTES: u16 = 160;
 // Mooneye's OAM-DMA start/timing ROMs require one full post-write M-cycle where
-// CPU OAM fetches still work before the DMA-owned OAM blocking window begins.
+// CPU OAM fetches still work. Gambatte `oamdma/late_sp*` places the start of the
+// OAM blocking window on the T-cycle that moves the first byte.
 const OAM_DMA_FIRST_BYTE_DELAY_T_CYCLES: u8 = 8;
-const OAM_DMA_CPU_BUS_RESTRICTION_DELAY_T_CYCLES: u8 = 5;
+const OAM_DMA_CPU_BUS_RESTRICTION_DELAY_T_CYCLES: u8 = OAM_DMA_FIRST_BYTE_DELAY_T_CYCLES;
 const OAM_DMA_T_CYCLES_PER_BYTE: u8 = 4;
 const OAM_DMA_TOTAL_T_CYCLES: u16 = 648;
+// OAM DMA follows a speed-switch pause four T-cycles late.
+const OAM_DMA_PAUSE_REACTION_BIT: u8 = 1 << 3;
 const DMG_OAM_DMA_ECHO_ALIAS_OFFSET: u16 = 0x2000;
 const VRAM_DMA_BLOCK_BYTES: u16 = 0x10;
 const VRAM_DMA_NORMAL_SPEED_FIRST_BYTE_DELAY_T_CYCLES: u8 = 2;
@@ -456,6 +459,19 @@ impl DmaTransferProgress {
         self.elapsed_t_cycles >= self.transfer.timing().total_t_cycles()
     }
 
+    const fn ends_oam_m_cycle(self) -> bool {
+        self.elapsed_t_cycles
+            .is_multiple_of(OAM_DMA_T_CYCLES_PER_BYTE as u16)
+    }
+
+    /// Returns to the start of the M-cycle whose last T-cycle comes next.
+    const fn rewind_oam_m_cycle(self) -> Self {
+        Self {
+            transfer: self.transfer,
+            elapsed_t_cycles: self.elapsed_t_cycles + 1 - OAM_DMA_T_CYCLES_PER_BYTE as u16,
+        }
+    }
+
     fn advance_one_t_cycle(self) -> Self {
         Self {
             transfer: self.transfer,
@@ -725,6 +741,7 @@ pub(crate) struct VramDmaRuntimeContext {
     ppu_line_dot: u16,
     ppu_mode0_start_dot: u16,
     cpu_halted: bool,
+    cpu_speed_switch_paused: bool,
     speed_mode: CgbSpeedMode,
 }
 
@@ -756,8 +773,14 @@ impl VramDmaRuntimeContext {
             ppu_line_dot,
             ppu_mode0_start_dot,
             cpu_halted,
+            cpu_speed_switch_paused: false,
             speed_mode,
         }
+    }
+
+    pub(crate) const fn with_cpu_speed_switch_paused(mut self, paused: bool) -> Self {
+        self.cpu_speed_switch_paused = paused;
+        self
     }
 
     const fn hblank_window(self) -> VramDmaHBlankWindow {
@@ -772,6 +795,10 @@ impl VramDmaRuntimeContext {
 
     const fn cpu_halted(self) -> bool {
         self.cpu_halted
+    }
+
+    const fn cpu_speed_switch_paused(self) -> bool {
+        self.cpu_speed_switch_paused
     }
 
     const fn speed_mode(self) -> CgbSpeedMode {
@@ -831,6 +858,27 @@ impl DmaTransferState {
             Self::Starting(progress) | Self::Active(progress) | Self::Completed(progress) => {
                 Some(progress)
             }
+        }
+    }
+
+    const fn with_progress(self, progress: DmaTransferProgress) -> Self {
+        match self {
+            Self::Idle => Self::Idle,
+            Self::Starting(_) => Self::Starting(progress),
+            Self::Active(_) => Self::Active(progress),
+            Self::Completed(_) => Self::Completed(progress),
+        }
+    }
+
+    /// Progress of an OAM DMA that still has T-cycles to run.
+    const fn oam_progress(self) -> Option<DmaTransferProgress> {
+        match self {
+            Self::Starting(progress) | Self::Active(progress)
+                if matches!(progress.transfer().kind(), DmaTransferKind::Oam) =>
+            {
+                Some(progress)
+            }
+            _ => None,
         }
     }
 
@@ -962,6 +1010,32 @@ pub struct DmaStartupState {
     pub source_page_latch: u8,
 }
 
+/// Follows the CPU clock that drives OAM DMA, which stops in `HALT` and in a speed-switch pause. The transfer reacts late at both ends; see `docs/hardware/DMA.md`.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
+pub(crate) struct OamDmaClockGate {
+    /// Whether the CPU was halted at the end of the last M-cycle and of the one before.
+    halted_m_cycles: [bool; 2],
+    /// Speed-switch pause of the last T-cycles, newest in bit `0`. A pause can end off the M-cycle grid that the transfer used before it, so it counts T-cycles.
+    paused_t_cycles: u8,
+}
+
+impl OamDmaClockGate {
+    const fn hold_for_speed_switch_pause(&mut self, paused: bool) -> bool {
+        let hold = self.paused_t_cycles & OAM_DMA_PAUSE_REACTION_BIT != 0;
+        self.paused_t_cycles = self.paused_t_cycles << 1 | paused as u8;
+        hold
+    }
+
+    /// Called on the last T-cycle of an M-cycle. When it returns `true`, the M-cycle moves no byte and repeats.
+    const fn hold_m_cycle_for_halt(&mut self, halted: bool) -> bool {
+        let hold = self.halted_m_cycles[0] && self.halted_m_cycles[1];
+        self.halted_m_cycles = [halted, self.halted_m_cycles[0]];
+        hold
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DmaController {
     console_model: ConsoleModel,
@@ -969,6 +1043,8 @@ pub struct DmaController {
     source_page_latch: u8,
     transfer_state: DmaTransferState,
     pending_restart: Option<DmaTransferProgress>,
+    #[serde(default)]
+    oam_clock_gate: OamDmaClockGate,
     #[serde(default)]
     vram_dma_registers: VramDmaRegisters,
     #[serde(default)]
@@ -984,6 +1060,8 @@ pub struct DmaSaveState {
     source_page_latch: u8,
     transfer_state: DmaTransferState,
     pending_restart: Option<DmaTransferProgress>,
+    #[serde(default)]
+    oam_clock_gate: OamDmaClockGate,
     #[serde(default)]
     vram_dma_registers: VramDmaRegisters,
     #[serde(default)]
@@ -1006,6 +1084,8 @@ pub struct DmaSnapshot {
     pub transfer_state: DmaTransferState,
     pub pending_restart: Option<DmaTransferProgress>,
     #[serde(default)]
+    pub(crate) oam_clock_gate: OamDmaClockGate,
+    #[serde(default)]
     pub vram_dma_registers: VramDmaRegisters,
     #[serde(default)]
     pub vram_dma_state: VramDmaState,
@@ -1021,6 +1101,7 @@ impl DmaController {
             source_page_latch: 0,
             transfer_state: DmaTransferState::Idle,
             pending_restart: None,
+            oam_clock_gate: OamDmaClockGate::default(),
             vram_dma_registers: VramDmaRegisters::default(),
             vram_dma_state: VramDmaState::default(),
             vram_dma_last_served_window: VramDmaHBlankWindow::default(),
@@ -1042,6 +1123,7 @@ impl DmaController {
             source_page_latch: self.source_page_latch,
             transfer_state: self.transfer_state,
             pending_restart: self.pending_restart,
+            oam_clock_gate: self.oam_clock_gate,
             vram_dma_registers: self.vram_dma_registers,
             vram_dma_state: self.vram_dma_state,
             vram_dma_last_served_window: self.vram_dma_last_served_window,
@@ -1054,6 +1136,7 @@ impl DmaController {
         self.source_page_latch = state.source_page_latch;
         self.transfer_state = state.transfer_state;
         self.pending_restart = state.pending_restart;
+        self.oam_clock_gate = state.oam_clock_gate;
         self.vram_dma_registers = state.vram_dma_registers;
         self.vram_dma_state = state.vram_dma_state;
         self.vram_dma_last_served_window = state.vram_dma_last_served_window;
@@ -1283,6 +1366,7 @@ impl DmaController {
         self.source_page_latch = startup_state.source_page_latch;
         self.transfer_state = DmaTransferState::Idle;
         self.pending_restart = None;
+        self.oam_clock_gate = OamDmaClockGate::default();
         self.vram_dma_registers = VramDmaRegisters::default();
         self.vram_dma_state = VramDmaState::default();
         self.vram_dma_last_served_window = VramDmaHBlankWindow::default();
@@ -1295,6 +1379,7 @@ impl DmaController {
             source_page_latch: self.source_page_latch,
             transfer_state: self.transfer_state,
             pending_restart: self.pending_restart,
+            oam_clock_gate: self.oam_clock_gate,
             vram_dma_registers: self.vram_dma_registers,
             vram_dma_state: self.vram_dma_state,
             vram_dma_last_served_window: self.vram_dma_last_served_window,
@@ -1361,7 +1446,18 @@ impl DmaController {
         _context: &mut CycleContext,
         vram_dma_context: VramDmaRuntimeContext,
     ) -> Option<DmaTransferWork> {
+        if vram_dma_context.cpu_speed_switch_paused()
+            && self.transfer_state.oam_progress().is_none()
+            && self.pending_restart.is_none()
+        {
+            return None;
+        }
+
         self.start_hdma_block_if_eligible(vram_dma_context);
+
+        if self.hold_oam_transfer(vram_dma_context) {
+            return None;
+        }
 
         if let Some(pending_restart) = self.pending_restart {
             let advanced_restart = pending_restart.advance_one_t_cycle();
@@ -1371,7 +1467,10 @@ impl DmaController {
             } else {
                 self.pending_restart = None;
                 self.transfer_state = DmaTransferState::Active(advanced_restart);
-                return None;
+                return self.transfer_work_for_current_t_cycle(
+                    DmaTransferState::Starting(pending_restart),
+                    self.transfer_state,
+                );
             }
         }
 
@@ -1412,6 +1511,39 @@ impl DmaController {
             self.transfer_work_for_current_t_cycle(previous_state, self.transfer_state);
         self.apply_vram_dma_progress_side_effects(previous_state, self.transfer_state);
         transfer_work
+    }
+
+    /// Stops a running OAM DMA while the CPU clock is stopped. Returns whether this T-cycle moves nothing.
+    fn hold_oam_transfer(&mut self, context: VramDmaRuntimeContext) -> bool {
+        let running = self.transfer_state.oam_progress();
+        let Some(grid) = self.pending_restart.or(running) else {
+            self.oam_clock_gate = OamDmaClockGate::default();
+            return false;
+        };
+
+        if self
+            .oam_clock_gate
+            .hold_for_speed_switch_pause(context.cpu_speed_switch_paused())
+        {
+            return true;
+        }
+        if !grid.advance_one_t_cycle().ends_oam_m_cycle()
+            || !self
+                .oam_clock_gate
+                .hold_m_cycle_for_halt(context.cpu_halted())
+        {
+            return false;
+        }
+
+        self.pending_restart = self
+            .pending_restart
+            .map(DmaTransferProgress::rewind_oam_m_cycle);
+        if let Some(progress) = running {
+            self.transfer_state = self
+                .transfer_state
+                .with_progress(progress.rewind_oam_m_cycle());
+        }
+        true
     }
 
     fn start_hdma_block_if_eligible(&mut self, vram_dma_context: VramDmaRuntimeContext) {

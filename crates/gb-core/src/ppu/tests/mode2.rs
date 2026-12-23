@@ -52,20 +52,22 @@ fn mode2_scans_oam_in_order_and_caps_the_selected_list_at_ten_entries() {
 }
 
 #[test]
-fn dmg_mode2_oam_dma_reuses_the_last_latched_mode2_yx_word_for_selection() {
-    let mut ppu = dmg_mode2_scan_rig();
-    ppu.write_oam_entry(0, 16, 24, 0x20);
-    ppu.write_oam_entry(1, 0, 0, 0x21);
-    ppu.tick_n(2);
-    ppu.set_dma_active(true);
-    ppu.tick_n(2);
+fn mode2_oam_dma_reuses_the_last_latched_word_for_selection() {
+    for model in [ConsoleModel::GameBoy, ConsoleModel::GameBoyColor] {
+        let mut ppu = mode2_scan_rig(model);
+        ppu.write_oam_entry(0, 16, 24, 0x20);
+        ppu.write_oam_entry(1, 0, 0, 0x21);
+        ppu.tick_n(2);
+        ppu.set_dma_active(true);
+        ppu.tick_n(2);
 
-    let snapshot = ppu.snapshot();
-    assert_eq!(snapshot.mode2_scanned_entries, 2);
-    assert_eq!(snapshot.selected_sprites.len(), 2);
-    assert_eq!(snapshot.selected_sprites[1].oam_index, 1);
-    assert_eq!(snapshot.selected_sprites[1].y, 16);
-    assert_eq!(snapshot.selected_sprites[1].x, 24);
+        let snapshot = ppu.snapshot();
+        assert_eq!(snapshot.mode2_scanned_entries, 2);
+        assert_eq!(snapshot.selected_sprites.len(), 2);
+        assert_eq!(snapshot.selected_sprites[1].oam_index, 1);
+        assert_eq!(snapshot.selected_sprites[1].y, 16);
+        assert_eq!(snapshot.selected_sprites[1].x, 24);
+    }
 }
 
 #[test]
@@ -87,9 +89,9 @@ fn mode2_scanline_reset_preserves_the_latched_mode2_yx_word_for_dma_blocked_read
 }
 
 #[test]
-fn late_obj_metadata_fetch_does_not_poison_the_mode2_dma_yx_latch() {
+fn late_obj_metadata_fetch_replaces_the_word_that_dma_blocked_scans_reuse() {
     let mut ppu = dmg_mode2_scan_rig();
-    ppu.write_oam_entry_with_attributes(0, 0, 0, 0xA5, 0x5A);
+    ppu.write_oam_entry_with_attributes(0, 0, 0, 16, 0x5A);
     ppu.mode2_scan_state.latch_mode2_yx_word(16, 79);
 
     let mut oam = crate::bus::OamDomain::from_bytes(&ppu.oam_bytes);
@@ -106,13 +108,13 @@ fn late_obj_metadata_fetch_does_not_poison_the_mode2_dma_yx_latch() {
         None,
     );
 
-    assert_eq!(resolved.tile_index, 0xA5);
+    assert_eq!(resolved.tile_index, 16);
     assert_eq!(resolved.attributes, 0x5A);
-    assert_eq!(ppu.mode2_scan_state.latched_mode2_yx_word(), Some((16, 79)));
     assert_eq!(
-        ppu.obj_pipeline_state.late_metadata_word,
-        Some((0xA5, 0x5A))
+        ppu.mode2_scan_state.latched_mode2_yx_word(),
+        Some((16, 0x5A))
     );
+    assert_eq!(ppu.obj_pipeline_state.late_metadata_word, Some((16, 0x5A)));
 
     ppu.set_dma_active(true);
     ppu.tick_n(2);
@@ -122,7 +124,40 @@ fn late_obj_metadata_fetch_does_not_poison_the_mode2_dma_yx_latch() {
     assert_eq!(snapshot.selected_sprites.len(), 1);
     assert_eq!(snapshot.selected_sprites[0].oam_index, 0);
     assert_eq!(snapshot.selected_sprites[0].y, 16);
-    assert_eq!(snapshot.selected_sprites[0].x, 79);
+    assert_eq!(snapshot.selected_sprites[0].x, 0x5A);
+}
+
+#[test]
+fn only_the_dmg_family_skips_object_fetches_while_lcdc1_is_clear() {
+    let mode0_start_dot = |model: ConsoleModel, lcdc: u8, sprite_y: u8| {
+        let mut ppu = PpuTestRig::with_model(model).with_startup_state(PpuStartupState {
+            lcdc,
+            stat: 0x82,
+            scy: 0x00,
+            scx: 0x00,
+            ly: 0x00,
+            lyc: 0x00,
+            bgp: 0x00,
+            wy: 0x00,
+            wx: 0x00,
+            obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
+        });
+        ppu.write_oam_entry(0, sprite_y, 0xA0, 0);
+        ppu.advance_until_hblank();
+        ppu.snapshot().line_dot
+    };
+
+    for (model, fetches_hidden_objects) in [
+        (ConsoleModel::GameBoy, false),
+        (ConsoleModel::GameBoyColor, true),
+    ] {
+        let without_object = mode0_start_dot(model, 0x91, 0xA0);
+        assert_eq!(
+            mode0_start_dot(model, 0x91, 16) > without_object,
+            fetches_hidden_objects
+        );
+        assert!(mode0_start_dot(model, 0x93, 16) > without_object);
+    }
 }
 
 #[test]

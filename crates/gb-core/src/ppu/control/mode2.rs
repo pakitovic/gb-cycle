@@ -216,7 +216,7 @@ impl Ppu {
         }
 
         let nominal_sprite = read_oam_sprite(oam, oam_index);
-        let sprite = if dma_oam_active && self.console_model.is_dmg_family() {
+        let sprite = if dma_oam_active {
             let Some((y, x)) = self.runtime.mode2_scan_state.latched_mode2_yx_word() else {
                 return;
             };

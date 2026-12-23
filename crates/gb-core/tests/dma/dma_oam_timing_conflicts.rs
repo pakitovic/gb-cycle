@@ -6,7 +6,7 @@ fn machine_with_first_byte_transferred(
     source_page: u8,
     first_byte: u8,
 ) -> Machine {
-    let mut machine = halted_skip_boot_machine(console_model);
+    let mut machine = hram_spinning_skip_boot_machine(console_model);
     machine.write_bus(0xFF40, 0x00);
     if source_page >= 0x80 {
         machine.write_bus(u16::from(source_page) << 8, first_byte);
