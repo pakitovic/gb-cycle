@@ -409,6 +409,7 @@ const KNOWN_CLASSIFICATION_STRINGS: &[&str] = &[
     "MMM01 classification came from the explicit later Mani trailing-menu signature path",
     "MBC1 multicart classification came from the explicit subheader signature path",
     "MBC30 classification came from the MBC3 64 KiB SRAM header shape",
+    "MBC30 classification came from an MBC3 header declaring more than 2 MiB of ROM",
     "TPP1 classification came from the 0xBC/0xC1/0x65 header signature",
     "MBC30 is a known MBC3-family variant reserved for later support",
     "Bung multicart classification came from an explicit experimental heuristic path",

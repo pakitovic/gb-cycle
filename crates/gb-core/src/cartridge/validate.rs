@@ -1,4 +1,5 @@
 use super::*;
+use crate::cartridge::classify::mbc30_header_reason;
 use crate::model::{CompatibilityPolicy, ValidationPolicy};
 
 /// Bundles the parameters shared by every mapper validator, providing
@@ -529,7 +530,7 @@ pub(in crate::cartridge) fn validate_mbc3(
     }
 
     let has_ram = matches!(classification.raw_type(), 0x10 | 0x12 | 0x13);
-    let variant = if has_ram && header.ram_size.raw_code == 0x05 {
+    let variant = if mbc30_header_reason(header).is_some() {
         Mbc3Variant::Mbc30
     } else {
         Mbc3Variant::Standard
@@ -563,6 +564,8 @@ pub(in crate::cartridge) fn validate_mbc3(
                 )));
             }
         }
+        // An MBC30 selected by ROM size alone may still carry standard MBC3 SRAM.
+        (true, Mbc3Variant::Mbc30) if matches!(header.ram_size.raw_code, 0x01..=0x03) => {}
         (true, Mbc3Variant::Mbc30) => {
             if header.ram_size.decoded_bytes != Some(64 * 1024)
                 || header.ram_size.bank_count != Some(8)

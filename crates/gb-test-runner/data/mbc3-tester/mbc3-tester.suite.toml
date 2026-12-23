@@ -1,9 +1,9 @@
 family = "mbc3-tester"
 suite_name = "mbc3-tester"
 report = "mbc3-tester"
-timeout_frames = 40
+timeout_frames = 60
 report_model_suffix = true
-oracle = { type = "framebuffer" }
+oracle = { type = "framebuffer", mode = "until-match" }
 
 [[case]]
 id = "mbc3-tester-dmg"

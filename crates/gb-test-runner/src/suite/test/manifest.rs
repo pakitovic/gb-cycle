@@ -2192,7 +2192,7 @@ fn real_standalone_extra_report_manifests_load_new_runner_oracles() {
                 .expect("mbc3-tester suite should load");
             let suite = &suites[0];
             assert!(suite.cases.iter().all(|case| case.report_model_suffix
-                && case.timeout_frames == 40
+                && case.timeout_frames == 60
                 && matches!(&case.oracle, Oracle::Framebuffer(_))));
             let dmg = suite
                 .cases

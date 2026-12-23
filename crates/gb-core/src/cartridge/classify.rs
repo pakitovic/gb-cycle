@@ -144,12 +144,12 @@ fn classify_supported_signature_variant(
         ));
     }
 
-    if is_mbc30_header_variant(header) {
+    if let Some(reason) = mbc30_header_reason(header) {
         return Some(supported_with_reason(
             header.cartridge_type,
             "MBC30",
             SupportedCartridgeFamily::Mbc3,
-            "MBC30 classification came from the MBC3 64 KiB SRAM header shape",
+            reason,
         ));
     }
 
@@ -165,9 +165,27 @@ fn is_tpp1_header_signature(header: &CartridgeHeader) -> bool {
         && header.destination_code == TPP1_DESTINATION_SIGNATURE
 }
 
-fn is_mbc30_header_variant(header: &CartridgeHeader) -> bool {
-    matches!(header.cartridge_type, 0x10 | 0x12 | 0x13) && header.ram_size.raw_code == 0x05
+/// The header has no MBC30 type code, so the variant is inferred from the
+/// memory a standard MBC3 cannot address: it has seven ROM-bank bits (2 MiB)
+/// and two RAM-bank bits (32 KiB). Exceeding either one requires an MBC30.
+pub(in crate::cartridge) fn mbc30_header_reason(header: &CartridgeHeader) -> Option<&'static str> {
+    if matches!(header.cartridge_type, 0x10 | 0x12 | 0x13) && header.ram_size.raw_code == 0x05 {
+        return Some("MBC30 classification came from the MBC3 64 KiB SRAM header shape");
+    }
+
+    let exceeds_mbc3_rom = header
+        .rom_size
+        .decoded_bytes
+        .is_some_and(|bytes| bytes > MBC3_SUPPORTED_ROM_BYTES_MAX);
+    if matches!(header.cartridge_type, 0x0F..=0x13) && exceeds_mbc3_rom {
+        return Some(
+            "MBC30 classification came from an MBC3 header declaring more than 2 MiB of ROM",
+        );
+    }
+
+    None
 }
+
 fn classify_experimental_heuristic(
     header: &CartridgeHeader,
     rom_bytes: &[u8],

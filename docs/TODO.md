@@ -31,10 +31,6 @@ PPU hardening toward a hardware-true engine (post PR #245): the sprite Mode 3 pe
 
 - [SERIAL][DOCBOY-SC00-LINK-ORACLE] DocBoy's `serial_two_players_basic_transfer_slave_sc_00.gb` linked row asserts that a slave-side transfer can complete after writing `SC = 0`, while the serial handbook follows Pan Docs in requiring external-clock receivers to arm with `SC.7 = 1`; both rows are currently `disabled` in `docboy-dmg.link.suite.toml`, so the conflict does not show up as a failure; resolve the source conflict with hardware-facing evidence before changing serial gating.
 
-## Phase 6 — Banked cartridges, special cartridges, and cartridge persistence
-
-- [CARTRIDGE][MBC30-ROM-ONLY-ADMISSION] c-sp v7 `mbc3-tester/mbc3-tester.gb` declares a `4 MiB` ROM-only MBC3 header (`0x11`, ROM size `0x07`, RAM size `0x00`) and currently fails before execution because standard MBC3 is capped at `2 MiB` while MBC30 detection requires the `64 KiB` SRAM header shape; this exposes a policy tension between [Pan Docs MBC3/MBC30](https://gbdev.io/pandocs/MBC3.html), the ROM's MBC30 bank-tester purpose, and the MBC30 ROM-only hardware discussion in [SameBoy #244](https://github.com/LIJI32/SameBoy/issues/244). Superseded direction: do not widen standard MBC3 to `4 MiB` silently or use `Permissive`/`Experimental` to hide the admission issue. Highest-value next step: gather hardware or trusted emulator evidence for ROM-only MBC30 classification and then add typed loader/runtime tests before turning the `mbc3-tester` report green.
-
 ## Phase 7 — Audio
 
 - [APU][CH3-EXTRA-LENGTH-CLOCKING-CGB-B] SameSuite `channel_3_extra_length_clocking-cgbB` expects CH3 on CPU-CGB-B to need one more `NR34` write than CPU-CGB-0 before extra length clocking disables the channel. CPU-CGB-A and CPU-CGB-B currently share the CPU-CGB-0 rule on all channels, so that ROM does not match, and its row stays disabled because the runner does not expose CPU-CGB-B. Next step: expose CPU-CGB-B in the runner, then model the CH3 difference.
