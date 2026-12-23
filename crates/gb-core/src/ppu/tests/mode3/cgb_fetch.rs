@@ -593,17 +593,17 @@ fn cgb_window_fetch_uses_y_flip_attrs_for_both_tile_data_planes() {
     bytes[VRAM_BANK_SIZE + 0x40 + 7 * 2 + 1] = 0x5A;
 
     let mut vram = cgb_vram_domain(bytes);
-    for _ in 0..7 {
+    for _ in 0..6 {
         assert!(!advance_bg_fetcher_with_cgb_vram(&mut ppu, &mut vram));
     }
 
-    let cached = ppu.bg_pipeline_state.push.cached;
-    assert_eq!(cached.tile_index, 0x04);
-    assert_eq!(cached.cgb_bg_attrs, Some(attrs));
-    assert_eq!(cached.tile_low_address, 0x40 + 7 * 2);
-    assert_eq!(cached.tile_high_address, 0x40 + 7 * 2 + 1);
-    assert_eq!(cached.tile_low, 0xA5);
-    assert_eq!(cached.tile_high, 0x5A);
+    let fetcher = ppu.bg_pipeline_state.fetcher;
+    assert_eq!(fetcher.tile_index, 0x04);
+    assert_eq!(fetcher.cgb_bg_attrs, Some(attrs));
+    assert_eq!(fetcher.tile_low_address, 0x40 + 7 * 2);
+    assert_eq!(fetcher.tile_high_address, 0x40 + 7 * 2 + 1);
+    assert_eq!(fetcher.tile_low, 0xA5);
+    assert_eq!(fetcher.tile_high, 0x5A);
 }
 
 #[test]

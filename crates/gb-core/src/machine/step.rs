@@ -657,6 +657,8 @@ impl MachinePhaseRunner<'_> {
         if records_ppu_regions {
             observer.end_ppu_region(PpuStepRegion::BusView);
         }
+        self.ppu
+            .set_cpu_double_speed(self.speed.current_speed() == CgbSpeedMode::Double);
         self.ppu.tick_t_cycle_with_observer(
             context,
             oam_view,

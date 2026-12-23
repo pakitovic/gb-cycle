@@ -2055,10 +2055,23 @@ fn real_standalone_extra_report_manifests_load_new_runner_oracles() {
                     suite.suite_name.as_str(),
                     "age-m3-bg-bgp" | "age-m3-bg-lcdc" | "age-m3-bg-scx"
                 );
+                let timeout_frames = if matches!(
+                    suite.suite_name.as_str(),
+                    "age-lcd-align-ly"
+                        | "age-oam"
+                        | "age-speed-switch"
+                        | "age-stat-mode"
+                        | "age-stat-mode-sprites"
+                        | "age-vram"
+                ) {
+                    480
+                } else {
+                    180
+                };
                 for case in suite.cases {
                     assert!(case.report_model_suffix);
                     assert!(case.report_revision_suffix);
-                    assert_eq!(case.timeout_frames, 180);
+                    assert_eq!(case.timeout_frames, timeout_frames);
                     assert_eq!(case.startup_mode, gb_core::StartupMode::SkipBoot);
                     assert!(
                         !matches!(

@@ -5,7 +5,7 @@ fn cpu_stat_read_switches_to_mode3_on_the_exact_mode2_end_dot() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
     ppu.apply_startup_state(PpuStartupState {
         lcdc: 0x91,
-        stat: 0x08,
+        stat: 0x00,
         scy: 0x00,
         scx: 0x00,
         ly: 0x00,
@@ -79,7 +79,7 @@ fn cpu_stat_read_switches_to_hblank_on_the_exact_mode0_start_dot() {
 }
 
 #[test]
-fn cgb_scx1_stat_readback_lingers_drawing_for_the_first_two_hblank_dots() {
+fn cgb_stat_mode0_readback_lags_one_dot_at_both_speeds() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoyColor);
     ppu.apply_operating_mode_state(OperatingMode::Cgb);
     ppu.apply_startup_state(PpuStartupState {
@@ -103,21 +103,23 @@ fn cgb_scx1_stat_readback_lingers_drawing_for_the_first_two_hblank_dots() {
     let mode0_start_dot = ppu.current_mode0_start_dot();
     assert_eq!(mode0_start_dot, MODE0_START_DOT + 1);
 
-    for line_dot in mode0_start_dot..=mode0_start_dot + 1 {
-        ppu.line_dot = line_dot;
+    for double_speed in [false, true] {
+        ppu.set_cpu_double_speed(double_speed);
+        ppu.line_dot = mode0_start_dot;
+        assert_eq!(ppu.current_access_mode(), PpuAccessMode::HBlank);
         assert_eq!(
             ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x03,
             0x03,
-            "CGB SCX=1 STAT readback should linger as Drawing at dot {line_dot}"
+            "double_speed={double_speed}"
         );
-        assert_eq!(ppu.current_access_mode(), PpuAccessMode::HBlank);
-    }
 
-    ppu.line_dot = mode0_start_dot + 2;
-    assert_eq!(
-        ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x03,
-        0x00
-    );
+        ppu.line_dot = mode0_start_dot + 1;
+        assert_eq!(
+            ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x03,
+            0x00,
+            "double_speed={double_speed}"
+        );
+    }
 }
 
 fn dmg_mode0_stat_ppu(scx: u8) -> Ppu {
@@ -255,10 +257,20 @@ fn ordinary_lyc_stat_edge_rises_at_dot0_hidden_from_same_cycle_cpu_if_reads() {
 }
 
 #[test]
-fn cgb_line_start_holds_mode2_but_not_lyc_requests_for_one_dot() {
-    for (stat, held) in [
-        (STAT_LYC_INTERRUPT_ENABLE_BIT, false),
-        (STAT_MODE2_INTERRUPT_ENABLE_BIT, true),
+fn cgb_line_start_holds_stat_requests_for_one_dot_only_at_normal_speed() {
+    for (stat, double_speed, event_line_dot) in [
+        (STAT_LYC_INTERRUPT_ENABLE_BIT, false, 0),
+        (STAT_LYC_INTERRUPT_ENABLE_BIT, true, 0),
+        (
+            STAT_MODE2_INTERRUPT_ENABLE_BIT,
+            false,
+            DOTS_PER_SCANLINE - MODE2_STAT_PRETRIGGER_DOTS,
+        ),
+        (
+            STAT_MODE2_INTERRUPT_ENABLE_BIT,
+            true,
+            DOTS_PER_SCANLINE - DOUBLE_SPEED_MODE2_STAT_PRETRIGGER_DOTS,
+        ),
     ] {
         let mut ppu = PpuTestRig::with_model(ConsoleModel::GameBoyColor);
         ppu.apply_startup_state(PpuStartupState {
@@ -273,6 +285,7 @@ fn cgb_line_start_holds_mode2_but_not_lyc_requests_for_one_dot() {
             wx: 0x00,
             obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
         });
+        ppu.set_cpu_double_speed(double_speed);
         ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
         ppu.blank_frame_active = false;
         ppu.stat_state.irq_line = false;
@@ -283,9 +296,14 @@ fn cgb_line_start_holds_mode2_but_not_lyc_requests_for_one_dot() {
         }
 
         assert_eq!(
+            ppu.snapshot().line_dot,
+            event_line_dot,
+            "{stat:#04X} double_speed={double_speed}"
+        );
+        assert_eq!(
             ppu.pending_interrupt_request_mask() == 0,
-            held,
-            "{stat:#04X}"
+            !double_speed,
+            "{stat:#04X} double_speed={double_speed}"
         );
 
         ppu.tick();
@@ -293,7 +311,7 @@ fn cgb_line_start_holds_mode2_but_not_lyc_requests_for_one_dot() {
         assert_eq!(
             ppu.pending_interrupt_request_mask(),
             InterruptSource::LcdStat.mask(),
-            "{stat:#04X}"
+            "{stat:#04X} double_speed={double_speed}"
         );
     }
 }
@@ -481,11 +499,10 @@ fn cgb_line153_lyc_edges_follow_the_cgb_compare_schedule() {
     lyc0.blank_frame_active = false;
     lyc0.startup_mode_latch = None;
     lyc0.stat_state.irq_line = false;
-    lyc0.line_dot = CGB_LINE_153_LY_READ_ZERO_DOT - 1;
+    lyc0.line_dot = CGB_LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT - 1;
 
     lyc0.tick();
 
-    assert_eq!(lyc0.snapshot().line_dot, CGB_LINE_153_LY_READ_ZERO_DOT);
     assert_eq!(
         lyc0.snapshot().line_dot,
         CGB_LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT
@@ -495,7 +512,7 @@ fn cgb_line153_lyc_edges_follow_the_cgb_compare_schedule() {
     assert_eq!(
         lyc0.pending_interrupt_request_mask(),
         InterruptSource::LcdStat.mask(),
-        "LYC comparator edges are not held for the next dot"
+        "the LYC=0 edge on line 153 is not held for the next dot"
     );
 
     lyc0.tick();

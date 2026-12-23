@@ -1702,6 +1702,11 @@ impl Ppu {
             self.apply_dmg_palette(palette, self.framebuffer_bgwin_colors[framebuffer_index]);
     }
 
+    /// Tells the PPU how many dots a CPU M-cycle lasts, which moves the CPU-relative edges.
+    pub(crate) fn set_cpu_double_speed(&mut self, double_speed: bool) {
+        self.runtime.stat_state.cpu_double_speed = double_speed;
+    }
+
     pub(crate) fn set_system_stop_active(&mut self, active: bool) {
         if self.system_stop_active == active {
             return;

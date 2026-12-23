@@ -106,7 +106,7 @@ fn blank_frame_cpu_visible_mode_uses_the_previous_lcd_restart_dot() {
     ppu.blank_frame_active = true;
     ppu.lcd_restart_phase = PpuLcdRestartPhase::first_line_after_enable();
     ppu.ly = 0;
-    ppu.line_dot = LCD_REENABLE_LINE0_MODE3_START_DOT + 1;
+    ppu.line_dot = MODE2_DOTS + 1;
 
     assert_eq!(
         ppu.current_cpu_visible_access_mode(),

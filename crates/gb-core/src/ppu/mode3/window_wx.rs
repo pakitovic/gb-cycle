@@ -1,25 +1,6 @@
 use super::*;
 
 impl Ppu {
-    pub(in crate::ppu) fn maybe_apply_wx0_shortening_after_transfer_dot(
-        &mut self,
-        transfer_dot: Mode3TransferDot,
-    ) {
-        self.maybe_expire_dmg_previsible_wx_retarget();
-        self.maybe_expire_pending_dmg_live_wx_trigger_glitch();
-        if !self.mode3_window_policy().can_apply_wx0_shortening(
-            transfer_dot,
-            self.runtime.bg_pipeline_state.visible_pixels_output,
-            self.runtime.bg_pipeline_state.current_transfer_x,
-            self.runtime.bg_pipeline_state.initial_scx_discard,
-            self.runtime.bg_pipeline_state.scx_discard_remaining,
-        ) {
-            return;
-        }
-
-        self.runtime.bg_pipeline_state.apply_wx0_scx_shortening();
-    }
-
     pub(in crate::ppu) fn maybe_arm_dmg_previsible_wx_retarget(&mut self, previous_wx: u8, wx: u8) {
         let pending_previsible_trigger_x = self
             .runtime
@@ -672,6 +653,26 @@ impl Ppu {
             .window_line_counter
             .wrapping_add(self.runtime.bg_pipeline_state.window_start_count_this_line);
         self.start_window_fetcher_restart_with_row_mode(window_line_counter, true, 0, false);
+    }
+
+    /// A `WX = 166` match from the previous line starts this line with the window already active, so its fetch adds no dots.
+    pub(in crate::ppu) fn maybe_start_line_inside_window(&mut self) {
+        if !self.runtime.bg_pipeline_state.window_force_x0_this_line
+            || !self.window_activation_state().runtime_enabled()
+        {
+            return;
+        }
+
+        let active_line_counter = self.runtime.window_state.window_line_counter;
+        let bg_pipeline_state = &mut self.runtime.bg_pipeline_state;
+        bg_pipeline_state.fetcher.start_window(0);
+        bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileIndex;
+        bg_pipeline_state.fetcher.first_window_tile_after_activation = false;
+        bg_pipeline_state.window_started_this_line = true;
+        bg_pipeline_state.window_activation_transfer_x = Some(0);
+        bg_pipeline_state.window_active_line_counter = active_line_counter;
+        bg_pipeline_state.window_start_count_this_line = 1;
+        bg_pipeline_state.window_force_x0_this_line = false;
     }
 
     fn apply_dmg_previsible_wx_restart(

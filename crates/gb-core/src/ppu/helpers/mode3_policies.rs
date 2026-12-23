@@ -248,23 +248,8 @@ impl PpuMode3WindowPolicy {
         self.fetcher_window_enabled
     }
 
-    pub(in crate::ppu) fn can_apply_wx0_shortening(
-        self,
-        transfer_dot: Mode3TransferDot,
-        visible_pixels_output: u8,
-        current_transfer_x: u8,
-        initial_scx_discard: u8,
-        scx_discard_remaining: u8,
-    ) -> bool {
-        (transfer_dot.consumed_scx_discard || scx_discard_remaining == 0)
-            && !self.started_this_line
-            && self.wy_latch
-            && self.activation.runtime_enabled()
-            && self.activation.is_wx_zero()
-            && visible_pixels_output == 0
-            && current_transfer_x < 8
-            && initial_scx_discard != 0
-            && scx_discard_remaining == 0
+    pub(in crate::ppu) const fn activation_is_wx_zero(self) -> bool {
+        self.activation.is_wx_zero()
     }
 
     pub(in crate::ppu) fn start_decision_after_transfer_dot(
@@ -280,10 +265,7 @@ impl PpuMode3WindowPolicy {
             return PpuMode3WindowStartDecision::NotReady;
         }
 
-        if self.activation.is_wx_166() {
-            if self.started_this_line {
-                return PpuMode3WindowStartDecision::NotReady;
-            }
+        if self.activation.wx166_defers_to_next_line() {
             if visible_pixels_output as usize == SCREEN_WIDTH
                 && scx_discard_remaining == 0
                 && !wx166_armed_this_line

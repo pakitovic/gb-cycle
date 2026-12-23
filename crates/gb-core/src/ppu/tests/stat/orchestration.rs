@@ -50,7 +50,7 @@ fn published_stat_frame_start_keeps_the_line_start_hblank_fallback() {
 }
 
 #[test]
-fn published_stat_line0_after_vblank_wrap_lags_mode_edges_by_four_dots() {
+fn published_stat_line0_after_vblank_wrap_delays_only_the_line_start() {
     let mut ppu = PpuTestRig::dmg();
     ppu.apply_startup_state(PpuStartupState {
         lcdc: 0x91,
@@ -66,25 +66,25 @@ fn published_stat_line0_after_vblank_wrap_lags_mode_edges_by_four_dots() {
     });
     ppu.advance_until_line_start(0);
 
-    ppu.line_dot = MODE2_DOTS;
+    ppu.line_dot = LINE0_VBLANK_WRAP_STAT_READBACK_DELAY_DOTS - 1;
     assert_eq!(
-        ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x07,
-        0x06
+        ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x03,
+        0x00
     );
 
-    ppu.line_dot = MODE2_DOTS + LINE0_VBLANK_WRAP_STAT_READBACK_DELAY_DOTS;
+    ppu.line_dot = LINE0_VBLANK_WRAP_STAT_READBACK_DELAY_DOTS;
+    assert_eq!(
+        ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x03,
+        0x02
+    );
+
+    ppu.line_dot = MODE2_DOTS;
     assert_eq!(
         ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x07,
         0x07
     );
 
     ppu.line_dot = MODE0_START_DOT;
-    assert_eq!(
-        ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x07,
-        0x07
-    );
-
-    ppu.line_dot = MODE0_START_DOT + LINE0_VBLANK_WRAP_STAT_READBACK_DELAY_DOTS;
     assert_eq!(
         ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x07,
         0x04

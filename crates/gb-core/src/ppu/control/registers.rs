@@ -96,7 +96,13 @@ impl Ppu {
             (true, false) => self.enter_lcd_disabled_state(),
             (false, true) => {
                 if source == PpuRegisterWriteSource::CpuMmioCommit {
-                    self.enter_lcd_enable_pending_state(CPU_LCDC_ENABLE_EFFECT_DELAY_T_CYCLES);
+                    self.enter_lcd_enable_pending_state(
+                        if self.runtime.stat_state.cpu_double_speed {
+                            DOUBLE_SPEED_CPU_LCDC_ENABLE_EFFECT_DELAY_T_CYCLES
+                        } else {
+                            CPU_LCDC_ENABLE_EFFECT_DELAY_T_CYCLES
+                        },
+                    );
                 } else {
                     self.enter_lcd_enabled_restart_state();
                 }
@@ -210,9 +216,8 @@ impl Ppu {
         }
 
         if self.is_lcd_enabled()
-            && !self.runtime.blank_frame_active
-            && (self.console_model.is_cgb_family() || !self.lcd_restart_publication_phase_active())
-            && self.ly < VISIBLE_SCANLINES
+            && (self.console_model.is_cgb_family()
+                || (self.ly < VISIBLE_SCANLINES && !self.lcd_restart_publication_phase_active()))
             && !self.vblank_wrap_line0_ly_read_delay_active()
             && self.line_dot >= self.current_ly_read_advance_start_dot()
             && self.ly + 1 < TOTAL_SCANLINES
@@ -242,7 +247,7 @@ impl Ppu {
     }
 
     pub(in crate::ppu) fn current_access_mode(&self) -> PpuAccessMode {
-        let restart_raster_state = self.lcd_restart_phase.raster_state(self.ly, self.line_dot);
+        let restart_raster_state = self.lcd_restart_raster_state(self.line_dot);
         if !self.is_lcd_enabled() {
             PpuAccessMode::HBlank
         } else if let Some(raster_state) = restart_raster_state {
@@ -264,7 +269,7 @@ impl Ppu {
             return PpuAccessMode::HBlank;
         }
 
-        if let Some(raster_state) = self.lcd_restart_phase.raster_state(self.ly, line_dot) {
+        if let Some(raster_state) = self.lcd_restart_raster_state(line_dot) {
             return raster_state.access_mode();
         }
 

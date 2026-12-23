@@ -64,15 +64,11 @@ impl PpuMode3RegisterLatches {
         self,
         console_model: ConsoleModel,
     ) -> PpuVisibleRegisters {
-        let mut registers = if console_model.is_dmg_family() {
+        if console_model.is_dmg_family() {
             self.pipeline
         } else {
             self.visible
-        };
-        if !console_model.is_dmg_family() {
-            registers.lcdc |= LCDC_BG_ENABLE_BIT;
         }
-        registers
     }
 
     pub(in crate::ppu) const fn mode3_start_scx(self) -> u8 {
@@ -385,6 +381,7 @@ pub(in crate::ppu) struct PpuMode3WindowActivationState {
     registers: PpuVisibleRegisters,
     window_enabled: bool,
     force_x0_this_line: bool,
+    wx166_starts_next_line: bool,
 }
 
 impl PpuMode3WindowActivationState {
@@ -392,24 +389,28 @@ impl PpuMode3WindowActivationState {
         registers: PpuVisibleRegisters,
         window_enabled: bool,
         force_x0_this_line: bool,
+        console_model: ConsoleModel,
     ) -> Self {
         Self {
             registers,
             window_enabled,
             force_x0_this_line,
+            wx166_starts_next_line: console_model.is_dmg_family(),
         }
     }
 
+    /// `LCDC.0` does not take part: with it clear, DMG-family hardware still fetches the window and only blanks its pixels.
     pub(in crate::ppu) const fn runtime_enabled(self) -> bool {
-        self.window_enabled && self.registers.bg_enabled()
+        self.window_enabled
     }
 
     pub(in crate::ppu) const fn is_wx_zero(self) -> bool {
         self.registers.wx == 0
     }
 
-    pub(in crate::ppu) const fn is_wx_166(self) -> bool {
-        self.registers.wx == 166 && !self.force_x0_this_line
+    /// DMG-family hardware matches `WX = 166` too late for the current line and keeps the match for the next one. The CGB family starts the window on the last pixel of the current line, as for any other `WX`.
+    pub(in crate::ppu) const fn wx166_defers_to_next_line(self) -> bool {
+        self.wx166_starts_next_line && self.registers.wx == 166 && !self.force_x0_this_line
     }
 
     pub(in crate::ppu) const fn low_wx_hidden_trigger_transfer_x(self) -> Option<u8> {
