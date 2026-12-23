@@ -1,5 +1,6 @@
 use super::*;
 
+mod comparators;
 mod low_wx;
 mod pixel_insertion;
 mod reenable;
@@ -125,57 +126,27 @@ fn cgb_window_activation_startup(lcdc: u8) -> PpuTestRig {
 }
 
 #[test]
-fn cgb_mode2_lcdc5_disable_does_not_cancel_current_line_window_activation() {
-    let mut ppu = cgb_window_activation_startup(CGB_WINDOW_TEST_LCDC);
+fn cgb_lcdc5_write_before_the_wx_match_decides_the_current_line() {
+    for (startup_lcdc, written_lcdc, window_starts) in [
+        (CGB_WINDOW_TEST_LCDC, CGB_WINDOW_DISABLED_LCDC, false),
+        (CGB_WINDOW_DISABLED_LCDC, CGB_WINDOW_TEST_LCDC, true),
+    ] {
+        let mut ppu = cgb_window_activation_startup(startup_lcdc);
 
-    ppu.tick();
-    assert_eq!(ppu.snapshot().line_dot, 1);
-    ppu.write_register(0xFF40, CGB_WINDOW_DISABLED_LCDC);
-
-    ppu.advance_until_hblank();
-    let snapshot = ppu.snapshot();
-    assert!(snapshot.window_started_this_line);
-    assert_eq!(&snapshot.current_scanline_pixels[..8], &[3; 8]);
-}
-
-#[test]
-fn cgb_mode2_lcdc5_enable_waits_until_the_next_line_window_activation() {
-    let mut ppu = cgb_window_activation_startup(CGB_WINDOW_DISABLED_LCDC);
-
-    ppu.tick();
-    assert_eq!(ppu.snapshot().line_dot, 1);
-    ppu.write_register(0xFF40, CGB_WINDOW_TEST_LCDC);
-
-    ppu.advance_until_hblank();
-    let first_line = ppu.snapshot();
-    assert!(!first_line.window_started_this_line);
-    assert_eq!(&first_line.current_scanline_pixels[..8], &[0; 8]);
-
-    ppu.advance_until_line_start(1);
-    ppu.advance_until_hblank();
-    let second_line = ppu.snapshot();
-    assert!(second_line.window_started_this_line);
-    assert_eq!(&second_line.current_scanline_pixels[..8], &[3; 8]);
-}
-
-#[test]
-fn cgb_mode3_lcdc5_writes_update_the_current_line_window_latch() {
-    let mut ppu = cgb_window_activation_startup(CGB_WINDOW_DISABLED_LCDC);
-
-    while ppu.snapshot().mode != PpuAccessMode::Drawing {
         ppu.tick();
+        assert_eq!(ppu.snapshot().line_dot, 1);
+        ppu.write_register(0xFF40, written_lcdc);
+
+        ppu.advance_until_hblank();
+        let snapshot = ppu.snapshot();
+        assert_eq!(snapshot.window_started_this_line, window_starts);
+        let expected_color = if window_starts { 3 } else { 0 };
+        assert_eq!(&snapshot.current_scanline_pixels[..8], &[expected_color; 8]);
     }
-    assert!(!ppu.bg_pipeline_state.window_lcdc5_latch);
-
-    ppu.write_register(0xFF40, CGB_WINDOW_TEST_LCDC);
-    assert!(ppu.bg_pipeline_state.window_lcdc5_latch);
-
-    ppu.write_register(0xFF40, CGB_WINDOW_DISABLED_LCDC);
-    assert!(!ppu.bg_pipeline_state.window_lcdc5_latch);
 }
 
 #[test]
-fn cgb_dmg_software_same_line_startnow_suppresses_wx_retrigger_but_allows_lcdc5_reenable() {
+fn cgb_dmg_software_same_line_match_suppresses_wx_retrigger_but_allows_lcdc5_reenable() {
     for operating_mode in [OperatingMode::GbCompatible, OperatingMode::CgbDmgExt] {
         let mut wx_retrigger =
             cgb_previsible_retarget_fixture(15, MODE2_DOTS + 80, 6, operating_mode);
@@ -183,15 +154,12 @@ fn cgb_dmg_software_same_line_startnow_suppresses_wx_retrigger_but_allows_lcdc5_
         wx_retrigger.bg_pipeline_state.current_transfer_x = 16;
         wx_retrigger.bg_pipeline_state.window_start_count_this_line = 1;
         wx_retrigger.bg_pipeline_state.fetcher.source = PpuBgFetcherSource::Window;
-        wx_retrigger.bg_pipeline_state.window_lcdc5_latch = true;
+        wx_retrigger.visible_registers.lcdc |= LCDC_WINDOW_ENABLE_BIT;
 
-        assert!(
-            !wx_retrigger.maybe_start_window_after_transfer_dot(Mode3TransferDot::served(
-                Mode3TransferDotKind::ServedVisiblePixel,
-                false,
-            )),
-            "{operating_mode:?}"
-        );
+        wx_retrigger.start_window_after(Mode3TransferDot::served(
+            Mode3TransferDotKind::ServedVisiblePixel,
+            false,
+        ));
         assert_eq!(
             wx_retrigger.bg_pipeline_state.window_start_count_this_line, 1,
             "{operating_mode:?}"
@@ -208,10 +176,10 @@ fn cgb_dmg_software_same_line_startnow_suppresses_wx_retrigger_but_allows_lcdc5_
             .bg_pipeline_state
             .fetcher
             .abort_window_to_background();
-        lcdc5_reenable.bg_pipeline_state.window_lcdc5_latch = true;
+        lcdc5_reenable.visible_registers.lcdc |= LCDC_WINDOW_ENABLE_BIT;
 
         assert!(
-            lcdc5_reenable.maybe_start_window_after_transfer_dot(Mode3TransferDot::served(
+            lcdc5_reenable.start_window_after(Mode3TransferDot::served(
                 Mode3TransferDotKind::ServedVisiblePixel,
                 false,
             )),
@@ -314,7 +282,7 @@ fn wx_zero_previsible_window_start_requires_a_late_fifo_backed_served_dot() {
 
     let not_ready_dot = ppu.advance_mode3_output_phase();
     assert_eq!(not_ready_dot.kind, Mode3TransferDotKind::NotServed);
-    assert!(!ppu.maybe_start_window_after_transfer_dot(not_ready_dot));
+    assert!(!ppu.start_window_after(not_ready_dot));
 
     ppu.bg_pipeline_state.fifo.push_back(0);
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT;
@@ -322,7 +290,7 @@ fn wx_zero_previsible_window_start_requires_a_late_fifo_backed_served_dot() {
     let ready_dot = ppu.advance_mode3_output_phase();
 
     assert_eq!(ready_dot.kind, Mode3TransferDotKind::ServedHiddenTransfer);
-    assert!(ppu.maybe_start_window_after_transfer_dot(ready_dot));
+    assert!(ppu.start_window_after(ready_dot));
     assert!(ppu.bg_pipeline_state.window_started_this_line);
     assert_eq!(
         ppu.bg_pipeline_state.fetcher.source,
@@ -355,7 +323,7 @@ fn wx_zero_starts_after_first_visible_scx_discard_dot() {
     );
     assert_eq!(ppu.bg_pipeline_state.visible_pixels_output, 0);
     assert_eq!(ppu.bg_pipeline_state.current_transfer_x, 8);
-    assert!(ppu.maybe_start_window_after_transfer_dot(transfer_dot));
+    assert!(ppu.start_window_after(transfer_dot));
     assert!(ppu.bg_pipeline_state.window_started_this_line);
     assert_eq!(
         ppu.bg_pipeline_state.fetcher.source,
@@ -384,7 +352,7 @@ fn wx_seven_starts_window_from_the_first_served_x0_transfer_dot() {
         transfer_dot.kind,
         Mode3TransferDotKind::ServedHiddenTransfer
     );
-    assert!(ppu.maybe_start_window_after_transfer_dot(transfer_dot));
+    assert!(ppu.start_window_after(transfer_dot));
     assert!(ppu.bg_pipeline_state.window_started_this_line);
 }
 
@@ -409,7 +377,7 @@ fn wx_four_starts_window_from_the_hidden_transfer_dot_that_matches_the_raw_coord
         transfer_dot.kind,
         Mode3TransferDotKind::ServedHiddenTransfer
     );
-    assert!(ppu.maybe_start_window_after_transfer_dot(transfer_dot));
+    assert!(ppu.start_window_after(transfer_dot));
     assert!(ppu.bg_pipeline_state.window_started_this_line);
 }
 
@@ -428,7 +396,7 @@ fn wx_two_starts_window_from_the_previsible_transfer_dot_that_matches_the_low_wx
     let transfer_dot =
         Mode3TransferDot::served(Mode3TransferDotKind::ServedPreVisibleTransfer, false);
 
-    assert!(ppu.maybe_start_window_after_transfer_dot(transfer_dot));
+    assert!(ppu.start_window_after(transfer_dot));
     assert!(ppu.bg_pipeline_state.window_started_this_line);
     assert_eq!(
         ppu.bg_pipeline_state.fetcher.source,
@@ -448,32 +416,28 @@ fn low_wx_previsible_window_start_uses_the_current_visible_wx_write_before_visib
     ppu.bg_pipeline_state.visible_pixels_output = 0;
     ppu.bg_pipeline_state.current_transfer_x = 2;
 
-    assert!(
-        !ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::served(
-            Mode3TransferDotKind::ServedPreVisibleTransfer,
-            false,
-        ))
-    );
+    assert!(!ppu.start_window_after(Mode3TransferDot::served(
+        Mode3TransferDotKind::ServedPreVisibleTransfer,
+        false,
+    )));
     assert!(!ppu.bg_pipeline_state.window_started_this_line);
 
     ppu.bg_pipeline_state.current_transfer_x = 3;
 
-    assert!(
-        ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::served(
-            Mode3TransferDotKind::ServedPreVisibleTransfer,
-            false,
-        ))
-    );
+    assert!(ppu.start_window_after(Mode3TransferDot::served(
+        Mode3TransferDotKind::ServedPreVisibleTransfer,
+        false,
+    )));
     assert!(ppu.bg_pipeline_state.window_started_this_line);
 }
 
 #[test]
-fn dmg_window_trigger_uses_the_previous_dot_wx_snapshot() {
+fn dmg_window_trigger_uses_the_committed_wx_and_not_the_previous_dot_snapshot() {
     let mut ppu = PpuTestRig::dmg();
     ppu.visible_registers.lcdc = 0xF1;
-    ppu.visible_registers.wx = 8;
+    ppu.visible_registers.wx = 7;
     ppu.pipeline_registers.lcdc = 0xF1;
-    ppu.pipeline_registers.wx = 7;
+    ppu.pipeline_registers.wx = 8;
     ppu.ly = 0;
     ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS - 1;
     ppu.bg_pipeline_state.window_wy_latch = true;
@@ -489,7 +453,7 @@ fn dmg_window_trigger_uses_the_previous_dot_wx_snapshot() {
         transfer_dot.kind,
         Mode3TransferDotKind::ServedHiddenTransfer
     );
-    assert!(ppu.maybe_start_window_after_transfer_dot(transfer_dot));
+    assert!(ppu.start_window_after(transfer_dot));
     assert!(ppu.bg_pipeline_state.window_started_this_line);
 }
 
@@ -512,7 +476,7 @@ fn pending_obj_hit_blocks_window_start_because_the_output_dot_is_not_served() {
     let transfer_dot = ppu.advance_mode3_output_phase();
 
     assert_eq!(transfer_dot.kind, Mode3TransferDotKind::NotServed);
-    assert!(!ppu.maybe_start_window_after_transfer_dot(transfer_dot));
+    assert!(!ppu.start_window_after(transfer_dot));
     assert!(!ppu.bg_pipeline_state.window_started_this_line);
 }
 
@@ -707,44 +671,6 @@ fn window_start_restarts_the_fetcher_and_switches_to_window_pixels_mid_scanline(
 }
 
 #[test]
-fn wy_latch_is_sampled_at_mode2_start_and_not_recomputed_mid_line() {
-    let mut ppu = PpuTestRig::dmg();
-
-    ppu.write_bg_tile_row(0, 0, 0x55, 0x33);
-    ppu.write_bg_tile_row(1, 0, 0xCC, 0xF0);
-    ppu.write_bg_tilemap_entry(0, 0, 0);
-    ppu.write_window_tilemap_entry(0, 0, 1);
-
-    ppu.apply_startup_state(PpuStartupState {
-        lcdc: 0xF1,
-        stat: 0x82,
-        scy: 0x00,
-        scx: 0x00,
-        ly: 0x00,
-        lyc: 0x00,
-        bgp: 0x00,
-        wy: 0x01,
-        wx: 0x07,
-        obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
-    });
-
-    ppu.tick_n(100);
-
-    ppu.write_register(0xFF4A, 0x00);
-
-    ppu.advance_until_hblank();
-
-    let snapshot = ppu.snapshot();
-    assert!(!snapshot.window_wy_latch);
-    assert!(!snapshot.window_started_this_line);
-    assert_eq!(snapshot.window_line_counter, 0);
-    assert_eq!(
-        &snapshot.current_scanline_pixels[..16],
-        &[0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3]
-    );
-}
-
-#[test]
 fn window_line_counter_advances_only_on_lines_where_window_actually_starts() {
     let mut ppu = PpuTestRig::dmg();
 
@@ -859,9 +785,12 @@ fn wx_166_defers_window_start_to_the_following_scanline() {
     let mut ppu = PpuTestRig::dmg();
 
     ppu.write_bg_tile_row(0, 0, 0x55, 0x33);
-    ppu.write_bg_tile_row(1, 0, 0xCC, 0xF0);
+    for row in 0..8 {
+        ppu.write_bg_tile_row(1, row, 0xCC, 0xF0);
+    }
     ppu.write_bg_tilemap_entry(0, 0, 0);
-    ppu.write_window_tilemap_entry(0, 0, 1);
+    // The hidden tile left of the screen takes the first window column.
+    ppu.write_window_tilemap_entry(1, 0, 1);
 
     ppu.apply_startup_state(PpuStartupState {
         lcdc: 0xF1,
@@ -878,7 +807,8 @@ fn wx_166_defers_window_start_to_the_following_scanline() {
 
     ppu.advance_until_line_start(1);
     let first_line = ppu.snapshot();
-    assert_eq!(first_line.window_line_counter, 0);
+    assert!(!first_line.window_started_this_line);
+    assert_eq!(first_line.window_line_counter, 1);
 
     ppu.advance_until_hblank();
     let second_line = ppu.snapshot();

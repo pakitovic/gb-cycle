@@ -207,7 +207,6 @@ impl PpuMode3LineTimingPolicy {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub(in crate::ppu) struct PpuMode3WindowPolicy {
-    visible_registers: PpuVisibleRegisters,
     activation: PpuMode3WindowActivationState,
     fetcher_window_enabled: bool,
     wy_latch: bool,
@@ -216,32 +215,17 @@ pub(in crate::ppu) struct PpuMode3WindowPolicy {
 
 impl PpuMode3WindowPolicy {
     pub(in crate::ppu) const fn new(
-        visible_registers: PpuVisibleRegisters,
         activation: PpuMode3WindowActivationState,
         fetcher_window_enabled: bool,
         wy_latch: bool,
         started_this_line: bool,
     ) -> Self {
         Self {
-            visible_registers,
             activation,
             fetcher_window_enabled,
             wy_latch,
             started_this_line,
         }
-    }
-
-    pub(in crate::ppu) fn prepare_line(
-        self,
-        ly: u8,
-        wy_triggered: bool,
-        pending_wx166_next_line: bool,
-    ) -> PpuMode3PreparedWindowLine {
-        let wy_triggered = wy_triggered
-            || (self.visible_registers.wy < VISIBLE_SCANLINES && ly == self.visible_registers.wy);
-        let wy_latch = wy_triggered && self.visible_registers.wy < VISIBLE_SCANLINES;
-        let force_x0_this_line = wy_latch && pending_wx166_next_line;
-        PpuMode3PreparedWindowLine::new(wy_triggered, wy_latch, force_x0_this_line)
     }
 
     pub(in crate::ppu) const fn fetcher_should_stay_windowed(self) -> bool {
@@ -261,12 +245,31 @@ impl PpuMode3WindowPolicy {
         scx_discard_remaining: u8,
         wx166_armed_this_line: bool,
     ) -> PpuMode3WindowStartDecision {
-        if !transfer_dot.is_served() || !self.wy_latch || !self.activation.runtime_enabled() {
+        if !transfer_dot.is_served() {
+            return PpuMode3WindowStartDecision::NotReady;
+        }
+
+        if self.activation.wx0_matched() {
+            let first_visible_pixel_from_scx_discard = initial_scx_discard != 0
+                && visible_pixels_output == 1
+                && current_transfer_x <= 8
+                && transfer_dot.kind == Mode3TransferDotKind::ServedVisiblePixel;
+            let can_start_now = !self.started_this_line
+                && scx_discard_remaining == 0
+                && transfer_dot.can_start_window_after_x0_service()
+                && ((visible_pixels_output == 0 && current_transfer_x >= 8)
+                    || first_visible_pixel_from_scx_discard);
+            if can_start_now {
+                return PpuMode3WindowStartDecision::Match;
+            }
+        }
+
+        if !self.wy_latch {
             return PpuMode3WindowStartDecision::NotReady;
         }
 
         if self.activation.wx166_defers_to_next_line() {
-            if visible_pixels_output as usize == SCREEN_WIDTH
+            if visible_pixels_output as usize == SCREEN_WIDTH - 1
                 && scx_discard_remaining == 0
                 && !wx166_armed_this_line
             {
@@ -288,7 +291,7 @@ impl PpuMode3WindowPolicy {
                 );
 
             return if can_start_now {
-                PpuMode3WindowStartDecision::StartNow
+                PpuMode3WindowStartDecision::Match
             } else {
                 PpuMode3WindowStartDecision::NotReady
             };
@@ -315,7 +318,7 @@ impl PpuMode3WindowPolicy {
         };
 
         if can_start_now {
-            PpuMode3WindowStartDecision::StartNow
+            PpuMode3WindowStartDecision::Match
         } else {
             PpuMode3WindowStartDecision::NotReady
         }

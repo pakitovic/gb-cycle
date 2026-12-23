@@ -306,7 +306,7 @@ fn pending_window_reenable_resume_arms_and_repaints_the_saved_segment() {
         1,
     ));
 
-    assert!(!ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::not_served()));
+    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
     assert_eq!(
         ppu.bg_pipeline_state.dmg_late_window_enable_override,
         Some(DmgLateWindowEnableOverride::new(37, 45, 21))
@@ -352,7 +352,7 @@ fn late_window_enable_for_wx16_arms_and_repaints_the_observed_segment() {
     ppu.window_state.window_line_counter = 0;
     ppu.current_scanline_mixed_pixels[..34].fill(MixedPixel::background(0));
 
-    assert!(!ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::not_served()));
+    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
     assert_eq!(
         ppu.bg_pipeline_state.dmg_late_window_enable_override,
         Some(DmgLateWindowEnableOverride::new(10, 34, 9))
@@ -380,7 +380,7 @@ fn cgb_dmg_software_late_lcdc5_enable_arms_the_hardware_observed_initial_segment
         ppu.bg_pipeline_state.visible_pixels_output = 13;
 
         assert!(
-            !ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::not_served()),
+            !ppu.start_window_after(Mode3TransferDot::not_served()),
             "{operating_mode:?}"
         );
         assert_eq!(
@@ -407,7 +407,7 @@ fn cgb_dmg_software_late_lcdc5_enable_arms_the_observed_full_tail_segment() {
         ppu.bg_pipeline_state.visible_pixels_output = 41;
 
         assert!(
-            !ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::not_served()),
+            !ppu.start_window_after(Mode3TransferDot::not_served()),
             "{operating_mode:?}"
         );
         assert_eq!(
@@ -444,7 +444,7 @@ fn cgb_dmg_software_lcdc5_reenable_resume_repaints_without_counting_a_restart() 
         ));
 
         assert!(
-            !ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::not_served()),
+            !ppu.start_window_after(Mode3TransferDot::not_served()),
             "{operating_mode:?}"
         );
         assert_eq!(
@@ -477,7 +477,7 @@ fn cgb_dmg_software_lcdc5_low_wx_reenable_arms_fixed_panel_repaint() {
         ppu.bg_pipeline_state.visible_pixels_output = 8;
 
         assert!(
-            !ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::not_served()),
+            !ppu.start_window_after(Mode3TransferDot::not_served()),
             "{operating_mode:?}"
         );
         let repaint = ppu
@@ -606,7 +606,7 @@ fn cgb_dmg_software_lcdc5_fixed_panel_repaint_table_covers_observed_wx_cases() {
         ppu.pipeline_registers.wx = wx;
         ppu.bg_pipeline_state.visible_pixels_output = visible_output;
 
-        assert!(!ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::not_served()));
+        assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
 
         let repaint = ppu
             .bg_pipeline_state
@@ -723,7 +723,7 @@ fn cgb_dmg_software_lcdc5_docboy_table_moves_legacy_repaints_down_and_right() {
         ppu.pipeline_registers.wx = wx;
         ppu.bg_pipeline_state.visible_pixels_output = visible_output;
 
-        assert!(!ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::not_served()));
+        assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
 
         let repaint = ppu
             .bg_pipeline_state
@@ -758,7 +758,7 @@ fn cgb_dmg_software_lcdc5_second_enable_can_replace_resume_with_fixed_panel_repa
         ));
 
         assert!(
-            !ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::not_served()),
+            !ppu.start_window_after(Mode3TransferDot::not_served()),
             "{operating_mode:?}"
         );
         assert_eq!(
@@ -805,7 +805,7 @@ fn wx15_late_window_enable_repaints_the_white_glitch_pixel() {
     ppu.current_scanline_mixed_pixels[8] = MixedPixel::background(3);
     ppu.framebuffer[8] = 3;
 
-    assert!(!ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::not_served()));
+    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
     assert_eq!(ppu.framebuffer[8], 0);
     assert_eq!(ppu.current_scanline_bg_pixels[8], 0);
     assert_eq!(ppu.bg_pipeline_state.dmg_late_window_enable_override, None);
@@ -828,7 +828,7 @@ fn wx39_late_window_enable_repaints_the_white_glitch_pixel() {
     ppu.current_scanline_mixed_pixels[32] = MixedPixel::background(3);
     ppu.framebuffer[32] = 3;
 
-    assert!(!ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::not_served()));
+    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
     assert_eq!(ppu.framebuffer[32], 0);
     assert_eq!(ppu.current_scanline_bg_pixels[32], 0);
     assert_eq!(ppu.bg_pipeline_state.dmg_late_window_enable_override, None);
@@ -863,7 +863,7 @@ fn real_window_restart_clears_the_pending_and_active_dmg_reenable_state() {
 
     let transfer_dot = ppu.advance_mode3_output_phase();
 
-    assert!(ppu.maybe_start_window_after_transfer_dot(transfer_dot));
+    assert!(ppu.start_window_after(transfer_dot));
     assert_eq!(
         ppu.bg_pipeline_state
             .dmg_window_restart
@@ -871,51 +871,6 @@ fn real_window_restart_clears_the_pending_and_active_dmg_reenable_state() {
         None
     );
     assert_eq!(ppu.bg_pipeline_state.dmg_late_window_enable_override, None);
-}
-
-#[test]
-fn pending_reenable_resume_uses_the_forced_x0_window_origin() {
-    let mut ppu = PpuTestRig::dmg();
-
-    ppu.write_bg_tilemap_entry(1, 0, 0x11);
-    let mut vram = crate::bus::VramDomain::from_bytes(&ppu.vram_bytes);
-    vram.set_acquired(BusMaster::Ppu, true);
-
-    ppu.visible_registers.lcdc = 0x91;
-    ppu.pipeline_registers.lcdc = 0xB1;
-    ppu.visible_registers.wx = 35;
-    ppu.pipeline_registers.wx = 35;
-    ppu.bg_pipeline_state.window_force_x0_this_line = true;
-    ppu.bg_pipeline_state.window_started_this_line = true;
-    ppu.bg_pipeline_state.visible_pixels_output = 8;
-    for context in &mut ppu.current_scanline_bg_dot_contexts[..8] {
-        *context = Some(PpuRecentBgDotContext {
-            source: PpuBgFetcherSource::Window,
-            fetch_x: 0,
-            pixel_index: 0,
-            tile_index: 0,
-        });
-    }
-    ppu.bg_pipeline_state.fetcher.source = PpuBgFetcherSource::Window;
-    ppu.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileIndex;
-    ppu.bg_pipeline_state.fetcher.stage_dot = 0;
-    ppu.bg_pipeline_state.fetcher.fetch_x = 8;
-    ppu.bg_pipeline_state.fetcher.bg_resume_fetch_pixel = 8;
-
-    ppu.maybe_abort_window_fetcher_to_background(&VramBusView::new(BusMaster::Ppu, &mut vram));
-
-    assert_eq!(
-        ppu.bg_pipeline_state
-            .dmg_window_restart
-            .pending_window_reenable_resume,
-        Some(DmgPendingWindowReenableResume::new(
-            8,
-            0,
-            8,
-            PpuBgFetcherStage::TileIndex,
-            0,
-        ))
-    );
 }
 
 #[test]
@@ -935,7 +890,7 @@ fn late_window_enable_does_not_arm_after_window_pixels_have_already_been_emitted
         tile_index: 0,
     });
 
-    assert!(!ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::not_served()));
+    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
     assert_eq!(ppu.bg_pipeline_state.dmg_late_window_enable_override, None);
 }
 
@@ -963,7 +918,7 @@ fn wx44_late_window_enable_repaints_from_the_clamped_onset_to_line_end() {
     ppu.window_state.window_line_counter = 0;
     ppu.current_scanline_mixed_pixels[..SCREEN_WIDTH].fill(MixedPixel::background(0));
 
-    assert!(!ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::not_served()));
+    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
     assert_eq!(
         ppu.bg_pipeline_state.dmg_late_window_enable_override,
         Some(DmgLateWindowEnableOverride::new(38, SCREEN_WIDTH as u8, 37))
@@ -1106,7 +1061,7 @@ fn wx35_pending_reenable_resume_arms_the_documented_eight_pixel_segment() {
         0,
     ));
 
-    assert!(!ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::not_served()));
+    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
     assert_eq!(
         ppu.bg_pipeline_state.dmg_late_window_enable_override,
         Some(DmgLateWindowEnableOverride::new(8, 16, 0))
@@ -1132,7 +1087,7 @@ fn late_window_enable_with_out_of_range_wx_does_not_arm_an_override() {
     ppu.bg_pipeline_state.window_wy_latch = true;
     ppu.bg_pipeline_state.visible_pixels_output = 42;
 
-    assert!(!ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::not_served()));
+    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
     assert_eq!(ppu.bg_pipeline_state.dmg_late_window_enable_override, None);
 }
 
@@ -1210,7 +1165,7 @@ fn pending_reenable_resume_with_an_unsupported_wx_does_not_arm_an_override() {
         0,
     ));
 
-    assert!(!ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::not_served()));
+    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
     assert_eq!(ppu.bg_pipeline_state.dmg_late_window_enable_override, None);
     assert_eq!(
         ppu.bg_pipeline_state
@@ -1231,6 +1186,6 @@ fn supported_wx_without_a_matching_late_enable_class_leaves_no_override() {
     ppu.bg_pipeline_state.window_wy_latch = true;
     ppu.bg_pipeline_state.visible_pixels_output = 20;
 
-    assert!(!ppu.maybe_start_window_after_transfer_dot(Mode3TransferDot::not_served()));
+    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
     assert_eq!(ppu.bg_pipeline_state.dmg_late_window_enable_override, None);
 }

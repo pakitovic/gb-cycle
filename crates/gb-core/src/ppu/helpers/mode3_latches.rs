@@ -60,17 +60,6 @@ impl PpuMode3RegisterLatches {
         }
     }
 
-    pub(in crate::ppu) const fn window_activation_registers(
-        self,
-        console_model: ConsoleModel,
-    ) -> PpuVisibleRegisters {
-        if console_model.is_dmg_family() {
-            self.pipeline
-        } else {
-            self.visible
-        }
-    }
-
     pub(in crate::ppu) const fn mode3_start_scx(self) -> u8 {
         self.visible.scx
     }
@@ -380,23 +369,23 @@ impl PpuMode3WindowFetchContext {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub(in crate::ppu) struct PpuMode3WindowActivationState {
-    registers: PpuVisibleRegisters,
+    wx: u8,
     window_enabled: bool,
-    force_x0_this_line: bool,
+    wx0_matched: bool,
     wx166_starts_next_line: bool,
 }
 
 impl PpuMode3WindowActivationState {
     pub(in crate::ppu) const fn new(
-        registers: PpuVisibleRegisters,
+        wx: u8,
         window_enabled: bool,
-        force_x0_this_line: bool,
+        wx0_matched: bool,
         console_model: ConsoleModel,
     ) -> Self {
         Self {
-            registers,
+            wx,
             window_enabled,
-            force_x0_this_line,
+            wx0_matched,
             wx166_starts_next_line: console_model.is_dmg_family(),
         }
     }
@@ -406,68 +395,31 @@ impl PpuMode3WindowActivationState {
         self.window_enabled
     }
 
+    pub(in crate::ppu) const fn wx0_matched(self) -> bool {
+        self.wx0_matched
+    }
+
     pub(in crate::ppu) const fn is_wx_zero(self) -> bool {
-        self.registers.wx == 0
+        self.wx == 0
     }
 
     /// DMG-family hardware matches `WX = 166` too late for the current line and keeps the match for the next one. The CGB family starts the window on the last pixel of the current line, as for any other `WX`.
     pub(in crate::ppu) const fn wx166_defers_to_next_line(self) -> bool {
-        self.wx166_starts_next_line && self.registers.wx == 166 && !self.force_x0_this_line
+        self.wx166_starts_next_line && self.wx == 166
     }
 
     pub(in crate::ppu) const fn low_wx_hidden_trigger_transfer_x(self) -> Option<u8> {
-        if self.force_x0_this_line {
-            return None;
-        }
-
-        match self.registers.wx {
-            1..=6 => Some(self.registers.wx + 1),
+        match self.wx {
+            1..=6 => Some(self.wx + 1),
             _ => None,
         }
     }
 
     pub(in crate::ppu) const fn trigger_x(self) -> Option<u8> {
-        if self.force_x0_this_line {
-            return Some(0);
-        }
-
-        match self.registers.wx {
-            0..=166 => Some(self.registers.wx.saturating_sub(7)),
+        match self.wx {
+            1..=166 => Some(self.wx.saturating_sub(7)),
             _ => None,
         }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub(in crate::ppu) struct PpuMode3PreparedWindowLine {
-    wy_triggered: bool,
-    wy_latch: bool,
-    force_x0_this_line: bool,
-}
-
-impl PpuMode3PreparedWindowLine {
-    pub(in crate::ppu) const fn new(
-        wy_triggered: bool,
-        wy_latch: bool,
-        force_x0_this_line: bool,
-    ) -> Self {
-        Self {
-            wy_triggered,
-            wy_latch,
-            force_x0_this_line,
-        }
-    }
-
-    pub(in crate::ppu) const fn wy_triggered(self) -> bool {
-        self.wy_triggered
-    }
-
-    pub(in crate::ppu) const fn wy_latch(self) -> bool {
-        self.wy_latch
-    }
-
-    pub(in crate::ppu) const fn force_x0_this_line(self) -> bool {
-        self.force_x0_this_line
     }
 }
 
@@ -475,5 +427,5 @@ impl PpuMode3PreparedWindowLine {
 pub(in crate::ppu) enum PpuMode3WindowStartDecision {
     NotReady,
     ArmWx166NextLine,
-    StartNow,
+    Match,
 }

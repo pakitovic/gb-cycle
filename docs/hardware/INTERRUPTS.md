@@ -43,7 +43,7 @@ Interrupts are edge- and ordering-sensitive. Keep request, mask, and acceptance 
 - Program writes to `IF` should coexist with hardware requests without bypassing the interrupt controller's source-of-truth state.
 - `IE` writes are immediate even when they come from CPU stack traffic rather than an explicit `LD (a16),A`-style instruction. In particular, if interrupt-service `PC` push writes hit `0xFFFF`, the CPU must observe the updated pending set before vector commit, allowing the dispatch to cancel or retarget after the upper-byte push but not after the lower-byte push.
 - Interrupt selection belongs to acceptance, and the CPU-visible acknowledge of the chosen source happens at that accept point by clearing the corresponding `IF` bit.
-- The accepted source must still stay latched internally until the interrupt-service sequence resolves. If the upper-byte `PC` push into `IE` cancels or retargets the dispatch, the originally accepted but unserved source must be restored in `IF`.
+- The accepted source stays latched internally until the upper-byte `PC` push ends. The CPU then selects again from `IE & IF`: a request of higher priority that arrived in the meantime takes the vector, and a push into `IE` can cancel or retarget the dispatch. In both cases the originally accepted but unserved source must be restored in `IF`.
 - In the current DMG-family baseline, a same-source request that reappears after that accept-time acknowledge must set `IF` again and remain pending after the current interrupt service completes.
 
 ## LCD interrupt-producer baseline

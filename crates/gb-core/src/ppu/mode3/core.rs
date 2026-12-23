@@ -43,9 +43,11 @@ impl Ppu {
                 let current_obj_height = self.mode3_register_latches().current_obj_height();
                 self.runtime.bg_pipeline_state.start_line(mode3_start_scx);
                 self.start_cgb_fetch_timeline_line();
-                self.maybe_start_line_inside_window();
                 self.runtime.obj_pipeline_state.mode3_line_start_obj_height = current_obj_height;
             });
+        }
+        if self.line_dot == MODE2_DOTS + MODE3_WINDOW_CARRY_SAMPLE_DOT {
+            self.maybe_start_line_inside_window();
         }
         if self.line_dot == MODE2_DOTS + MODE3_INITIAL_SCX_CAPTURE_DOT {
             observe_ppu_step_region(observer, PpuStepRegion::Mode3Startup, || {
@@ -72,7 +74,10 @@ impl Ppu {
             observer,
             records_ppu_regions,
             PpuStepRegion::Mode3WindowEdge,
-            || self.finish_double_speed_window_match(vram),
+            || {
+                self.finish_window_match(vram);
+                self.maybe_cancel_cgb_window_activation();
+            },
         );
         observe_ppu_step_region_when(
             observer,
@@ -115,9 +120,6 @@ impl Ppu {
             observe_ppu_step_region(observer, PpuStepRegion::Mode3PixelTransfer, || {
                 self.advance_mode3_output_phase_with_vram(vram)
             });
-        if self.defer_double_speed_window_match(output_dot) {
-            return;
-        }
         observe_ppu_step_region_when(
             observer,
             records_ppu_regions,

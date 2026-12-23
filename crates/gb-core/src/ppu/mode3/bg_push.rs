@@ -138,7 +138,6 @@ impl Ppu {
                     } else {
                         self.runtime.bg_pipeline_state.fifo.push_back(0);
                     }
-                    self.runtime.bg_pipeline_state.extend_mode3_by_one_dot();
                     return BgPushDotResult::InsertedDisabledWindowPixel;
                 }
                 self.queue_bg_fill_from_push();
@@ -292,21 +291,6 @@ impl Ppu {
 const DMG_WINDOW_PIXEL_INSERTION_MAX_WX: u8 = 167;
 
 impl Ppu {
-    /// Arms the DMG-family disabled-window pixel insertion glitch for the rest of the frame once
-    /// the WY comparison matches while `LCDC.5` is enabled.
-    pub(in crate::ppu) fn maybe_arm_dmg_window_pixel_insertion(
-        &mut self,
-        window_lcdc5_latch: bool,
-    ) {
-        if !self.console_model.is_dmg_family() || !window_lcdc5_latch {
-            return;
-        }
-        let wy = self.window_activation_registers().wy;
-        if wy < VISIBLE_SCANLINES && self.ly == wy {
-            self.runtime.window_state.dmg_window_pixel_insertion_armed = true;
-        }
-    }
-
     /// Clearing `LCDC.5` while the window is still being fetched (activated, but no pixel served
     /// since) suppresses the disabled-window pixel insertion glitch for the rest of the line on
     /// DMG-family hardware. Called when the fetcher aborts the window because `LCDC.5` is clear.
@@ -327,18 +311,19 @@ impl Ppu {
     /// longer. CGB hardware does not have this glitch.
     pub(in crate::ppu) fn dmg_window_pixel_insertion_hits_current_push(&self) -> bool {
         if !self.console_model.is_dmg_family()
-            || !self.runtime.window_state.dmg_window_pixel_insertion_armed
+            || !self.runtime.window_state.wy_triggered
             || self
                 .runtime
                 .bg_pipeline_state
                 .window_pixel_insertion_disabled_this_line
-            || self.lcdc & LCDC_WINDOW_ENABLE_BIT != 0
+            || self.window_comparator_enabled()
+            || self.runtime.bg_pipeline_state.fetcher.source == PpuBgFetcherSource::Window
             || !self.runtime.bg_pipeline_state.fifo.is_empty()
         {
             return false;
         }
         self.dmg_window_pixel_insertion_logical_wx()
-            .is_some_and(|logical_wx| self.window_activation_registers().wx == logical_wx)
+            .is_some_and(|logical_wx| self.window_comparator_wx() == logical_wx)
     }
 
     /// The WX value whose comparator matches the current push, if any. Visible pixel `x`

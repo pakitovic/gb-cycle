@@ -97,6 +97,22 @@ impl PpuTestRig {
         self.dma_oam_active = dma_oam_active;
     }
 
+    /// Runs the window comparison of a served transfer dot and the window start of the next dot, with the committed registers equal to the visible ones. Returns whether a window started.
+    pub(super) fn start_window_after(&mut self, transfer_dot: Mode3TransferDot) -> bool {
+        self.ppu.lcdc = self.ppu.visible_registers.lcdc;
+        self.ppu.wx = self.ppu.visible_registers.wx;
+        if self.ppu.maybe_start_window_after_transfer_dot(transfer_dot) {
+            return true;
+        }
+        let matched = self.ppu.bg_pipeline_state.pending_window_match.is_some();
+        self.ppu.line_dot += 1;
+        let mut vram = crate::bus::VramDomain::from_bytes(&self.vram_bytes);
+        vram.set_acquired(BusMaster::Ppu, true);
+        self.ppu
+            .finish_window_match(&VramBusView::new(BusMaster::Ppu, &mut vram));
+        matched && self.ppu.bg_pipeline_state.pending_window_match.is_none()
+    }
+
     pub(super) fn tick(&mut self) -> CycleContext {
         let context = tick_ppu_with_vram_and_dma(
             &mut self.ppu,

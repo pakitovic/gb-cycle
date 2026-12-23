@@ -1,5 +1,6 @@
 use crate::bus::{BusMaster, OamBusView, VramBusView};
 use crate::cartridge::CartridgeHeader;
+use crate::cpu::CpuAnnouncedWrite;
 use crate::model::{ConsoleModel, HardwareRevision, OperatingMode, StartupMode};
 use crate::scheduler::{CycleContext, InterruptSource};
 use std::cell::Cell;
@@ -67,6 +68,8 @@ const LCD_REENABLE_LINE0_TOTAL_DOTS: u16 = DOTS_PER_SCANLINE - 2;
 const LCD_REENABLE_LINE0_LY_READ_ADVANCE_START_DOT: u16 = LCD_REENABLE_LINE0_TOTAL_DOTS - 4;
 const DMG_LCD_RESTART_MODE0_STAT_IRQ_DELAY_DOTS: u16 = 1;
 const DMG_MODE0_STAT_PRETRIGGER_DOTS: u16 = 2;
+/// Dots from the last pixel but one to Mode `0` on a line that does not stall its last pixel.
+const SECOND_TO_LAST_PIXEL_TO_MODE0_DOTS: u16 = 2;
 const CGB_MODE0_STAT_IRQ_DELAY_DOTS: u16 = 1;
 const CPU_LCDC_ENABLE_EFFECT_DELAY_T_CYCLES: u8 = 5;
 /// AGE `stat-mode-ds` and `stat-mode-window-ds` place every CPU access one dot earlier in the frame than an enable at normal speed does.
@@ -104,6 +107,8 @@ const DMG_WINDOW_FETCH_LEAD_DOTS: u16 = 4;
 const DOUBLE_SPEED_SCX_FETCH_LEAD_DOTS: u16 = 2;
 /// Same lead for the two background tiles fetched before the first pixel, which are further ahead.
 const DOUBLE_SPEED_SCX_STARTUP_FETCH_LEAD_DOTS: u16 = 7;
+/// Mode `3` dot that checks `LCDC.5` to start the line inside a window that matched `WX = 166` on the previous one.
+const MODE3_WINDOW_CARRY_SAMPLE_DOT: u16 = 4;
 const MODE3_INITIAL_SCX_CAPTURE_DOT: u16 = MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT - 1;
 const MODE3_ABSTRACT_SOURCE_WINDOW_DOTS: u8 =
     (MODE3_BG_FETCH_PRIMING_DOTS - MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT) as u8;

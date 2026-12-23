@@ -6,20 +6,7 @@ impl Ppu {
             return;
         }
 
-        let window_lcdc5_latch = self.window_activation_registers().window_enabled();
-        let prepared_line = self.mode3_window_policy().prepare_line(
-            self.ly,
-            self.runtime.window_state.wy_triggered,
-            self.runtime.window_state.pending_wx166_next_line,
-        );
-        self.runtime.window_state.wy_triggered = prepared_line.wy_triggered();
-        self.maybe_arm_dmg_window_pixel_insertion(window_lcdc5_latch);
-        self.runtime.window_state.pending_wx166_next_line = false;
-        self.runtime.bg_pipeline_state.prepare_window_line(
-            prepared_line.wy_latch(),
-            window_lcdc5_latch,
-            prepared_line.force_x0_this_line(),
-        );
+        self.runtime.bg_pipeline_state.prepare_window_line();
     }
 
     fn line_entry_dot(&self) -> u16 {
@@ -172,7 +159,7 @@ impl Ppu {
 
     /// The Mode `0` STAT request leads the visible HBlank boundary. The DMG-family lead is what places the `SCX&7` groups on the CPU M-cycle grid: `0..=2`, `3..=6`, and `7` for instruction boundaries, and `0`, `1..=4`, and `5..=7` for the earlier `HALT` sample.
     fn mode0_stat_pretrigger_window_active(&self) -> bool {
-        let mode0_start_dot = self.current_mode0_start_dot();
+        let mode0_start_dot = self.mode0_stat_reference_dot();
 
         self.console_model.is_dmg_family()
             && !self.runtime.stat_state.lcd_restart_raster_phase_active
@@ -214,11 +201,32 @@ impl Ppu {
             return PpuAccessMode::Drawing;
         }
 
-        self.current_access_mode()
+        let access_mode = self.current_access_mode();
+        let last_pixel_stalled = access_mode == PpuAccessMode::Drawing
+            && self
+                .runtime
+                .bg_pipeline_state
+                .second_to_last_pixel_dot
+                .is_some()
+            && self.line_dot >= self.current_mode0_stat_irq_start_dot();
+        if last_pixel_stalled {
+            return PpuAccessMode::HBlank;
+        }
+
+        access_mode
+    }
+
+    /// The Mode `0` start that the STAT request assumes. The request already follows from the last pixel but one, so a window or object stall on the last pixel delays Mode `0` but not the request.
+    fn mode0_stat_reference_dot(&self) -> u16 {
+        let mode0_start_dot = self.current_mode0_start_dot();
+        match self.runtime.bg_pipeline_state.second_to_last_pixel_dot {
+            Some(dot) => mode0_start_dot.min(dot + SECOND_TO_LAST_PIXEL_TO_MODE0_DOTS),
+            None => mode0_start_dot,
+        }
     }
 
     fn current_mode0_stat_irq_start_dot(&self) -> u16 {
-        let mode0_start_dot = self.current_mode0_start_dot();
+        let mode0_start_dot = self.mode0_stat_reference_dot();
         if self.runtime.stat_state.startup_mode0_irq_phase_active {
             let startup_scx_seam_delay = if matches!(self.scx & 0x07, 3 | 7) {
                 64
@@ -247,7 +255,7 @@ impl Ppu {
             CGB_MODE0_STAT_IRQ_DELAY_DOTS
         };
 
-        self.current_mode0_start_dot() + delay_dots
+        self.mode0_stat_reference_dot() + delay_dots
     }
 
     fn mode0_stat_irq_edge_hidden_from_same_cycle_cpu_if(&self) -> bool {
@@ -692,6 +700,8 @@ impl Ppu {
             .stat_state
             .dmg_stat_write_quirk_blocks_line153_lyc0 = false;
         self.runtime.reset_runtime_pipeline_state();
+        self.runtime.window_state.wy_history = [self.wy; 2];
+        self.restart_window_frame_latch();
         self.reload_mode3_register_latches_from_mmio();
         self.runtime.panel.clear_visible_buffers();
         self.refresh_visible_output();

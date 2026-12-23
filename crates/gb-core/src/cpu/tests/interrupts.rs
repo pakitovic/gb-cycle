@@ -183,45 +183,66 @@ fn pending_interrupt_does_not_preempt_after_the_opcode_has_latched() {
     assert_eq!(cpu.current_opcode(), Some(0xCB));
 }
 
+/// A `VBlank` request that arrives while the CPU already dispatches a timer interrupt.
 #[test]
-fn interrupt_service_keeps_the_accepted_source_latched_until_vector_commit() {
-    let mut cpu = CpuCore::new(ConsoleModel::GameBoy);
-    let mut bus = Bus::new(ConsoleModel::GameBoy);
-    let mut cartridge = build_test_cartridge(&[]);
-    let mut interrupts = InterruptController::new(ConsoleModel::GameBoy);
-    let mut joypad = Joypad::new(ConsoleModel::GameBoy);
+fn higher_priority_request_takes_the_vector_until_the_upper_pc_push_ends() {
+    for (request_t_cycle, vector, flags) in
+        [(12, 0x0040, 0xE4), (15, 0x0040, 0xE4), (16, 0x0050, 0xE1)]
+    {
+        let mut cpu = CpuCore::new(ConsoleModel::GameBoy);
+        let mut bus = Bus::new(ConsoleModel::GameBoy);
+        let mut cartridge = build_test_cartridge(&[]);
+        let mut interrupts = InterruptController::new(ConsoleModel::GameBoy);
+        let mut joypad = Joypad::new(ConsoleModel::GameBoy);
 
-    cpu.apply_startup_state(CpuStartupState {
-        pc: 0x0150,
-        sp: 0xFFFE,
-        ..CpuStartupState::power_on_reset()
-    });
-    cpu.set_ime_enabled();
-    interrupts.write_ie(0x05);
-    interrupts.write_if(0x04);
+        cpu.apply_startup_state(CpuStartupState {
+            pc: 0x0150,
+            sp: 0xFFFE,
+            ..CpuStartupState::power_on_reset()
+        });
+        cpu.set_ime_enabled();
+        interrupts.write_ie(0x05);
+        interrupts.write_if(0x04);
 
-    cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad, false);
+        cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad, false);
 
-    assert_eq!(interrupts.read_if(), 0xE0);
-    assert_eq!(
-        cpu.execution_state(),
-        CpuExecutionState::ServiceInterrupt {
-            source: InterruptSource::Timer,
-            step: 0,
-            t_cycle: 0,
-        }
-    );
+        assert_eq!(interrupts.read_if(), 0xE0);
+        assert_eq!(
+            cpu.execution_state(),
+            CpuExecutionState::ServiceInterrupt {
+                source: InterruptSource::Timer,
+                step: 0,
+                t_cycle: 0,
+            }
+        );
 
-    tick_cpu_n_with_interrupts(&mut cpu, &mut bus, &mut cartridge, &mut interrupts, 12);
-    interrupts.request(InterruptSource::VBlank);
-    tick_cpu_n_with_interrupts(&mut cpu, &mut bus, &mut cartridge, &mut interrupts, 8);
+        tick_cpu_n_with_interrupts(
+            &mut cpu,
+            &mut bus,
+            &mut cartridge,
+            &mut interrupts,
+            request_t_cycle,
+        );
+        interrupts.request(InterruptSource::VBlank);
+        tick_cpu_n_with_interrupts(
+            &mut cpu,
+            &mut bus,
+            &mut cartridge,
+            &mut interrupts,
+            20 - request_t_cycle,
+        );
 
-    assert_eq!(cpu.registers().pc, 0x0050);
-    assert_eq!(interrupts.read_if(), 0xE1);
-    assert_eq!(
-        cpu.execution_state(),
-        CpuExecutionState::FetchOpcode { t_cycle: 0 }
-    );
+        assert_eq!(
+            cpu.registers().pc,
+            vector,
+            "request after {request_t_cycle}"
+        );
+        assert_eq!(interrupts.read_if(), flags);
+        assert_eq!(
+            cpu.execution_state(),
+            CpuExecutionState::FetchOpcode { t_cycle: 0 }
+        );
+    }
 }
 
 #[test]

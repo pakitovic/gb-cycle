@@ -202,6 +202,9 @@ impl Ppu {
             .current_transfer_x
             .saturating_add(1);
         self.runtime.bg_pipeline_state.visible_pixels_output += 1;
+        if usize::from(self.runtime.bg_pipeline_state.visible_pixels_output) == SCREEN_WIDTH - 1 {
+            self.runtime.bg_pipeline_state.second_to_last_pixel_dot = Some(self.line_dot);
+        }
         Mode3TransferDot::served(plan.result_kind, false)
     }
 

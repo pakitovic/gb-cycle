@@ -19,7 +19,6 @@ struct DmgPrevisibleWxRetargetPlanContext {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct DmgPrevisibleWxFollowupMarkers {
-    cancel_uses_visible_wx_once: bool,
     cancel_background_override_onset_x: Option<u8>,
     retained_trigger_glitch_x: Option<u8>,
 }
@@ -27,7 +26,6 @@ struct DmgPrevisibleWxFollowupMarkers {
 impl DmgPrevisibleWxFollowupMarkers {
     const fn cleared() -> Self {
         Self {
-            cancel_uses_visible_wx_once: false,
             cancel_background_override_onset_x: None,
             retained_trigger_glitch_x: None,
         }
