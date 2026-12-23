@@ -98,6 +98,12 @@ const MODE3_BG_FETCH_PRIMING_DOTS: u16 = 12;
 const OBJ_FETCH_MAX_ALIGNMENT_STALL_DOTS: u8 = 5;
 const MODE3_FIFO_BACKED_HIDDEN_TRANSFER_START_DOT: u16 = MODE3_BG_FETCH_PRIMING_DOTS - 4;
 const MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT: u16 = MODE3_BG_FETCH_PRIMING_DOTS - 8;
+/// The BG/window fetcher runs ahead of hardware (`MODE3-FETCHER-LEAD` in docs/TODO.md), so a register write still reaches a tile index that was read up to this many dots earlier. DMG `LCDC.5` / `LCDC.6` against a window tile.
+const DMG_WINDOW_FETCH_LEAD_DOTS: u16 = 4;
+/// Same lead for a double-speed `SCX` write against a background tile.
+const DOUBLE_SPEED_SCX_FETCH_LEAD_DOTS: u16 = 2;
+/// Same lead for the two background tiles fetched before the first pixel, which are further ahead.
+const DOUBLE_SPEED_SCX_STARTUP_FETCH_LEAD_DOTS: u16 = 7;
 const MODE3_INITIAL_SCX_CAPTURE_DOT: u16 = MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT - 1;
 const MODE3_ABSTRACT_SOURCE_WINDOW_DOTS: u8 =
     (MODE3_BG_FETCH_PRIMING_DOTS - MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT) as u8;

@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn window_fetcher_aborts_to_background_and_restores_bg_progress_when_win_enable_turns_off() {
+fn window_fetcher_aborts_to_the_background_tile_at_the_lcd_position_when_win_enable_turns_off() {
     let mut ppu = PpuTestRig::dmg();
 
     ppu.write_bg_tilemap_entry(1, 0, 0x11);
@@ -15,7 +15,7 @@ fn window_fetcher_aborts_to_background_and_restores_bg_progress_when_win_enable_
     ppu.bg_pipeline_state.fetcher.stage_dot = 0;
     ppu.bg_pipeline_state.fetcher.fetch_x = 0;
     ppu.bg_pipeline_state.fetcher.next_fetch_pixel = 0;
-    ppu.bg_pipeline_state.fetcher.bg_resume_fetch_pixel = 8;
+    ppu.bg_pipeline_state.visible_pixels_output = 7;
 
     assert!(!ppu.advance_bg_fetcher(&VramBusView::new(BusMaster::Ppu, &mut vram)));
     assert_eq!(
@@ -87,7 +87,6 @@ fn low_wx_window_abort_retargets_the_fetch_registers_to_background_bytes_at_the_
     ppu.bg_pipeline_state.fetcher.stage_dot = 1;
     ppu.bg_pipeline_state.fetcher.fetch_x = 0;
     ppu.bg_pipeline_state.fetcher.next_fetch_pixel = 0;
-    ppu.bg_pipeline_state.fetcher.bg_resume_fetch_pixel = 8;
     ppu.bg_pipeline_state.fetcher.tile_index = 0x22;
     ppu.bg_pipeline_state.fetcher.tile_low = 0xAA;
     ppu.bg_pipeline_state.fetcher.tile_high = 0xBB;
@@ -117,6 +116,7 @@ fn low_wx_window_abort_retargets_the_fetch_registers_to_background_bytes_at_the_
     );
     assert_eq!(ppu.bg_pipeline_state.fetcher.stage_dot, 0);
 
+    ppu.flush_pending_bg_fifo_fill();
     assert!(!ppu.advance_bg_fetcher(&VramBusView::new(BusMaster::Ppu, &mut vram)));
     assert_eq!(
         ppu.bg_pipeline_state.fetcher.source,
