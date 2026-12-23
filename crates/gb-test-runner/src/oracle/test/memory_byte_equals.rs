@@ -23,6 +23,7 @@ fn observations(memory: &[MemoryObservation]) -> OracleObservations<'_> {
         memory,
         executed_tcycles: 0,
         framebuffer: FramebufferObservation::empty(),
+        final_frame_audio: None,
         participants: &[],
         linked: None,
     }
@@ -39,6 +40,7 @@ fn empty_observations() -> OracleObservations<'static> {
         memory: &[],
         executed_tcycles: 0,
         framebuffer: FramebufferObservation::empty(),
+        final_frame_audio: None,
         participants: &[],
         linked: None,
     }

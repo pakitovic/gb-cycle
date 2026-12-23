@@ -72,6 +72,7 @@ fn observations<'a>(
             cgb_rgb555,
             in_vblank,
         },
+        final_frame_audio: None,
         participants: &[],
         linked: None,
     }
@@ -94,6 +95,7 @@ fn linked_observations<'a>(
         memory: &[],
         executed_tcycles: 1,
         framebuffer: FramebufferObservation::empty(),
+        final_frame_audio: None,
         participants: &[],
         linked: Some(LinkedSessionObservation {
             snapshot: None,

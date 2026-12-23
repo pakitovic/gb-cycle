@@ -6,7 +6,7 @@ use super::catalog::{
     OracleStep,
 };
 
-const FRAMEBUFFER_WIDTH: usize = 160;
+pub(super) const FRAMEBUFFER_WIDTH: usize = 160;
 const FRAMEBUFFER_HEIGHT: usize = 144;
 const DMG_GRAYSCALE_SHADES: [u8; 4] = [255, 170, 85, 0];
 const DEFAULT_CHECK_INTERVAL_T_CYCLES: u64 = 100_000;
@@ -430,13 +430,13 @@ impl FramebufferMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FramebufferSource {
+pub(super) enum FramebufferSource {
     Dmg,
     Cgb,
 }
 
 impl FramebufferSource {
-    fn parse(value: Option<&str>) -> Result<Self, String> {
+    pub(super) fn parse(value: Option<&str>) -> Result<Self, String> {
         match value.unwrap_or("dmg") {
             "dmg" => Ok(Self::Dmg),
             "cgb" => Ok(Self::Cgb),
@@ -444,7 +444,7 @@ impl FramebufferSource {
         }
     }
 
-    fn artifact_source(self) -> FramebufferArtifactSource {
+    pub(super) fn artifact_source(self) -> FramebufferArtifactSource {
         match self {
             Self::Dmg => FramebufferArtifactSource::Dmg,
             Self::Cgb => FramebufferArtifactSource::Cgb,

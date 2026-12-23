@@ -1,10 +1,13 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use gb_core::ApuHostSample;
 use serde::Deserialize;
 
+use super::audio_activity::AudioActivityOracle;
 use super::fibonacci_result::FibonacciResultOracle;
 use super::framebuffer::FramebufferOracle;
+use super::gambatte_hex::GambatteHexOracle;
 use super::memory_byte_equals::MemoryByteEqualsOracle;
 use super::serial_contains::SerialContainsOracle;
 use super::serial_hex_exact::SerialHexExactOracle;
@@ -303,6 +306,8 @@ pub(crate) struct OracleObservations<'a> {
     pub(crate) memory: &'a [MemoryObservation],
     pub(crate) executed_tcycles: u64,
     pub(crate) framebuffer: FramebufferObservation<'a>,
+    /// Mixer output before the high-pass filter, present only during the final frame of the case timeout.
+    pub(crate) final_frame_audio: Option<ApuHostSample>,
     pub(crate) participants: &'a [ParticipantFramebufferObservation<'a>],
     pub(crate) linked: Option<LinkedSessionObservation<'a>>,
 }
@@ -316,6 +321,7 @@ impl<'a> OracleObservations<'a> {
             memory: &[],
             executed_tcycles: 0,
             framebuffer: FramebufferObservation::empty(),
+            final_frame_audio: None,
             participants: &[],
             linked: None,
         }
@@ -336,8 +342,10 @@ pub(crate) enum OracleOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Oracle {
+    AudioActivity(AudioActivityOracle),
     FibonacciResult(FibonacciResultOracle),
     Framebuffer(FramebufferOracle),
+    GambatteHex(GambatteHexOracle),
     MemoryByteEquals(MemoryByteEqualsOracle),
     SerialHexExact(SerialHexExactOracle),
     SerialContains(SerialContainsOracle),
@@ -364,6 +372,9 @@ impl Oracle {
         fixture_roots: OracleFixtureRoots<'_>,
     ) -> Result<Self, String> {
         match config.kind()? {
+            "audio-activity" => Ok(Self::AudioActivity(AudioActivityOracle::from_manifest(
+                config,
+            )?)),
             "fibonacci-result" => Ok(Self::FibonacciResult(FibonacciResultOracle::from_manifest(
                 config,
             )?)),
@@ -371,6 +382,7 @@ impl Oracle {
                 config,
                 fixture_roots,
             )?)),
+            "gambatte-hex" => Ok(Self::GambatteHex(GambatteHexOracle::from_manifest(config)?)),
             "memory-byte-equals" => Ok(Self::MemoryByteEquals(
                 MemoryByteEqualsOracle::from_manifest(config)?,
             )),
@@ -394,8 +406,10 @@ impl Oracle {
         observations: OracleObservations<'_>,
     ) -> Result<OracleStep, String> {
         match self {
+            Self::AudioActivity(oracle) => Ok(oracle.observe(observations)),
             Self::FibonacciResult(oracle) => oracle.observe(observations),
             Self::Framebuffer(oracle) => oracle.observe(observations),
+            Self::GambatteHex(oracle) => Ok(oracle.observe(observations)),
             Self::MemoryByteEquals(oracle) => oracle.observe(observations),
             Self::SerialHexExact(oracle) => Ok(oracle.observe(observations)),
             Self::SerialContains(oracle) => Ok(oracle.observe(observations)),
@@ -409,8 +423,10 @@ impl Oracle {
         observations: OracleObservations<'_>,
     ) -> Result<OracleOutcome, String> {
         match self {
+            Self::AudioActivity(oracle) => oracle.finish(),
             Self::FibonacciResult(oracle) => oracle.finish(observations),
             Self::Framebuffer(oracle) => oracle.finish(observations),
+            Self::GambatteHex(oracle) => oracle.finish(observations),
             Self::MemoryByteEquals(oracle) => oracle.finish(observations),
             Self::SerialHexExact(oracle) => oracle.finish(observations),
             Self::SerialContains(oracle) => Ok(oracle.finish(observations)),
@@ -421,6 +437,10 @@ impl Oracle {
 
     pub(crate) fn needs_cpu_observation(&self) -> bool {
         matches!(self, Self::FibonacciResult(_))
+    }
+
+    pub(crate) fn needs_audio_observation(&self) -> bool {
+        matches!(self, Self::AudioActivity(_))
     }
 
     pub(crate) fn memory_addresses(&self) -> Vec<u16> {
@@ -435,6 +455,7 @@ impl Oracle {
     ) -> Option<super::framebuffer::FramebufferArtifactDescriptor> {
         match self {
             Self::Framebuffer(oracle) => oracle.artifact_descriptor(),
+            Self::GambatteHex(oracle) => Some(oracle.artifact_descriptor()),
             _ => None,
         }
     }

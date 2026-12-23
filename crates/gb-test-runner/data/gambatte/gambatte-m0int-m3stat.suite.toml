@@ -1,0 +1,49 @@
+family = "gambatte"
+suite_name = "gambatte-m0int-m3stat"
+report = "gambatte"
+timeout_frames = 15
+report_model_suffix = true
+
+[[case]]
+id = "gambatte-m0int-m3stat-m0int-m3stat-1-dmg08-cgb04c-out3-dmg"
+rom = "m0int_m3stat/m0int_m3stat_1_dmg08_cgb04c_out3.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "3" }
+
+[[case]]
+id = "gambatte-m0int-m3stat-m0int-m3stat-1-dmg08-cgb04c-out3-cgb"
+rom = "m0int_m3stat/m0int_m3stat_1_dmg08_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-m0int-m3stat-m0int-m3stat-2-dmg08-cgb04c-out0-dmg"
+rom = "m0int_m3stat/m0int_m3stat_2_dmg08_cgb04c_out0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "0" }
+
+[[case]]
+id = "gambatte-m0int-m3stat-m0int-m3stat-2-dmg08-cgb04c-out0-cgb"
+rom = "m0int_m3stat/m0int_m3stat_2_dmg08_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-m0int-m3stat-m0int-m3stat-ds-1-cgb04c-out3-cgb"
+rom = "m0int_m3stat/m0int_m3stat_ds_1_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-m0int-m3stat-m0int-m3stat-ds-2-cgb04c-out0-cgb"
+rom = "m0int_m3stat/m0int_m3stat_ds_2_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }

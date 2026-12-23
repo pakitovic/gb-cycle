@@ -492,6 +492,7 @@ fn with_live_observations<R>(
             cgb_rgb555: None,
             in_vblank: false,
         },
+        final_frame_audio: None,
         participants: &[],
         linked: Some(linked),
     })
@@ -597,6 +598,7 @@ fn with_observations<R>(
             cgb_rgb555: None,
             in_vblank: false,
         },
+        final_frame_audio: None,
         participants: &[],
         linked: Some(linked),
     })

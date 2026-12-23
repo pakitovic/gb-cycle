@@ -1,0 +1,589 @@
+family = "gambatte"
+suite_name = "gambatte-serial"
+report = "gambatte"
+timeout_frames = 15
+report_model_suffix = true
+
+[[case]]
+id = "gambatte-serial-div-write-start-wait-read-if-1-dmg08-cgb04c-oute0-dmg"
+rom = "serial/div_write_start_wait_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-div-write-start-wait-read-if-1-dmg08-cgb04c-oute0-cgb"
+rom = "serial/div_write_start_wait_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-div-write-start-wait-read-if-2-dmg08-cgb04c-oute8-dmg"
+rom = "serial/div_write_start_wait_read_if_2_dmg08_cgb04c_outE8.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-div-write-start-wait-read-if-2-dmg08-cgb04c-oute8-cgb"
+rom = "serial/div_write_start_wait_read_if_2_dmg08_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-nopx1-div-write-start-wait-read-if-1-dmg08-cgb04c-oute0-dmg"
+rom = "serial/nopx1_div_write_start_wait_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-nopx1-div-write-start-wait-read-if-1-dmg08-cgb04c-oute0-cgb"
+rom = "serial/nopx1_div_write_start_wait_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-nopx1-div-write-start-wait-read-if-2-dmg08-cgb04c-oute8-dmg"
+rom = "serial/nopx1_div_write_start_wait_read_if_2_dmg08_cgb04c_outE8.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-nopx1-div-write-start-wait-read-if-2-dmg08-cgb04c-oute8-cgb"
+rom = "serial/nopx1_div_write_start_wait_read_if_2_dmg08_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-nopx1-start83-wait-read-if-1-dmg08-cgb04c-oute0-dmg"
+rom = "serial/nopx1_start83_wait_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-nopx1-start83-wait-read-if-1-dmg08-cgb04c-oute0-cgb"
+rom = "serial/nopx1_start83_wait_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-nopx1-start83-wait-read-if-2-dmg08-oute0-cgb04c-oute8-dmg"
+rom = "serial/nopx1_start83_wait_read_if_2_dmg08_outE0_cgb04c_outE8.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-nopx1-start83-wait-read-if-2-dmg08-oute0-cgb04c-oute8-cgb"
+rom = "serial/nopx1_start83_wait_read_if_2_dmg08_outE0_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-nopx1-start-wait-read-if-1-dmg08-cgb04c-oute0-dmg"
+rom = "serial/nopx1_start_wait_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-nopx1-start-wait-read-if-1-dmg08-cgb04c-oute0-cgb"
+rom = "serial/nopx1_start_wait_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-nopx1-start-wait-read-if-2-dmg08-cgb04c-oute8-dmg"
+rom = "serial/nopx1_start_wait_read_if_2_dmg08_cgb04c_outE8.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-nopx1-start-wait-read-if-2-dmg08-cgb04c-oute8-cgb"
+rom = "serial/nopx1_start_wait_read_if_2_dmg08_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-nopx2-start83-wait-read-if-1-dmg08-cgb04c-oute0-dmg"
+rom = "serial/nopx2_start83_wait_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-nopx2-start83-wait-read-if-1-dmg08-cgb04c-oute0-cgb"
+rom = "serial/nopx2_start83_wait_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-nopx2-start83-wait-read-if-2-dmg08-oute0-cgb04c-oute8-dmg"
+rom = "serial/nopx2_start83_wait_read_if_2_dmg08_outE0_cgb04c_outE8.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-nopx2-start83-wait-read-if-2-dmg08-oute0-cgb04c-oute8-cgb"
+rom = "serial/nopx2_start83_wait_read_if_2_dmg08_outE0_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-nopx2-start-wait-read-if-1-dmg08-cgb04c-oute0-dmg"
+rom = "serial/nopx2_start_wait_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-nopx2-start-wait-read-if-1-dmg08-cgb04c-oute0-cgb"
+rom = "serial/nopx2_start_wait_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-nopx2-start-wait-read-if-2-dmg08-cgb04c-oute8-dmg"
+rom = "serial/nopx2_start_wait_read_if_2_dmg08_cgb04c_outE8.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-nopx2-start-wait-read-if-2-dmg08-cgb04c-oute8-cgb"
+rom = "serial/nopx2_start_wait_read_if_2_dmg08_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start83-late-div-write-wait-read-if-1a-cgb04c-oute0-cgb"
+rom = "serial/start83_late_div_write_wait_read_if_1a_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start83-late-div-write-wait-read-if-1b-cgb04c-oute8-cgb"
+rom = "serial/start83_late_div_write_wait_read_if_1b_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start83-late-div-write-wait-read-if-2a-cgb04c-oute0-cgb"
+rom = "serial/start83_late_div_write_wait_read_if_2a_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start83-late-div-write-wait-read-if-2b-cgb04c-oute8-cgb"
+rom = "serial/start83_late_div_write_wait_read_if_2b_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-late-div-write-wait-read-if-1a-dmg08-cgb04c-oute0-dmg"
+rom = "serial/start_late_div_write_wait_read_if_1a_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-late-div-write-wait-read-if-1a-dmg08-cgb04c-oute0-cgb"
+rom = "serial/start_late_div_write_wait_read_if_1a_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-late-div-write-wait-read-if-1b-dmg08-cgb04c-oute8-dmg"
+rom = "serial/start_late_div_write_wait_read_if_1b_dmg08_cgb04c_outE8.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-late-div-write-wait-read-if-1b-dmg08-cgb04c-oute8-cgb"
+rom = "serial/start_late_div_write_wait_read_if_1b_dmg08_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-late-div-write-wait-read-if-2a-dmg08-cgb04c-oute0-dmg"
+rom = "serial/start_late_div_write_wait_read_if_2a_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-late-div-write-wait-read-if-2a-dmg08-cgb04c-oute0-cgb"
+rom = "serial/start_late_div_write_wait_read_if_2a_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-late-div-write-wait-read-if-2b-dmg08-cgb04c-oute8-dmg"
+rom = "serial/start_late_div_write_wait_read_if_2b_dmg08_cgb04c_outE8.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-late-div-write-wait-read-if-2b-dmg08-cgb04c-oute8-cgb"
+rom = "serial/start_late_div_write_wait_read_if_2b_dmg08_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-late-div-write-wait-read-if-3a-dmg08-cgb04c-oute0-dmg"
+rom = "serial/start_late_div_write_wait_read_if_3a_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-late-div-write-wait-read-if-3a-dmg08-cgb04c-oute0-cgb"
+rom = "serial/start_late_div_write_wait_read_if_3a_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-late-div-write-wait-read-if-3b-dmg08-cgb04c-oute8-dmg"
+rom = "serial/start_late_div_write_wait_read_if_3b_dmg08_cgb04c_outE8.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-late-div-write-wait-read-if-3b-dmg08-cgb04c-oute8-cgb"
+rom = "serial/start_late_div_write_wait_read_if_3b_dmg08_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-late-div-write-wait-read-if-4-dmg08-cgb04c-oute8-dmg"
+rom = "serial/start_late_div_write_wait_read_if_4_dmg08_cgb04c_outE8.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-late-div-write-wait-read-if-4-dmg08-cgb04c-oute8-cgb"
+rom = "serial/start_late_div_write_wait_read_if_4_dmg08_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-wait-clear-if-read-if-1-dmg08-cgb04c-oute8-dmg"
+rom = "serial/start_wait_clear_if_read_if_1_dmg08_cgb04c_outE8.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-wait-clear-if-read-if-1-dmg08-cgb04c-oute8-cgb"
+rom = "serial/start_wait_clear_if_read_if_1_dmg08_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-wait-clear-if-read-if-2-dmg08-cgb04c-oute0-dmg"
+rom = "serial/start_wait_clear_if_read_if_2_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-wait-clear-if-read-if-2-dmg08-cgb04c-oute0-cgb"
+rom = "serial/start_wait_clear_if_read_if_2_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-wait-clear-if-read-if-ds-1-cgb04c-oute8-cgb"
+rom = "serial/start_wait_clear_if_read_if_ds_1_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-wait-clear-if-read-if-ds-2-cgb04c-oute0-cgb"
+rom = "serial/start_wait_clear_if_read_if_ds_2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-wait-read-if-1-dmg08-cgb04c-oute0-dmg"
+rom = "serial/start_wait_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-wait-read-if-1-dmg08-cgb04c-oute0-cgb"
+rom = "serial/start_wait_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-wait-read-if-2-dmg08-cgb04c-oute8-dmg"
+rom = "serial/start_wait_read_if_2_dmg08_cgb04c_outE8.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-wait-read-if-2-dmg08-cgb04c-oute8-cgb"
+rom = "serial/start_wait_read_if_2_dmg08_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-wait-read-if-ds-1-cgb04c-oute0-cgb"
+rom = "serial/start_wait_read_if_ds_1_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-wait-read-if-ds-2-cgb04c-oute8-cgb"
+rom = "serial/start_wait_read_if_ds_2_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-wait-read-sb-1-dmg08-cgb04c-out7f-dmg"
+rom = "serial/start_wait_read_sb_1_dmg08_cgb04c_out7F.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "7F" }
+
+[[case]]
+id = "gambatte-serial-start-wait-read-sb-1-dmg08-cgb04c-out7f-cgb"
+rom = "serial/start_wait_read_sb_1_dmg08_cgb04c_out7F.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "7F" }
+
+[[case]]
+id = "gambatte-serial-start-wait-read-sb-2-dmg08-cgb04c-outff-dmg"
+rom = "serial/start_wait_read_sb_2_dmg08_cgb04c_outFF.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "FF" }
+
+[[case]]
+id = "gambatte-serial-start-wait-read-sb-2-dmg08-cgb04c-outff-cgb"
+rom = "serial/start_wait_read_sb_2_dmg08_cgb04c_outFF.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "FF" }
+
+[[case]]
+id = "gambatte-serial-start-wait-read-sc-1-dmg08-outff-cgb04c-outfd-dmg"
+rom = "serial/start_wait_read_sc_1_dmg08_outFF_cgb04c_outFD.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "FF" }
+
+[[case]]
+id = "gambatte-serial-start-wait-read-sc-1-dmg08-outff-cgb04c-outfd-cgb"
+rom = "serial/start_wait_read_sc_1_dmg08_outFF_cgb04c_outFD.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "FD" }
+
+[[case]]
+id = "gambatte-serial-start-wait-read-sc-2-dmg08-out7f-cgb04c-out7d-dmg"
+rom = "serial/start_wait_read_sc_2_dmg08_out7F_cgb04c_out7D.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "7F" }
+
+[[case]]
+id = "gambatte-serial-start-wait-read-sc-2-dmg08-out7f-cgb04c-out7d-cgb"
+rom = "serial/start_wait_read_sc_2_dmg08_out7F_cgb04c_out7D.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "7D" }
+
+[[case]]
+id = "gambatte-serial-start-wait-restart-read-if-1-dmg08-cgb04c-oute0-dmg"
+rom = "serial/start_wait_restart_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-wait-restart-read-if-1-dmg08-cgb04c-oute0-cgb"
+rom = "serial/start_wait_restart_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-wait-restart-read-if-2-dmg08-cgb04c-oute8-dmg"
+rom = "serial/start_wait_restart_read_if_2_dmg08_cgb04c_outE8.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-wait-restart-read-if-2-dmg08-cgb04c-oute8-cgb"
+rom = "serial/start_wait_restart_read_if_2_dmg08_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-wait-sc80-read-if-1-dmg08-cgb04c-oute0-dmg"
+rom = "serial/start_wait_sc80_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-wait-sc80-read-if-1-dmg08-cgb04c-oute0-cgb"
+rom = "serial/start_wait_sc80_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-wait-sc80-read-if-2-dmg08-cgb04c-oute8-dmg"
+rom = "serial/start_wait_sc80_read_if_2_dmg08_cgb04c_outE8.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-wait-sc80-read-if-2-dmg08-cgb04c-oute8-cgb"
+rom = "serial/start_wait_sc80_read_if_2_dmg08_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-wait-stop-read-if-1-dmg08-cgb04c-oute0-dmg"
+rom = "serial/start_wait_stop_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-wait-stop-read-if-1-dmg08-cgb04c-oute0-cgb"
+rom = "serial/start_wait_stop_read_if_1_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-wait-stop-read-if-2-dmg08-cgb04c-oute8-dmg"
+rom = "serial/start_wait_stop_read_if_2_dmg08_cgb04c_outE8.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-wait-stop-read-if-2-dmg08-cgb04c-oute8-cgb"
+rom = "serial/start_wait_stop_read_if_2_dmg08_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-wait-trigger-int8-read-if-1-dmg08-cgb04c-oute8-dmg"
+rom = "serial/start_wait_trigger_int8_read_if_1_dmg08_cgb04c_outE8.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-wait-trigger-int8-read-if-1-dmg08-cgb04c-oute8-cgb"
+rom = "serial/start_wait_trigger_int8_read_if_1_dmg08_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-wait-trigger-int8-read-if-2-dmg08-oute8-cgb04c-oute0-dmg"
+rom = "serial/start_wait_trigger_int8_read_if_2_dmg08_outE8_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-wait-trigger-int8-read-if-2-dmg08-oute8-cgb04c-oute0-cgb"
+rom = "serial/start_wait_trigger_int8_read_if_2_dmg08_outE8_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-wait-trigger-int8-read-if-3-dmg08-cgb04c-oute0-dmg"
+rom = "serial/start_wait_trigger_int8_read_if_3_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-wait-trigger-int8-read-if-3-dmg08-cgb04c-oute0-cgb"
+rom = "serial/start_wait_trigger_int8_read_if_3_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-serial-start-wait-trigger-int8-read-if-ds-1-cgb04c-oute8-cgb"
+rom = "serial/start_wait_trigger_int8_read_if_ds_1_cgb04c_outE8.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E8" }
+
+[[case]]
+id = "gambatte-serial-start-wait-trigger-int8-read-if-ds-2-cgb04c-oute0-cgb"
+rom = "serial/start_wait_trigger_int8_read_if_ds_2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }

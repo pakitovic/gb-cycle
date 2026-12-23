@@ -1,0 +1,1649 @@
+family = "gambatte"
+suite_name = "gambatte-lycenable"
+report = "gambatte"
+timeout_frames = 15
+report_model_suffix = true
+
+[[case]]
+id = "gambatte-lycenable-early-ff41-response-1-cgb04c-out0-cgb"
+rom = "lycEnable/early_ff41_response_1_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-early-ff41-response-2-cgb04c-out7-cgb"
+rom = "lycEnable/early_ff41_response_2_cgb04c_out7.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "7" }
+
+[[case]]
+id = "gambatte-lycenable-early-ff45-response-1-dmg08-cgb04c-out0-dmg"
+rom = "lycEnable/early_ff45_response_1_dmg08_cgb04c_out0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-early-ff45-response-1-dmg08-cgb04c-out0-cgb"
+rom = "lycEnable/early_ff45_response_1_dmg08_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-early-ff45-response-2-dmg08-cgb04c-out7-dmg"
+rom = "lycEnable/early_ff45_response_2_dmg08_cgb04c_out7.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "7" }
+
+[[case]]
+id = "gambatte-lycenable-early-ff45-response-2-dmg08-cgb04c-out7-cgb"
+rom = "lycEnable/early_ff45_response_2_dmg08_cgb04c_out7.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "7" }
+
+[[case]]
+id = "gambatte-lycenable-ff40-disable-1-dmg08-cgb04c-out0-dmg"
+rom = "lycEnable/ff40_disable_1_dmg08_cgb04c_out0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-ff40-disable-1-dmg08-cgb04c-out0-cgb"
+rom = "lycEnable/ff40_disable_1_dmg08_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-ff40-disable-2-dmg08-cgb04c-out2-dmg"
+rom = "lycEnable/ff40_disable_2_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-ff40-disable-2-dmg08-cgb04c-out2-cgb"
+rom = "lycEnable/ff40_disable_2_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-ff41-disable-1-dmg08-cgb04c-out0-dmg"
+rom = "lycEnable/ff41_disable_1_dmg08_cgb04c_out0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-ff41-disable-1-dmg08-cgb04c-out0-cgb"
+rom = "lycEnable/ff41_disable_1_dmg08_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-ff41-disable-2-dmg08-out0-cgb04c-out2-dmg"
+rom = "lycEnable/ff41_disable_2_dmg08_out0_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-ff41-disable-2-dmg08-out0-cgb04c-out2-cgb"
+rom = "lycEnable/ff41_disable_2_dmg08_out0_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-ff41-disable-3-dmg08-cgb04c-out2-dmg"
+rom = "lycEnable/ff41_disable_3_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-ff41-disable-3-dmg08-cgb04c-out2-cgb"
+rom = "lycEnable/ff41_disable_3_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-ff41-disable-ds-1-cgb04c-out1-cgb"
+rom = "lycEnable/ff41_disable_ds_1_cgb04c_out1.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-ff41-disable-ds-2-cgb04c-out3-cgb"
+rom = "lycEnable/ff41_disable_ds_2_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-ff41-reenable-1-dmg08-cgb04c-out2-dmg"
+rom = "lycEnable/ff41_reenable_1_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-ff41-reenable-1-dmg08-cgb04c-out2-cgb"
+rom = "lycEnable/ff41_reenable_1_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-ff41-reenable-2-dmg08-cgb04c-out2-dmg"
+rom = "lycEnable/ff41_reenable_2_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-ff41-reenable-2-dmg08-cgb04c-out2-cgb"
+rom = "lycEnable/ff41_reenable_2_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-ff41-reenable-3-dmg08-cgb04c-out1-dmg"
+rom = "lycEnable/ff41_reenable_3_dmg08_cgb04c_out1.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-ff41-reenable-3-dmg08-cgb04c-out1-cgb"
+rom = "lycEnable/ff41_reenable_3_dmg08_cgb04c_out1.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-disable-1-dmg08-cgb04c-out1-dmg"
+rom = "lycEnable/ff45_disable_1_dmg08_cgb04c_out1.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-disable-1-dmg08-cgb04c-out1-cgb"
+rom = "lycEnable/ff45_disable_1_dmg08_cgb04c_out1.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-disable-2-dmg08-out1-cgb04c-out3-dmg"
+rom = "lycEnable/ff45_disable_2_dmg08_out1_cgb04c_out3.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-disable-2-dmg08-out1-cgb04c-out3-cgb"
+rom = "lycEnable/ff45_disable_2_dmg08_out1_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-disable-3-dmg08-cgb04c-out3-dmg"
+rom = "lycEnable/ff45_disable_3_dmg08_cgb04c_out3.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-disable-3-dmg08-cgb04c-out3-cgb"
+rom = "lycEnable/ff45_disable_3_dmg08_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-disable-ds-1-cgb04c-out1-cgb"
+rom = "lycEnable/ff45_disable_ds_1_cgb04c_out1.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-disable-ds-2-cgb04c-out3-cgb"
+rom = "lycEnable/ff45_disable_ds_2_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-1-dmg08-cgb04c-out3-dmg"
+rom = "lycEnable/ff45_enable_weirdpoint_1_dmg08_cgb04c_out3.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-1-dmg08-cgb04c-out3-cgb"
+rom = "lycEnable/ff45_enable_weirdpoint_1_dmg08_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-2-dmg08-out3-cgb04c-out1-dmg"
+rom = "lycEnable/ff45_enable_weirdpoint_2_dmg08_out3_cgb04c_out1.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-2-dmg08-out3-cgb04c-out1-cgb"
+rom = "lycEnable/ff45_enable_weirdpoint_2_dmg08_out3_cgb04c_out1.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-3-dmg08-out1-cgb04c-out3-dmg"
+rom = "lycEnable/ff45_enable_weirdpoint_3_dmg08_out1_cgb04c_out3.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-3-dmg08-out1-cgb04c-out3-cgb"
+rom = "lycEnable/ff45_enable_weirdpoint_3_dmg08_out1_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-4-dmg08-cgb04c-out3-dmg"
+rom = "lycEnable/ff45_enable_weirdpoint_4_dmg08_cgb04c_out3.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-4-dmg08-cgb04c-out3-cgb"
+rom = "lycEnable/ff45_enable_weirdpoint_4_dmg08_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-ds-1-cgb04c-out3-cgb"
+rom = "lycEnable/ff45_enable_weirdpoint_ds_1_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-ds-2-cgb04c-out1-cgb"
+rom = "lycEnable/ff45_enable_weirdpoint_ds_2_cgb04c_out1.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-ds-3-cgb04c-out1-cgb"
+rom = "lycEnable/ff45_enable_weirdpoint_ds_3_cgb04c_out1.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-ds-4-cgb04c-out3-cgb"
+rom = "lycEnable/ff45_enable_weirdpoint_ds_4_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-ds-lcdoffset1-1-cgb04c-out2-cgb"
+rom = "lycEnable/ff45_enable_weirdpoint_ds_lcdoffset1_1_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-ds-lcdoffset1-2-cgb04c-out0-cgb"
+rom = "lycEnable/ff45_enable_weirdpoint_ds_lcdoffset1_2_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-ds-lcdoffset1-3-cgb04c-out0-cgb"
+rom = "lycEnable/ff45_enable_weirdpoint_ds_lcdoffset1_3_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-ds-lcdoffset1-4-cgb04c-out2-cgb"
+rom = "lycEnable/ff45_enable_weirdpoint_ds_lcdoffset1_4_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-lcdoffset1-1-cgb04c-out2-cgb"
+rom = "lycEnable/ff45_enable_weirdpoint_lcdoffset1_1_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-lcdoffset1-2-cgb04c-out0-cgb"
+rom = "lycEnable/ff45_enable_weirdpoint_lcdoffset1_2_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-enable-weirdpoint-lcdoffset1-3-cgb04c-out2-cgb"
+rom = "lycEnable/ff45_enable_weirdpoint_lcdoffset1_3_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-reenable-1-dmg08-cgb04c-out3-dmg"
+rom = "lycEnable/ff45_reenable_1_dmg08_cgb04c_out3.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-reenable-1-dmg08-cgb04c-out3-cgb"
+rom = "lycEnable/ff45_reenable_1_dmg08_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-reenable-2-dmg08-cgb04c-out2-dmg"
+rom = "lycEnable/ff45_reenable_2_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-reenable-2-dmg08-cgb04c-out2-cgb"
+rom = "lycEnable/ff45_reenable_2_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-reenable-3-dmg08-cgb04c-out1-dmg"
+rom = "lycEnable/ff45_reenable_3_dmg08_cgb04c_out1.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-ff45-reenable-3-dmg08-cgb04c-out1-cgb"
+rom = "lycEnable/ff45_reenable_3_dmg08_cgb04c_out1.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff41-enable-1-dmg08-cgb04c-out2-dmg"
+rom = "lycEnable/late_ff41_enable_1_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff41-enable-1-dmg08-cgb04c-out2-cgb"
+rom = "lycEnable/late_ff41_enable_1_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff41-enable-2-dmg08-out2-cgb04c-out0-dmg"
+rom = "lycEnable/late_ff41_enable_2_dmg08_out2_cgb04c_out0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff41-enable-2-dmg08-out2-cgb04c-out0-cgb"
+rom = "lycEnable/late_ff41_enable_2_dmg08_out2_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff41-enable-3-dmg08-cgb04c-out0-dmg"
+rom = "lycEnable/late_ff41_enable_3_dmg08_cgb04c_out0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff41-enable-3-dmg08-cgb04c-out0-cgb"
+rom = "lycEnable/late_ff41_enable_3_dmg08_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff41-enable-after-m2int-disable-dmg08-cgb04c-out2-dmg"
+rom = "lycEnable/late_ff41_enable_after_m2int_disable_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff41-enable-after-m2int-disable-dmg08-cgb04c-out2-cgb"
+rom = "lycEnable/late_ff41_enable_after_m2int_disable_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff41-enable-after-m2int-dmg08-cgb04c-out2-dmg"
+rom = "lycEnable/late_ff41_enable_after_m2int_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff41-enable-after-m2int-dmg08-cgb04c-out2-cgb"
+rom = "lycEnable/late_ff41_enable_after_m2int_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff41-enable-ds-1-cgb04c-out3-cgb"
+rom = "lycEnable/late_ff41_enable_ds_1_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff41-enable-ds-2-cgb04c-out1-cgb"
+rom = "lycEnable/late_ff41_enable_ds_2_cgb04c_out1.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff41-enable-ds-lcdoffset1-1-cgb04c-out2-cgb"
+rom = "lycEnable/late_ff41_enable_ds_lcdoffset1_1_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff41-enable-ds-lcdoffset1-2-cgb04c-out0-cgb"
+rom = "lycEnable/late_ff41_enable_ds_lcdoffset1_2_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff41-enable-lcdoffset1-1-cgb04c-out2-cgb"
+rom = "lycEnable/late_ff41_enable_lcdoffset1_1_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff41-enable-lcdoffset1-2-cgb04c-out0-cgb"
+rom = "lycEnable/late_ff41_enable_lcdoffset1_2_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff45-enable-1-dmg08-cgb04c-out3-dmg"
+rom = "lycEnable/late_ff45_enable_1_dmg08_cgb04c_out3.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff45-enable-1-dmg08-cgb04c-out3-cgb"
+rom = "lycEnable/late_ff45_enable_1_dmg08_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff45-enable-2-dmg08-out3-cgb04c-out1-dmg"
+rom = "lycEnable/late_ff45_enable_2_dmg08_out3_cgb04c_out1.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff45-enable-2-dmg08-out3-cgb04c-out1-cgb"
+rom = "lycEnable/late_ff45_enable_2_dmg08_out3_cgb04c_out1.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff45-enable-3-dmg08-cgb04c-out1-dmg"
+rom = "lycEnable/late_ff45_enable_3_dmg08_cgb04c_out1.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff45-enable-3-dmg08-cgb04c-out1-cgb"
+rom = "lycEnable/late_ff45_enable_3_dmg08_cgb04c_out1.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff45-enable-after-m2int-dmg08-cgb04c-out2-dmg"
+rom = "lycEnable/late_ff45_enable_after_m2int_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff45-enable-after-m2int-dmg08-cgb04c-out2-cgb"
+rom = "lycEnable/late_ff45_enable_after_m2int_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff45-enable-ds-1-cgb04c-out3-cgb"
+rom = "lycEnable/late_ff45_enable_ds_1_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff45-enable-ds-2-cgb04c-out1-cgb"
+rom = "lycEnable/late_ff45_enable_ds_2_cgb04c_out1.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff45-enable-ds-lcdoffset1-1-cgb04c-out2-cgb"
+rom = "lycEnable/late_ff45_enable_ds_lcdoffset1_1_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff45-enable-ds-lcdoffset1-2-cgb04c-out0-cgb"
+rom = "lycEnable/late_ff45_enable_ds_lcdoffset1_2_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff45-enable-lcdoffset1-1-cgb04c-out2-cgb"
+rom = "lycEnable/late_ff45_enable_lcdoffset1_1_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-late-ff45-enable-lcdoffset1-2-cgb04c-out0-cgb"
+rom = "lycEnable/late_ff45_enable_lcdoffset1_2_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-lcdoff-lycirqen-1-dmg08-cgb04c-oute2-dmg"
+rom = "lycEnable/lcdoff_lycirqen_1_dmg08_cgb04c_outE2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lcdoff-lycirqen-1-dmg08-cgb04c-oute2-cgb"
+rom = "lycEnable/lcdoff_lycirqen_1_dmg08_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lcdoff-lycirqen-2-dmg08-cgb04c-oute0-dmg"
+rom = "lycEnable/lcdoff_lycirqen_2_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lcdoff-lycirqen-2-dmg08-cgb04c-oute0-cgb"
+rom = "lycEnable/lcdoff_lycirqen_2_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lcdoff-lycirqen-3-dmg08-cgb04c-oute0-dmg"
+rom = "lycEnable/lcdoff_lycirqen_3_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lcdoff-lycirqen-3-dmg08-cgb04c-oute0-cgb"
+rom = "lycEnable/lcdoff_lycirqen_3_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lcdoff-lycirqen-4-dmg08-oute2-cgb04c-oute0-dmg"
+rom = "lycEnable/lcdoff_lycirqen_4_dmg08_outE2_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lcdoff-lycirqen-4-dmg08-oute2-cgb04c-oute0-cgb"
+rom = "lycEnable/lcdoff_lycirqen_4_dmg08_outE2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff41-disable-1-dmg08-oute2-cgb04c-oute0-dmg"
+rom = "lycEnable/lyc0_ff41_disable_1_dmg08_outE2_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff41-disable-1-dmg08-oute2-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc0_ff41_disable_1_dmg08_outE2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff41-disable-2-dmg08-cgb04c-oute2-dmg"
+rom = "lycEnable/lyc0_ff41_disable_2_dmg08_cgb04c_outE2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff41-disable-2-dmg08-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc0_ff41_disable_2_dmg08_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff41-disable-ds-1-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc0_ff41_disable_ds_1_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff41-disable-ds-2-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc0_ff41_disable_ds_2_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff45-disable-1-dmg08-cgb04c-oute0-dmg"
+rom = "lycEnable/lyc0_ff45_disable_1_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff45-disable-1-dmg08-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc0_ff45_disable_1_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff45-disable-2-dmg08-oute0-cgb04c-oute2-dmg"
+rom = "lycEnable/lyc0_ff45_disable_2_dmg08_outE0_cgb04c_outE2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff45-disable-2-dmg08-oute0-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc0_ff45_disable_2_dmg08_outE0_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff45-disable-3-dmg08-cgb04c-oute2-dmg"
+rom = "lycEnable/lyc0_ff45_disable_3_dmg08_cgb04c_outE2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff45-disable-3-dmg08-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc0_ff45_disable_3_dmg08_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff45-disable-ds-1-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc0_ff45_disable_ds_1_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff45-disable-ds-2-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc0_ff45_disable_ds_2_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff45-enable-weirdpoint-1-dmg08-cgb04c-oute2-dmg"
+rom = "lycEnable/lyc0_ff45_enable_weirdpoint_1_dmg08_cgb04c_outE2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff45-enable-weirdpoint-1-dmg08-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc0_ff45_enable_weirdpoint_1_dmg08_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff45-enable-weirdpoint-2-dmg08-cgb04c-oute2-dmg"
+rom = "lycEnable/lyc0_ff45_enable_weirdpoint_2_dmg08_cgb04c_outE2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff45-enable-weirdpoint-2-dmg08-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc0_ff45_enable_weirdpoint_2_dmg08_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff45-enable-weirdpoint-3-dmg08-cgb04c-oute2-dmg"
+rom = "lycEnable/lyc0_ff45_enable_weirdpoint_3_dmg08_cgb04c_outE2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff45-enable-weirdpoint-3-dmg08-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc0_ff45_enable_weirdpoint_3_dmg08_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff45-enable-weirdpoint-4-dmg08-cgb04c-oute2-dmg"
+rom = "lycEnable/lyc0_ff45_enable_weirdpoint_4_dmg08_cgb04c_outE2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-ff45-enable-weirdpoint-4-dmg08-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc0_ff45_enable_weirdpoint_4_dmg08_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-late-ff45-enable-1-dmg08-cgb04c-oute2-dmg"
+rom = "lycEnable/lyc0_late_ff45_enable_1_dmg08_cgb04c_outE2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-late-ff45-enable-1-dmg08-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc0_late_ff45_enable_1_dmg08_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-late-ff45-enable-2-dmg08-oute2-cgb04c-oute0-dmg"
+rom = "lycEnable/lyc0_late_ff45_enable_2_dmg08_outE2_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-late-ff45-enable-2-dmg08-oute2-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc0_late_ff45_enable_2_dmg08_outE2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-late-ff45-enable-3-dmg08-cgb04c-oute0-dmg"
+rom = "lycEnable/lyc0_late_ff45_enable_3_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-late-ff45-enable-3-dmg08-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc0_late_ff45_enable_3_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-m1disable-1-dmg08-cgb04c-oute2-dmg"
+rom = "lycEnable/lyc0_m1disable_1_dmg08_cgb04c_outE2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-m1disable-1-dmg08-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc0_m1disable_1_dmg08_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-m1disable-2-dmg08-oute2-cgb04c-oute0-dmg"
+rom = "lycEnable/lyc0_m1disable_2_dmg08_outE2_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-m1disable-2-dmg08-oute2-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc0_m1disable_2_dmg08_outE2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-m1disable-3-dmg08-cgb04c-oute0-dmg"
+rom = "lycEnable/lyc0_m1disable_3_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-m1disable-3-dmg08-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc0_m1disable_3_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-m1disable-ds-1-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc0_m1disable_ds_1_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc0-m1disable-ds-2-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc0_m1disable_ds_2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-enable-m1disable-1-dmg08-cgb04c-oute2-dmg"
+rom = "lycEnable/lyc153_late_enable_m1disable_1_dmg08_cgb04c_outE2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-enable-m1disable-1-dmg08-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc153_late_enable_m1disable_1_dmg08_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-enable-m1disable-2-dmg08-oute2-cgb04c-oute0-dmg"
+rom = "lycEnable/lyc153_late_enable_m1disable_2_dmg08_outE2_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-enable-m1disable-2-dmg08-oute2-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc153_late_enable_m1disable_2_dmg08_outE2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-enable-m1disable-3-dmg08-cgb04c-oute0-dmg"
+rom = "lycEnable/lyc153_late_enable_m1disable_3_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-enable-m1disable-3-dmg08-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc153_late_enable_m1disable_3_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff41-enable-1-dmg08-cgb04c-oute2-dmg"
+rom = "lycEnable/lyc153_late_ff41_enable_1_dmg08_cgb04c_outE2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff41-enable-1-dmg08-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc153_late_ff41_enable_1_dmg08_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff41-enable-2-dmg08-oute2-cgb04c-oute0-dmg"
+rom = "lycEnable/lyc153_late_ff41_enable_2_dmg08_outE2_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff41-enable-2-dmg08-oute2-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc153_late_ff41_enable_2_dmg08_outE2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff41-enable-ds-1-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc153_late_ff41_enable_ds_1_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff41-enable-ds-2-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc153_late_ff41_enable_ds_2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff41-enable-ds-lcdoffset1-1-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc153_late_ff41_enable_ds_lcdoffset1_1_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff41-enable-ds-lcdoffset1-2-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc153_late_ff41_enable_ds_lcdoffset1_2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff41-enable-lcdoffset1-1-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc153_late_ff41_enable_lcdoffset1_1_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff41-enable-lcdoffset1-2-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc153_late_ff41_enable_lcdoffset1_2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-1-dmg08-cgb04c-oute2-dmg"
+rom = "lycEnable/lyc153_late_ff45_enable_1_dmg08_cgb04c_outE2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-1-dmg08-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc153_late_ff45_enable_1_dmg08_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-2-dmg08-oute2-cgb04c-oute0-dmg"
+rom = "lycEnable/lyc153_late_ff45_enable_2_dmg08_outE2_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-2-dmg08-oute2-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc153_late_ff45_enable_2_dmg08_outE2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-3-dmg08-oute0-cgb04c-oute2-dmg"
+rom = "lycEnable/lyc153_late_ff45_enable_3_dmg08_outE0_cgb04c_outE2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-3-dmg08-oute0-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc153_late_ff45_enable_3_dmg08_outE0_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-4-dmg08-oute2-cgb04c-oute0-dmg"
+rom = "lycEnable/lyc153_late_ff45_enable_4_dmg08_outE2_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-4-dmg08-oute2-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc153_late_ff45_enable_4_dmg08_outE2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-5-dmg08-cgb04c-oute0-dmg"
+rom = "lycEnable/lyc153_late_ff45_enable_5_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-5-dmg08-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc153_late_ff45_enable_5_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-ds-1-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc153_late_ff45_enable_ds_1_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-ds-2-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc153_late_ff45_enable_ds_2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-ds-3-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc153_late_ff45_enable_ds_3_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-ds-4-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc153_late_ff45_enable_ds_4_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-ds-5-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc153_late_ff45_enable_ds_5_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-ds-6-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc153_late_ff45_enable_ds_6_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-ds-lcdoffset1-1-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc153_late_ff45_enable_ds_lcdoffset1_1_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-ds-lcdoffset1-2-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc153_late_ff45_enable_ds_lcdoffset1_2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-lcdoffset1-1-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc153_late_ff45_enable_lcdoffset1_1_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-ff45-enable-lcdoffset1-2-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc153_late_ff45_enable_lcdoffset1_2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-m1disable-1-dmg08-cgb04c-oute2-dmg"
+rom = "lycEnable/lyc153_late_m1disable_1_dmg08_cgb04c_outE2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-m1disable-1-dmg08-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc153_late_m1disable_1_dmg08_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-m1disable-2-dmg08-oute2-cgb04c-oute0-dmg"
+rom = "lycEnable/lyc153_late_m1disable_2_dmg08_outE2_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-m1disable-2-dmg08-oute2-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc153_late_m1disable_2_dmg08_outE2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-m1disable-3-dmg08-cgb04c-oute0-dmg"
+rom = "lycEnable/lyc153_late_m1disable_3_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-late-m1disable-3-dmg08-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc153_late_m1disable_3_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-m1disable-ds-1-cgb04c-oute2-cgb"
+rom = "lycEnable/lyc153_m1disable_ds_1_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc153-m1disable-ds-2-cgb04c-oute0-cgb"
+rom = "lycEnable/lyc153_m1disable_ds_2_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-enable-1-dmg08-cgb04c-out2-dmg"
+rom = "lycEnable/lyc_ff41_enable_1_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-enable-1-dmg08-cgb04c-out2-cgb"
+rom = "lycEnable/lyc_ff41_enable_1_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-enable-2-dmg08-cgb04c-out2-dmg"
+rom = "lycEnable/lyc_ff41_enable_2_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-enable-2-dmg08-cgb04c-out2-cgb"
+rom = "lycEnable/lyc_ff41_enable_2_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-enable-3-dmg08-cgb04c-out2-dmg"
+rom = "lycEnable/lyc_ff41_enable_3_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-enable-3-dmg08-cgb04c-out2-cgb"
+rom = "lycEnable/lyc_ff41_enable_3_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-enable-4-dmg08-cgb04c-out2-dmg"
+rom = "lycEnable/lyc_ff41_enable_4_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-enable-4-dmg08-cgb04c-out2-cgb"
+rom = "lycEnable/lyc_ff41_enable_4_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-enable-5-dmg08-cgb04c-out2-dmg"
+rom = "lycEnable/lyc_ff41_enable_5_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-enable-5-dmg08-cgb04c-out2-cgb"
+rom = "lycEnable/lyc_ff41_enable_5_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-enable-ds-1-cgb04c-out2-cgb"
+rom = "lycEnable/lyc_ff41_enable_ds_1_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-enable-ds-2-cgb04c-out2-cgb"
+rom = "lycEnable/lyc_ff41_enable_ds_2_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-enable-ds-3-cgb04c-out2-cgb"
+rom = "lycEnable/lyc_ff41_enable_ds_3_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-enable-ds-4-cgb04c-out2-cgb"
+rom = "lycEnable/lyc_ff41_enable_ds_4_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-enable-ds-5-cgb04c-out2-cgb"
+rom = "lycEnable/lyc_ff41_enable_ds_5_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-enable-ds-6-cgb04c-out2-cgb"
+rom = "lycEnable/lyc_ff41_enable_ds_6_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-trigger-delay-1-dmg08-cgb04c-out0-dmg"
+rom = "lycEnable/lyc_ff41_trigger_delay_1_dmg08_cgb04c_out0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-trigger-delay-1-dmg08-cgb04c-out0-cgb"
+rom = "lycEnable/lyc_ff41_trigger_delay_1_dmg08_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-trigger-delay-2-dmg08-cgb04c-out2-dmg"
+rom = "lycEnable/lyc_ff41_trigger_delay_2_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff41-trigger-delay-2-dmg08-cgb04c-out2-cgb"
+rom = "lycEnable/lyc_ff41_trigger_delay_2_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff45-disable2-1-dmg08-cgb04c-out1-dmg"
+rom = "lycEnable/lyc_ff45_disable2_1_dmg08_cgb04c_out1.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff45-disable2-1-dmg08-cgb04c-out1-cgb"
+rom = "lycEnable/lyc_ff45_disable2_1_dmg08_cgb04c_out1.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff45-disable2-2-dmg08-out1-cgb04c-out3-dmg"
+rom = "lycEnable/lyc_ff45_disable2_2_dmg08_out1_cgb04c_out3.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff45-disable2-2-dmg08-out1-cgb04c-out3-cgb"
+rom = "lycEnable/lyc_ff45_disable2_2_dmg08_out1_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff45-disable2-3-dmg08-cgb04c-out3-dmg"
+rom = "lycEnable/lyc_ff45_disable2_3_dmg08_cgb04c_out3.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff45-disable2-3-dmg08-cgb04c-out3-cgb"
+rom = "lycEnable/lyc_ff45_disable2_3_dmg08_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff45-disable2-ds-1-cgb04c-out1-cgb"
+rom = "lycEnable/lyc_ff45_disable2_ds_1_cgb04c_out1.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "1" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff45-disable2-ds-2-cgb04c-out3-cgb"
+rom = "lycEnable/lyc_ff45_disable2_ds_2_cgb04c_out3.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "3" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff45-trigger-delay-1-dmg08-cgb04c-out0-dmg"
+rom = "lycEnable/lyc_ff45_trigger_delay_1_dmg08_cgb04c_out0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff45-trigger-delay-1-dmg08-cgb04c-out0-cgb"
+rom = "lycEnable/lyc_ff45_trigger_delay_1_dmg08_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff45-trigger-delay-2-dmg08-out0-cgb04c-out2-dmg"
+rom = "lycEnable/lyc_ff45_trigger_delay_2_dmg08_out0_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff45-trigger-delay-2-dmg08-out0-cgb04c-out2-cgb"
+rom = "lycEnable/lyc_ff45_trigger_delay_2_dmg08_out0_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff45-trigger-delay-3-dmg08-cgb04c-out2-dmg"
+rom = "lycEnable/lyc_ff45_trigger_delay_3_dmg08_cgb04c_out2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff45-trigger-delay-3-dmg08-cgb04c-out2-cgb"
+rom = "lycEnable/lyc_ff45_trigger_delay_3_dmg08_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff45-trigger-delay-ds-1-cgb04c-out0-cgb"
+rom = "lycEnable/lyc_ff45_trigger_delay_ds_1_cgb04c_out0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "0" }
+
+[[case]]
+id = "gambatte-lycenable-lyc-ff45-trigger-delay-ds-2-cgb04c-out2-cgb"
+rom = "lycEnable/lyc_ff45_trigger_delay_ds_2_cgb04c_out2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "2" }
+
+[[case]]
+id = "gambatte-lycenable-lycwirq-trigger-ly00-stat50-1-dmg08-cgb04c-oute0-dmg"
+rom = "lycEnable/lycwirq_trigger_ly00_stat50_1_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lycwirq-trigger-ly00-stat50-1-dmg08-cgb04c-oute0-cgb"
+rom = "lycEnable/lycwirq_trigger_ly00_stat50_1_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lycwirq-trigger-ly00-stat50-2-dmg08-oute0-cgb04c-oute2-dmg"
+rom = "lycEnable/lycwirq_trigger_ly00_stat50_2_dmg08_outE0_cgb04c_outE2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lycwirq-trigger-ly00-stat50-2-dmg08-oute0-cgb04c-oute2-cgb"
+rom = "lycEnable/lycwirq_trigger_ly00_stat50_2_dmg08_outE0_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lycwirq-trigger-ly00-stat50-3-dmg08-cgb04c-oute2-dmg"
+rom = "lycEnable/lycwirq_trigger_ly00_stat50_3_dmg08_cgb04c_outE2.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lycwirq-trigger-ly00-stat50-3-dmg08-cgb04c-oute2-cgb"
+rom = "lycEnable/lycwirq_trigger_ly00_stat50_3_dmg08_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lycwirq-trigger-ly00-stat50-ds-1-cgb04c-oute0-cgb"
+rom = "lycEnable/lycwirq_trigger_ly00_stat50_ds_1_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lycwirq-trigger-ly00-stat50-ds-2-cgb04c-oute2-cgb"
+rom = "lycEnable/lycwirq_trigger_ly00_stat50_ds_2_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lycwirq-trigger-ly00-stat50-ds-lcdoffset1-1-cgb04c-oute0-cgb"
+rom = "lycEnable/lycwirq_trigger_ly00_stat50_ds_lcdoffset1_1_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lycwirq-trigger-ly00-stat50-ds-lcdoffset1-2-cgb04c-oute2-cgb"
+rom = "lycEnable/lycwirq_trigger_ly00_stat50_ds_lcdoffset1_2_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lycwirq-trigger-ly00-stat50-lcdoffset1-1-cgb04c-oute0-cgb"
+rom = "lycEnable/lycwirq_trigger_ly00_stat50_lcdoffset1_1_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lycwirq-trigger-ly00-stat50-lcdoffset1-2-cgb04c-oute2-cgb"
+rom = "lycEnable/lycwirq_trigger_ly00_stat50_lcdoffset1_2_cgb04c_outE2.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E2" }
+
+[[case]]
+id = "gambatte-lycenable-lycwirq-trigger-ly94-stat50-dmg08-cgb04c-oute0-dmg"
+rom = "lycEnable/lycwirq_trigger_ly94_stat50_dmg08_cgb04c_outE0.gbc"
+model = "dmg"
+oracle = { type = "gambatte-hex", expected = "E0" }
+
+[[case]]
+id = "gambatte-lycenable-lycwirq-trigger-ly94-stat50-dmg08-cgb04c-oute0-cgb"
+rom = "lycEnable/lycwirq_trigger_ly94_stat50_dmg08_cgb04c_outE0.gbc"
+model = "cgb"
+revision = "cpu-cgb-c"
+report_revision_suffix = true
+oracle = { type = "gambatte-hex", source = "cgb", expected = "E0" }

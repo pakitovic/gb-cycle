@@ -63,6 +63,7 @@ fn observations<'a>(
         memory: &[],
         executed_tcycles: 0,
         framebuffer: FramebufferObservation::empty(),
+        final_frame_audio: None,
         participants: &[],
         linked: Some(LinkedSessionObservation {
             snapshot,
@@ -80,6 +81,7 @@ fn no_linked_observations() -> OracleObservations<'static> {
         memory: &[],
         executed_tcycles: 0,
         framebuffer: FramebufferObservation::empty(),
+        final_frame_audio: None,
         participants: &[],
         linked: None,
     }

@@ -3,12 +3,12 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::oracle::Oracle;
+use crate::oracle::{FramebufferArtifactSource, Oracle};
 
 use super::super::manifest::{
     load_reports, load_selected_suite_families, load_selected_suites, parse_suite_manifest_for_test,
 };
-use super::super::model::{ReportModel, SuiteStimulusTime};
+use super::super::model::{ReportModel, SuiteCase, SuiteStimulusTime};
 use super::common::{
     basic_manifest, unique_temp_dir, write_manifest, write_reports, write_source_manifest,
 };
@@ -1908,11 +1908,51 @@ fn real_standalone_extra_report_manifests_load_new_runner_oracles() {
                 ("gambatte-bgen", 2, "gambatte", "gambatte"),
                 ("gambatte-bgtiledata", 34, "gambatte", "gambatte"),
                 ("gambatte-bgtilemap", 40, "gambatte", "gambatte"),
+                ("gambatte-cgbpal-m3", 44, "gambatte", "gambatte"),
+                ("gambatte-display-startstate", 14, "gambatte", "gambatte"),
+                ("gambatte-div", 8, "gambatte", "gambatte"),
+                ("gambatte-dma", 229, "gambatte", "gambatte"),
                 ("gambatte-dmgpalette-during-m3", 30, "gambatte", "gambatte"),
-                ("gambatte-halt", 8, "gambatte", "gambatte"),
-                ("gambatte-scx-during-m3", 172, "gambatte", "gambatte"),
+                ("gambatte-enable-display", 184, "gambatte", "gambatte"),
+                ("gambatte-halt", 166, "gambatte", "gambatte"),
+                ("gambatte-irq-precedence", 64, "gambatte", "gambatte"),
+                ("gambatte-lcd-offset", 62, "gambatte", "gambatte"),
+                ("gambatte-lcdirq-precedence", 62, "gambatte", "gambatte"),
+                ("gambatte-ly0", 96, "gambatte", "gambatte"),
+                ("gambatte-lyc0int-m0irq", 6, "gambatte", "gambatte"),
+                ("gambatte-lyc153int-m2irq", 16, "gambatte", "gambatte"),
+                ("gambatte-lycenable", 225, "gambatte", "gambatte"),
+                ("gambatte-lycint-ly", 6, "gambatte", "gambatte"),
+                ("gambatte-lycint-lycflag", 12, "gambatte", "gambatte"),
+                ("gambatte-lycint-lycirq", 4, "gambatte", "gambatte"),
+                ("gambatte-lycint-m0stat", 6, "gambatte", "gambatte"),
+                ("gambatte-lycm2int", 18, "gambatte", "gambatte"),
+                ("gambatte-lywrite", 8, "gambatte", "gambatte"),
+                ("gambatte-m0enable", 167, "gambatte", "gambatte"),
+                ("gambatte-m0int-m0irq", 4, "gambatte", "gambatte"),
+                ("gambatte-m0int-m0stat", 12, "gambatte", "gambatte"),
+                ("gambatte-m0int-m3stat", 6, "gambatte", "gambatte"),
+                ("gambatte-m1", 170, "gambatte", "gambatte"),
+                ("gambatte-m2enable", 120, "gambatte", "gambatte"),
+                ("gambatte-m2int-m0irq", 72, "gambatte", "gambatte"),
+                ("gambatte-m2int-m0stat", 6, "gambatte", "gambatte"),
+                ("gambatte-m2int-m2irq", 18, "gambatte", "gambatte"),
+                ("gambatte-m2int-m2stat", 8, "gambatte", "gambatte"),
+                ("gambatte-m2int-m3stat", 44, "gambatte", "gambatte"),
+                ("gambatte-miscmstatirq", 279, "gambatte", "gambatte"),
+                ("gambatte-oam-access", 69, "gambatte", "gambatte"),
+                ("gambatte-oamdma", 811, "gambatte", "gambatte"),
+                ("gambatte-scx-during-m3", 178, "gambatte", "gambatte"),
                 ("gambatte-scy", 67, "gambatte", "gambatte"),
-                ("gambatte-window", 38, "gambatte", "gambatte"),
+                ("gambatte-serial", 82, "gambatte", "gambatte"),
+                ("gambatte-sound", 300, "gambatte", "gambatte"),
+                ("gambatte-speedchange", 244, "gambatte", "gambatte"),
+                ("gambatte-sprites", 476, "gambatte", "gambatte"),
+                ("gambatte-tima", 232, "gambatte", "gambatte"),
+                ("gambatte-undef-ops", 20, "gambatte", "gambatte"),
+                ("gambatte-vram-m3", 50, "gambatte", "gambatte"),
+                ("gambatte-vramw-m3end", 36, "gambatte", "gambatte"),
+                ("gambatte-window", 478, "gambatte", "gambatte"),
             ][..],
         ),
     ];
@@ -2224,21 +2264,19 @@ fn real_standalone_extra_report_manifests_load_new_runner_oracles() {
                     .iter()
                     .map(|suite| suite.cases.len())
                     .sum::<usize>(),
-                391
+                391 + 4894
             );
-            assert!(
-                loaded_suites
+            assert!(loaded_suites.iter().all(|suite| {
+                suite
+                    .cases
                     .iter()
-                    .all(
-                        |suite| suite.cases.iter().all(|case| case.timeout_frames == 15
-                            && case.report_model_suffix
-                            && matches!(&case.oracle, Oracle::Framebuffer(_)))
-                    )
-            );
+                    .all(|case| case.timeout_frames == 15 && case.report_model_suffix)
+            }));
             let gambatte_cases = loaded_suites
                 .iter()
                 .flat_map(|suite| &suite.cases)
                 .collect::<Vec<_>>();
+            assert_gambatte_result_cases_follow_rom_names(&gambatte_cases);
             assert!(
                 gambatte_cases
                     .iter()
@@ -2772,6 +2810,70 @@ fn read_report_source_manifest(report_id: &str) -> String {
             .join("sources.report.toml"),
     )
     .expect("source manifest should be readable")
+}
+
+/// Checks every numeric and audio case against the result that its ROM name encodes, using the marker rules from Gambatte `test/testrunner.cpp` `main()`.
+fn assert_gambatte_result_cases_follow_rom_names(cases: &[&SuiteCase]) {
+    let mut hex_cases = 0;
+    let mut audio_cases = 0;
+    for case in cases {
+        let stem = case
+            .rom
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .expect("Gambatte ROM names should be utf-8");
+        let is_cgb = case.console_model == gb_core::ConsoleModel::GameBoyColor;
+        let marker = if stem.contains("dmg08_cgb04c_out") {
+            "dmg08_cgb04c_out"
+        } else if is_cgb {
+            "cgb04c_out"
+        } else {
+            "dmg08_out"
+        };
+        let result = stem.split_once(marker).map(|(_, result)| result);
+        match &case.oracle {
+            Oracle::GambatteHex(oracle) => {
+                hex_cases += 1;
+                let digits = result
+                    .unwrap_or_else(|| panic!("{} should name a {marker} result", case.id))
+                    .split(|character: char| !character.is_ascii_hexdigit())
+                    .next()
+                    .unwrap_or_default();
+                assert_eq!(
+                    oracle.expected(),
+                    digits.to_ascii_uppercase(),
+                    "{}",
+                    case.id
+                );
+                let expected_source = if is_cgb {
+                    FramebufferArtifactSource::Cgb
+                } else {
+                    FramebufferArtifactSource::Dmg
+                };
+                assert_eq!(
+                    oracle.artifact_descriptor().source,
+                    expected_source,
+                    "{}",
+                    case.id
+                );
+            }
+            Oracle::AudioActivity(oracle) => {
+                audio_cases += 1;
+                let expected = if oracle.expected_active() {
+                    "audio1"
+                } else {
+                    "audio0"
+                };
+                assert!(
+                    result.is_some_and(|result| result.starts_with(expected)),
+                    "{}",
+                    case.id
+                );
+            }
+            _ => assert!(result.is_none(), "{} should use its named result", case.id),
+        }
+    }
+    assert_eq!((hex_cases, audio_cases), (4674, 220));
 }
 
 fn write_manifest_fixture_placeholders(
