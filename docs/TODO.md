@@ -40,7 +40,7 @@ PPU hardening toward a hardware-true engine (post PR #245): the sprite Mode 3 pe
 
 ## Phase 9 — Final DMG hardening, differential validation, and closure
 
-- [TESTING][ASHIEPAWS-V7-BASELINE] The standalone c-sp v7 `ashiepaws` report is Pages-only and currently red at 8/14 non-failing rows: CGB `bully`, CGB `strikethrough`, DMG `lycscx`, DMG `scxly`, and DMG/CGB `statcount-auto` mismatch upstream fixtures, while the older promoted GB Emulator Shootout Ashiepaws suite remains green because it uses different ROM assets. Evidence: `cargo rom-report ashiepaws --html --boot-rom-dir <dir>` writes the red report after suite cleanup. Highest-value next step: compare the failing c-sp v7 cases against hardware-facing captures or trusted emulator traces before changing startup policy, fixtures, or runner timing.
+- [TESTING][ASHIEPAWS-V7-BASELINE] The standalone c-sp v7 `ashiepaws` report is Pages-only and red at `13/14`. Only CGB `strikethrough` fails, for the reason in [OAM-DMA-REVISIONS-AND-OVERLAP]. Evidence: `cargo rom-report ashiepaws --html --boot-rom-dir <dir>`. Next step: fix that object read, then promote the report to `test-roms-extra`.
 
 ## Phase 10 — CGB implementation roadmap
 

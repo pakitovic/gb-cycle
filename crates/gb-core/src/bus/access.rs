@@ -195,6 +195,11 @@ impl Bus {
         io_register_kind_is_available(kind, availability, self.console_model, self.operating_mode)
     }
 
+    /// Seeds only the WRAM bytes that no boot ROM initializes, for `RealBoot` power-on. The boot ROM writes VRAM and HRAM itself.
+    pub(crate) fn apply_power_on_wram_policy(&mut self, policy: StartupMemoryPolicy) {
+        self.wram.apply_startup_memory_policy(policy);
+    }
+
     pub fn apply_startup_memory_policy(&mut self, policy: StartupMemoryPolicy) {
         self.vram.apply_startup_memory_policy(policy);
         self.wram.apply_startup_memory_policy(policy);

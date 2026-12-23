@@ -277,6 +277,8 @@ impl<S: TraceSink> Machine<S> {
             self.serial.apply_startup_state(startup_state.serial);
             self.dma.apply_startup_state(startup_state.dma);
             self.joypad.apply_startup_state(startup_state.joypad);
+            self.bus
+                .apply_power_on_wram_policy(self.boot.startup_memory_policy());
         }
         self.ppu
             .apply_operating_mode_state(self.config.operating_mode);

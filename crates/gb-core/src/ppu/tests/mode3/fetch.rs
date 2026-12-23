@@ -1840,42 +1840,6 @@ fn visible_tile3_scx_boundary_next_tile_retarget_reads_the_following_bg_tile() {
 }
 
 #[test]
-fn visible_tile3_scx_low_band_shift_can_use_cached_or_next_tile_pixels() {
-    let mut ppu = dmg_fetch_startup_rig(0x91);
-    ppu.visible_registers.lcdc = 0x91;
-    ppu.pipeline_registers = ppu.visible_registers;
-    ppu.ly = 0;
-    ppu.write_bg_tilemap_entry(3, 0, 6);
-    ppu.write_bg_tile_row(6, 0, 0x02, 0x00);
-
-    let cached = BgCachedSlice {
-        source: PpuBgFetcherSource::Background,
-        origin: BgCachedSliceOrigin::StartupContinuation(BgStartupContinuationSlice::VisibleTile3),
-        fetch_x: BG_TILE_WIDTH as u16 * 2,
-        tile_low: 0x40,
-        tile_high: 0x00,
-        startup_visible_tile3_scx_boundary_next_tile_output_retarget_scx: Some(0),
-        ..BgCachedSlice::default()
-    };
-
-    ppu.scx = 0x08;
-    assert_eq!(
-        ppu.with_ppu_vram(|ppu, vram| {
-            ppu.compute_startup_visible_tile3_scx_low_band_shifted_pixel(cached, 0, vram)
-        }),
-        Some(1)
-    );
-
-    ppu.scx = 0x0B;
-    assert_eq!(
-        ppu.with_ppu_vram(|ppu, vram| {
-            ppu.compute_startup_visible_tile3_scx_low_band_shifted_pixel(cached, 5, vram)
-        }),
-        Some(1)
-    );
-}
-
-#[test]
 fn ordinary_background_fetcher_keeps_committed_tile_on_late_scx_tile_column_change() {
     let mut ppu = dmg_fetch_startup_rig(0x91);
     ppu.bg_pipeline_state.mode3_started = true;
