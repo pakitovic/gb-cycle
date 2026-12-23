@@ -201,7 +201,7 @@ Even in a DMG-only implementation, treat VRAM, WRAM, OAM, cartridge space, HRAM,
 - On the shared scheduler timeline, the arbitration decision for a T-cycle should see the already-updated current-cycle DMA and PPU state before the CPU micro-operation issues its access for that same T-cycle.
 - The bus should consult DMA-owned published constraints such as CPU impact, region impact, and current-cycle transfer activity instead of peeking at `FF46` or future `HDMA1-5` register state directly.
 - DMA policy questions such as "external bus blocked", "video bus blocked", "fully stalled until done", or "stalled only during a block" belong to the DMA subsystem; the bus should only apply the resulting requester-visible constraints.
-- For the current DMG OAM-DMA baseline, keep one explicit exception to the ordinary CPU-side DMA block: `FF46` itself must stay readable and writable so active-DMA readback and restart behavior remain visible through the MMIO path. This refines the coarse "HRAM only" wording in the OAM-DMA overview with the more specific `FF46` MMIO evidence from Pan Docs' hardware-register contract and the `mooneye/acceptance/oam_dma/reg_read.gb` oracle.
+- MMIO does not share a bus with any OAM-DMA source, so `FF46` stays readable and writable during a transfer like every other register. This refines the coarse "HRAM only" wording in the OAM-DMA overview with the `mooneye/acceptance/oam_dma/reg_read.gb` oracle and Gambatte's `oamdma/*busypopFF*` and `*busypushFF*` ROMs.
 
 ## Model-aware MMIO baseline
 
@@ -214,10 +214,10 @@ Even in a DMG-only implementation, treat VRAM, WRAM, OAM, cartridge space, HRAM,
 
 - HRAM should be modeled as a dedicated internal RAM region distinct from WRAM and MMIO.
 - On DMG, CPU HRAM access should remain available during OAM DMA regardless of which source bus the transfer currently occupies.
-- During an external-bus OAM-DMA conflict, the current baseline keeps CPU `HRAM` plus the explicit `FF46` exception accessible while other CPU accesses observe DMA-blocked semantics.
+- On DMG, a cartridge- or WRAM-source OAM-DMA conflict covers `0000-7FFF` and `A000-FDFF`, which share one bus, plus OAM and `FEA0-FEFF`; VRAM, MMIO, `IE`, and HRAM stay CPU-accessible.
 - During a video-bus OAM-DMA conflict, the current baseline keeps CPU access to non-VRAM, non-OAM regions available while VRAM and OAM observe DMA-blocked semantics.
-- During either DMG OAM-DMA conflict shape, the dedicated `FF46` MMIO path should remain accessible for DMA readback and restart writes.
-- On CGB-family silicon, an external-source OAM-DMA conflict is narrower than the DMG-family external-source policy: cartridge ROM/RAM and OAM observe DMA conflict semantics, while internal WRAM, HRAM, and MMIO remain CPU-accessible.
+- During every OAM-DMA conflict shape, MMIO should remain accessible, including `FF46` for DMA readback and restart writes.
+- On CGB-family silicon, a cartridge-source OAM-DMA conflict covers cartridge ROM/RAM, OAM, and `FEA0-FEFF`. WRAM stays CPU-accessible, but the DMA source address picks which 4 KiB half the access reaches. [`DMA.md`](DMA.md) owns the full conflict tables.
 - HRAM initialization policy is separate from its access semantics.
 
 ### `IE` at `0xFFFF`
@@ -235,8 +235,8 @@ Even in a DMG-only implementation, treat VRAM, WRAM, OAM, cartridge space, HRAM,
 - OAM decisions must consider address, LCD enable state, PPU mode, and OAM DMA state together rather than as unrelated checks.
 - OAM access blocking during PPU Mode 2 must be represented as observable bus behavior, not as a render-only detail.
 - During PPU Mode 3, both OAM and VRAM access restrictions must be represented as observable bus behavior.
-- During DMG OAM DMA, CPU accesses should retain normal HRAM behavior while DMA-published source-bus conflicts determine whether the blocked set is "everything except HRAM and `FF46`" or "VRAM and OAM only".
-- During CGB-family external-source OAM DMA, CPU-visible arbitration should not reuse the DMG-family broad block for internal memory: WRAM, HRAM, and MMIO remain available, while cartridge-bus accesses are redirected to the DMA conflict source and OAM remains blocked.
+- During OAM DMA, CPU accesses should retain normal MMIO and HRAM behavior, and DMA-published source-bus conflicts determine which other regions are lost.
+- CPU accesses that conflict with OAM DMA should resolve to the OAM byte transferred last, with the model-specific read and write effects from [`DMA.md`](DMA.md), and must not reach their nominal target.
 - DMA-visible blocking and DMA data movement should remain separable on the T-cycle timeline; a transfer may affect CPU-visible access policy on a cycle even if no byte commit occurs on that same cycle.
 - With LCD disabled, access rules should return to the hardware state expected for LCD-off behavior.
 - LCD-off accessibility should remove ordinary PPU mode locks, but it must not erase independent blocking rules coming from DMA or any later bus actor.
@@ -308,7 +308,7 @@ This section describes the shape that is already implemented in the current repo
 - `docboy` is an approved structural oracle for this domain split, especially for DMG PPU-facing `VRAM/OAM` views and explicit video-bus acquisition or release timing; use it as a cross-check, not as a code-copy source.
 - In the current DMG-first baseline, `IoHram` owns `FFxx`, `HRAM`, and `IE` routing plus MMIO handler dispatch, while `Wram` stays separate and `video.rs` owns `VRAM/OAM` storage plus acquisition state.
 - In the current DMG-first baseline, `state.rs` owns reusable requester-facing bus contract types such as blocked-access results, DMA-published bus state, boot-overlay state, and the shared arbitration-state bundle.
-- In the current DMG-first baseline, `dispatch.rs` owns the common requester-facing access pipeline, including `resolve_access`, routed `read/write` entry points, and the explicit DMG CPU-visible redirection that occurs during external-bus OAM-DMA conflicts.
+- In the current DMG-first baseline, `dispatch.rs` owns the common requester-facing access pipeline, including `resolve_access`, routed `read/write` entry points, and the explicit CPU-visible redirection that occurs during OAM-DMA conflicts.
 - In that same DMG-first baseline, the DMA redirection seam lives inside `resolve_access` itself so the returned resolution and the executed read/write path describe the same observed access.
 - In that same DMG-first baseline, zero-context storage helpers are not exposed as ordinary public bus transactions. The remaining targeted harness helpers stay explicitly marked as `harness` / `partial`, and public runtime access still goes through `Machine::read_bus` / `Machine::write_bus`.
 - In the current DMG-first baseline, `meta.rs` owns bus snapshot structs and trace-formatting helpers that expose the live arbitration state without pulling debug presentation back into the facade.

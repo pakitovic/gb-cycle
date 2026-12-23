@@ -263,14 +263,14 @@ This matrix belongs to Slice 1 for direct boot and is revalidated by Slice 6 und
 
 ### CGB OAM DMA bus arbitration matrix
 
-This matrix is an internal core contract for Slice 5 and must be tested with synthetic HRAM-resident loops before SameSuite DMA ROM gates are promoted; DMG-family OAM DMA keeps the existing HRAM-only access rule, while CGB-family OAM DMA arbitrates by source bus.
+This matrix is an internal core contract for Slice 5 and must be tested with synthetic HRAM-resident loops before SameSuite DMA ROM gates are promoted; both families arbitrate by source bus, and [`DMA.md`](../hardware/DMA.md) owns the exact conflict effects.
 
 | OAM DMA source bus | CPU access policy during CGB OAM DMA | required tests |
 | --- | --- | --- |
-| Cartridge bus source: ROM `0000-7FFF` or external RAM `A000-BFFF` | CPU access to WRAM and HRAM remains available; CPU access to the cartridge bus is blocked or returns the documented DMA-conflict value according to the shared bus policy | HRAM loop copies from cartridge source while reading/writing WRAM, plus a separate blocked cartridge-bus probe |
+| Cartridge bus source: ROM `0000-7FFF` or external RAM `A000-BFFF` | CPU access to WRAM and HRAM remains available, with WRAM address line A12 driven by the DMA source; CPU access to the cartridge bus is blocked or returns the documented DMA-conflict value according to the shared bus policy | HRAM loop copies from cartridge source while reading/writing WRAM, plus a separate blocked cartridge-bus probe |
 | Video RAM source: VRAM `8000-9FFF` | CPU access to cartridge ROM/RAM, WRAM, and HRAM remains available; CPU access to VRAM and OAM is blocked or returns the documented DMA-conflict value according to the shared bus policy | Source-page tests for `80-9F` video-bus classification and retained conflict-source traces |
 | WRAM bus source: WRAM `C000-DFFF` or Echo policy alias when accepted by the bus | CPU access to cartridge ROM/RAM and HRAM remains available; CPU access to WRAM is blocked or returns the documented DMA-conflict value according to the shared bus policy | HRAM loop copies from WRAM source while fetching/reading cartridge data, plus a separate blocked WRAM probe |
-| Normalized edge source pages: `E0-FF`, including nominal OAM/unusable/MMIO/HRAM pages `FE-FF` | Source addresses first follow the common OAM-DMA WRAM echo normalization into `C000-DFFF`; CPU access follows the CGB WRAM-bus policy rather than DMG-wide blocking, raw OAM/MMIO/HRAM reads, or a second DMA engine | Source-range tests for `E0`, `FD`, `FE`, and `FF` copy behavior, CGB WRAM-bus classification, and retained bus traces |
+| Undriven edge source pages: `E0-FF`, including nominal OAM/unusable/MMIO/HRAM pages `FE-FF` | No memory answers, so OAM fills with `0xFF`; CPU access follows the cartridge-source policy | Fill tests for `E0`, `FD`, `FE`, and `FF`, bus classification, and retained bus traces |
 
 - Model GDMA as a full-burst transfer.
 - Model HDMA as block transfers advanced during the correct LCD window.
@@ -458,7 +458,7 @@ Practical header distinction: GB-compatible / CGB-enhanced dual-mode titles norm
 ## Assumptions
 
 - SGB is out of scope for this roadmap.
-- CGB revision behavior remains scoped to concrete oracles: the active public CGB set is `CpuCgb0`, `CpuCgbC`, `CpuCgbD`, and `CpuCgbE`, while unrelated CGB behavior must not branch on revision until a tested difference requires it.
+- CGB revision behavior remains scoped to concrete oracles: the active public CGB set is `CpuCgb0`, `CpuCgbB`, `CpuCgbC`, `CpuCgbD`, and `CpuCgbE`, while unrelated CGB behavior must not branch on revision until a tested difference requires it.
 - Native GBA, AGS/SP-specific UI profiles, and Game Boy Player host behavior remain out of scope for Phase 10 even though the post-Phase 10 AGB GB/C compatibility profile now covers GBA-detection logic through `ConsoleModel::GameBoyAdvance`.
 - Full PGB mode, PSM NMI, boot-ROM remap side effects, external-LCD/PGB visuals, and unusual undocumented `KEY0` / `OPRI` flows remain out of scope beyond the experimental DocBoy-validated CGB DMG-ext register subset until a post-Slice 10 research effort defines dedicated hardware evidence and validation targets.
 - `cgb-acid-hell` is a closure gate, not an initial architecture gate.

@@ -340,7 +340,7 @@ fn cgb_video_source_oam_dma_publishes_video_bus_cpu_policy() {
 }
 
 #[test]
-fn cgb_edge_source_oam_dma_uses_the_wram_bus_policy_after_source_normalization() {
+fn cgb_edge_source_oam_dma_occupies_the_external_bus_without_driving_a_source() {
     for (source_page, first_conflict_source) in [
         (0xE0, 0xC000),
         (0xFD, 0xDD00),
@@ -357,9 +357,9 @@ fn cgb_edge_source_oam_dma_uses_the_wram_bus_policy_after_source_normalization()
 
         assert_eq!(
             dma.bus_state(),
-            DmaBusState::wram_bus_blocked(Some(DmaMemoryRegionImpact::Oam))
+            DmaBusState::external_bus_only_blocked(Some(DmaMemoryRegionImpact::Oam))
                 .with_cpu_conflict_source_address(Some(first_conflict_source)),
-            "CGB OAM DMA page {source_page:02X} should publish the WRAM-bus policy after the common source alias is applied"
+            "CGB OAM DMA page {source_page:02X} should publish the external-bus policy"
         );
     }
 }
@@ -382,8 +382,7 @@ fn dmg_external_source_oam_dma_keeps_the_legacy_external_bus_policy() {
 }
 
 #[test]
-fn restarting_active_oam_dma_keeps_the_current_transfer_alive_until_the_new_startup_seam_finishes()
-{
+fn restarting_active_oam_dma_keeps_the_current_transfer_alive_on_the_new_source_page() {
     let mut dma = DmaController::new(ConsoleModel::GameBoy);
     let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
 
@@ -416,13 +415,13 @@ fn restarting_active_oam_dma_keeps_the_current_transfer_alive_until_the_new_star
                 elapsed_t_cycles: expected_elapsed_t_cycles,
             })
         );
-        assert_eq!(dma.current_transfer(), Some(DmaTransfer::oam(0x12)));
+        assert_eq!(dma.current_transfer(), Some(DmaTransfer::oam(0x34)));
 
         match transfer_work {
             None => assert_ne!(expected_elapsed_t_cycles, 3),
             Some(work) => {
                 assert_eq!(expected_elapsed_t_cycles, 3);
-                assert_eq!(work.transfer(), DmaTransfer::oam(0x12));
+                assert_eq!(work.transfer(), DmaTransfer::oam(0x34));
                 assert_eq!(work.byte_index(), 0);
             }
         }

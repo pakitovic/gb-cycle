@@ -183,6 +183,7 @@ fn channel_4_trigger_keeps_hidden_counter_start_state() {
         0xF0,
         ConsoleModel::GameBoy,
         HardwareRevision::DmgCpuC,
+        CgbSpeedMode::Normal,
         0,
     );
     channel.write_register(
@@ -190,6 +191,7 @@ fn channel_4_trigger_keeps_hidden_counter_start_state() {
         0x4C,
         ConsoleModel::GameBoy,
         HardwareRevision::DmgCpuC,
+        CgbSpeedMode::Normal,
         0,
     );
     channel.write_register(
@@ -197,6 +199,7 @@ fn channel_4_trigger_keeps_hidden_counter_start_state() {
         0x80,
         ConsoleModel::GameBoy,
         HardwareRevision::DmgCpuC,
+        CgbSpeedMode::Normal,
         0,
     );
 
@@ -351,7 +354,7 @@ fn channel_4_live_nr43_write_between_clocked_rates_can_use_the_explicit_old_to_f
     assert_eq!(channel.noise.lfsr_state, stepped_lfsr);
 }
 
-fn last_channel_4_nr43_trace(channel: &Channel4State) -> ApuCh4Nr43LiveWriteTrace {
+pub(super) fn last_channel_4_nr43_trace(channel: &Channel4State) -> ApuCh4Nr43LiveWriteTrace {
     channel
         .nr43_live_write
         .last_trace
@@ -562,6 +565,7 @@ fn cgb_channel_4_live_nr43_write_uses_direct_profile_after_a_reload_seam() {
         0x09,
         ConsoleModel::GameBoyColor,
         HardwareRevision::CpuCgbE,
+        CgbSpeedMode::Normal,
         0,
     );
     channel.nr43_live_write.alignment = 2;
@@ -573,6 +577,7 @@ fn cgb_channel_4_live_nr43_write_uses_direct_profile_after_a_reload_seam() {
         0x1A,
         ConsoleModel::GameBoyColor,
         HardwareRevision::CpuCgbE,
+        CgbSpeedMode::Normal,
         0,
     );
 

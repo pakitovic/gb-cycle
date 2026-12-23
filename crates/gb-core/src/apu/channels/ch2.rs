@@ -39,8 +39,8 @@ impl Channel2State {
     ) {
         match register {
             Channel2Register::Nr21 => self.write_nr21(value),
-            Channel2Register::Nr22 => self.write_nr22(value, console_model),
-            Channel2Register::Nr23 => self.write_nr23(value, console_model),
+            Channel2Register::Nr22 => self.write_nr22(value, console_model, revision),
+            Channel2Register::Nr23 => self.write_nr23(value, console_model, revision),
             Channel2Register::Nr24 => self.write_nr24(
                 value,
                 console_model,
@@ -79,18 +79,18 @@ impl Channel2State {
         self.pulse.apply_length_duty_write(value);
     }
 
-    fn write_nr22(&mut self, value: u8, console_model: ConsoleModel) {
+    fn write_nr22(&mut self, value: u8, console_model: ConsoleModel, revision: HardwareRevision) {
         self.pulse
-            .apply_live_envelope_write_effect(console_model, value);
+            .apply_live_envelope_write_effect(console_model, revision, value);
         self.nr22 = value;
         self.pulse.apply_dac_enabled(self.derived_dac_enabled());
     }
 
-    fn write_nr23(&mut self, value: u8, console_model: ConsoleModel) {
+    fn write_nr23(&mut self, value: u8, console_model: ConsoleModel, revision: HardwareRevision) {
         self.nr23 = value;
         if console_model.is_cgb_family() {
             self.pulse
-                .reload_period_after_write_if_just_sampled(self.period_value());
+                .reload_period_after_write_if_just_sampled(revision, self.period_value());
         }
     }
 
@@ -119,7 +119,7 @@ impl Channel2State {
             write_plan.observe_length_enabled_after_trigger(self.pulse.length_enabled);
         } else if console_model.is_cgb_family() {
             self.pulse
-                .reload_period_after_write_if_just_sampled(self.period_value());
+                .reload_period_after_write_if_just_sampled(revision, self.period_value());
         }
 
         self.pulse.length_enabled = write_plan.context.length_enabled;

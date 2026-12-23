@@ -67,6 +67,7 @@ fn console_models_publish_default_and_active_revisions() {
         ConsoleModel::GameBoyColor.active_revisions(),
         &[
             HardwareRevision::CpuCgb0,
+            HardwareRevision::CpuCgbB,
             HardwareRevision::CpuCgbC,
             HardwareRevision::CpuCgbD,
             HardwareRevision::CpuCgbE

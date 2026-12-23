@@ -185,6 +185,13 @@ fn build_stop_test_rom() -> Vec<u8> {
     rom
 }
 
+/// Keeps the CPU halted so that it cannot disturb a test that drives the bus.
+fn build_halt_test_rom() -> Vec<u8> {
+    let mut rom = build_test_rom(32 * 1024, 0x00, 0x00, 0x00);
+    rom[ENTRY_POINT_START..ENTRY_POINT_START + 2].copy_from_slice(&[0x76, 0x00]);
+    rom
+}
+
 fn write_test_camera_rom(root: &Path, name: &str) -> PathBuf {
     let rom_path = root.join(name);
     fs::write(&rom_path, build_test_rom(1024 * 1024, 0xFC, 0x05, 0x04))

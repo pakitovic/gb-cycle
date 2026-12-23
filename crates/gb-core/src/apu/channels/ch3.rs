@@ -10,8 +10,9 @@ use super::super::common::{
     WAVE_RETRIGGER_CORRUPTION_BLOCK_LEN, WAVE_RETRIGGER_CORRUPTION_BLOCK_MASK,
     WAVE_SAMPLE_BYTE_SHIFT, WAVE_SAMPLE_COUNT, WAVE_SAMPLE_LOW_BIT, WAVE_SAMPLE_NIBBLE_MASK,
     WAVE_TRIGGER_STARTUP_DELAY_T_CYCLES, apply_extra_length_clocking_u16, begin_nrx4_write,
-    clock_length_counter_u16, pulse_period_from_registers, wave_length_counter_from_load,
-    wave_ram_mmio_policy, wave_timer_reload,
+    clock_length_counter_u16, pulse_period_from_registers,
+    wave_extra_length_clocking_disables_late, wave_length_counter_from_load, wave_ram_mmio_policy,
+    wave_timer_reload,
 };
 use super::super::registers::Channel3Register;
 
@@ -218,6 +219,20 @@ impl Channel3State {
         trigger: bool,
         trigger_reloaded_zero_length: bool,
     ) {
+        let length_stays_disabled = !was_length_enabled && !self.length_enabled;
+        if length_stays_disabled
+            && !trigger
+            && !next_step_clocks_length
+            && wave_extra_length_clocking_disables_late(revision)
+        {
+            if self.length_counter == 0 {
+                self.runtime.active = false;
+            } else {
+                self.length_counter -= 1;
+            }
+            return;
+        }
+
         apply_extra_length_clocking_u16(
             ExtraLengthClockingContext {
                 revision,

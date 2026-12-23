@@ -1875,9 +1875,9 @@ fn real_standalone_extra_report_manifests_load_new_runner_oracles() {
             "samesuite",
             &[
                 ("samesuite-apu", 5, "samesuite", "samesuite"),
-                ("samesuite-apu-channel-1", 20, "samesuite", "samesuite"),
+                ("samesuite-apu-channel-1", 21, "samesuite", "samesuite"),
                 ("samesuite-apu-channel-2", 15, "samesuite", "samesuite"),
-                ("samesuite-apu-channel-3", 15, "samesuite", "samesuite"),
+                ("samesuite-apu-channel-3", 16, "samesuite", "samesuite"),
                 ("samesuite-apu-channel-4", 13, "samesuite", "samesuite"),
                 ("samesuite-dma", 4, "samesuite", "samesuite"),
                 ("samesuite-interrupt", 1, "samesuite", "samesuite"),

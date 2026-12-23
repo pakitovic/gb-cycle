@@ -12,7 +12,15 @@ use super::ch4::{Channel4NoiseSignalState, Channel4Nr43LiveWriteState};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Channel4Nr43LiveWriteProfile {
     DmgPreCgbD,
+    /// CPU-CGB-0 through CPU-CGB-C. Same `old -> FF -> new` path as `DmgPreCgbD`, but a write that keeps the clock shift goes through `FF` too.
+    CgbPreCgbD,
     CgbDirect,
+}
+
+impl Channel4Nr43LiveWriteProfile {
+    const fn same_shift_write_is_inert(self) -> bool {
+        !matches!(self, Self::CgbPreCgbD)
+    }
 }
 
 pub(super) fn trace_channel4_live_nr43_write(
@@ -49,7 +57,9 @@ pub(super) fn resolve_channel4_noise_counter_timer_after_live_write(
         return divisor;
     }
     let alignment_offsets = match profile {
-        Channel4Nr43LiveWriteProfile::DmgPreCgbD => [2, 1, 4, 3],
+        Channel4Nr43LiveWriteProfile::DmgPreCgbD | Channel4Nr43LiveWriteProfile::CgbPreCgbD => {
+            [2, 1, 4, 3]
+        }
         Channel4Nr43LiveWriteProfile::CgbDirect => [2, 1, 0, 3],
     };
     divisor + alignment_offsets[usize::from(nr43_live_write.alignment & 0x03)]
@@ -135,12 +145,14 @@ impl<'a> Channel4Nr43LiveWriteResolver<'a> {
 
     fn resolve(&mut self) -> ApuCh4Nr43LiveWriteTrace {
         match self.profile {
-            Channel4Nr43LiveWriteProfile::DmgPreCgbD => self.resolve_dmg_pre_cgb_d(),
+            Channel4Nr43LiveWriteProfile::DmgPreCgbD | Channel4Nr43LiveWriteProfile::CgbPreCgbD => {
+                self.resolve_pre_cgb_d()
+            }
             Channel4Nr43LiveWriteProfile::CgbDirect => self.resolve_cgb_direct(),
         }
     }
 
-    fn resolve_dmg_pre_cgb_d(&mut self) -> ApuCh4Nr43LiveWriteTrace {
+    fn resolve_pre_cgb_d(&mut self) -> ApuCh4Nr43LiveWriteTrace {
         let same_shift_group = self.old_nr43 & 0xF0 == self.new_nr43 & 0xF0;
         let effective_counter = self.effective_noise_counter();
         let old_stage = Channel4Stage::from_nr43(self.old_nr43, effective_counter);
@@ -186,7 +198,7 @@ impl<'a> Channel4Nr43LiveWriteResolver<'a> {
             lfsr_after: lfsr_before,
         };
 
-        if !self.runtime_active || same_shift_group {
+        if !self.runtime_active || (same_shift_group && self.profile.same_shift_write_is_inert()) {
             return trace;
         }
 
