@@ -294,6 +294,15 @@ impl Ppu {
         }
     }
 
+    /// Same answer as comparing [`Self::current_access_mode`] with VBlank, without working out where Mode `0` starts on the visible lines.
+    pub(in crate::ppu) fn current_access_mode_is_vblank(&self) -> bool {
+        let raster_decides_mode = self.runtime.startup_mode_latch.is_none();
+        if raster_decides_mode && self.ly < VISIBLE_SCANLINES {
+            return false;
+        }
+        self.current_access_mode() == PpuAccessMode::VBlank
+    }
+
     pub(in crate::ppu) fn access_mode_for_line_dot(&self, line_dot: u16) -> PpuAccessMode {
         if !self.is_lcd_enabled() {
             return PpuAccessMode::HBlank;

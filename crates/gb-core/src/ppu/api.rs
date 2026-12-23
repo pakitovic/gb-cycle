@@ -1062,13 +1062,13 @@ impl Ppu {
             }
         }
 
-        let previous_mode = observe_ppu_step_region_when(
+        let was_in_vblank = observe_ppu_step_region_when(
             observer,
             records_ppu_regions,
             PpuStepRegion::ModeTiming,
             || {
                 self.advance_mode3_register_latches_from_mmio();
-                self.current_access_mode()
+                self.current_access_mode_is_vblank()
             },
         );
         observe_ppu_step_region_when(
@@ -1159,13 +1159,13 @@ impl Ppu {
             );
         }
 
-        let current_mode = observe_ppu_step_region_when(
+        let is_in_vblank = observe_ppu_step_region_when(
             observer,
             records_ppu_regions,
             PpuStepRegion::ModeTiming,
-            || self.current_access_mode(),
+            || self.current_access_mode_is_vblank(),
         );
-        if previous_mode != PpuAccessMode::VBlank && current_mode == PpuAccessMode::VBlank {
+        if !was_in_vblank && is_in_vblank {
             self.queue_interrupt_request_with_cpu_if_visibility(InterruptSource::VBlank, false);
         }
         observe_ppu_step_region_when(

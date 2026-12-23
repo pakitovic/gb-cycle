@@ -425,3 +425,33 @@ fn lcd_enable_takes_effect_one_dot_later_at_double_speed() {
         assert!(ppu.is_lcd_enabled(), "double_speed={double_speed}");
     }
 }
+
+#[test]
+fn the_vblank_shortcut_agrees_with_the_access_mode_on_every_dot() {
+    const FRAME_DOTS: u32 = 154 * 456;
+
+    for model in [ConsoleModel::GameBoy, ConsoleModel::GameBoyColor] {
+        let mut ppu = PpuTestRig::with_model(model);
+        let mut vblank_dots = 0;
+        // The LCD enable at the start covers the shortened first line, and the disable in the middle of VBlank covers the LCD-off answer.
+        ppu.write_register(0xFF40, 0x91);
+        for dot in 0..3 * FRAME_DOTS {
+            if dot == FRAME_DOTS + 146 * 456 {
+                ppu.write_register(0xFF40, 0x11);
+            } else if dot == FRAME_DOTS + 150 * 456 {
+                ppu.write_register(0xFF40, 0x91);
+            }
+            let in_vblank = ppu.current_access_mode() == PpuAccessMode::VBlank;
+            assert_eq!(
+                ppu.current_access_mode_is_vblank(),
+                in_vblank,
+                "{model:?} line {} dot {}",
+                ppu.ly,
+                ppu.line_dot
+            );
+            vblank_dots += u32::from(in_vblank);
+            ppu.tick();
+        }
+        assert!(vblank_dots > FRAME_DOTS / 154);
+    }
+}

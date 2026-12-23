@@ -3707,6 +3707,30 @@ pub(super) enum ObjFetchStartSource {
     QueuedBgFill,
 }
 
+/// A CPU write in progress to one of the registers that the window comparators read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct AnnouncedWindowWrite {
+    pub(super) register: PpuRegister,
+    pub(super) value: u8,
+    /// See [`CpuAnnouncedWrite::t_cycles_to_commit`].
+    pub(super) t_cycles_to_commit: u8,
+}
+
+impl AnnouncedWindowWrite {
+    pub(super) const fn from_cpu_write(write: CpuAnnouncedWrite) -> Option<Self> {
+        match PpuRegister::from_address(write.address) {
+            Some(register @ (PpuRegister::Lcdc | PpuRegister::Wy | PpuRegister::Wx)) => {
+                Some(Self {
+                    register,
+                    value: write.value,
+                    t_cycles_to_commit: write.t_cycles_to_commit,
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct WindowState {
     pub(super) wy_triggered: bool,
@@ -3717,7 +3741,7 @@ pub(super) struct WindowState {
     pub(super) wy_history: [u8; 2],
     /// Only set while the PPU runs a dot.
     #[serde(skip)]
-    pub(super) announced_cpu_write: Option<CpuAnnouncedWrite>,
+    pub(super) announced_window_write: Option<AnnouncedWindowWrite>,
 }
 
 impl WindowState {

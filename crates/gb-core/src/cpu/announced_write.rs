@@ -14,11 +14,47 @@ impl CpuCore {
     /// The write that the current M-cycle performs, visible from the first of its T-cycles.
     ///
     /// Only instruction stores are reported. The `PC` pushes of calls, restarts and interrupt dispatch are not.
+    ///
+    /// The machine asks on every T-cycle, so the check that rejects the other instructions stays inline and the operand resolution does not.
+    #[inline]
     pub(crate) fn announced_write(&self) -> Option<CpuAnnouncedWrite> {
         let CpuExecutionState::Execute { step, t_cycle } = self.execution_state else {
             return None;
         };
-        let (address, value) = self.store_of_execute_step(self.in_flight.kind?, step)?;
+        let kind = self.in_flight.kind?;
+        if !Self::instruction_can_store(kind) {
+            return None;
+        }
+        self.announced_store(kind, step, t_cycle)
+    }
+
+    /// Whether [`Self::store_of_execute_step`] has an arm for `kind`.
+    #[inline]
+    const fn instruction_can_store(kind: CpuInstructionKind) -> bool {
+        matches!(
+            kind,
+            CpuInstructionKind::StoreRegisterToHl { .. }
+                | CpuInstructionKind::StoreImmediateToHl
+                | CpuInstructionKind::StoreAToHlWithUpdate { .. }
+                | CpuInstructionKind::StoreAToDirectAddress { .. }
+                | CpuInstructionKind::StoreAToImmediate16Address
+                | CpuInstructionKind::StoreAToHighImmediateAddress
+                | CpuInstructionKind::StoreSpToImmediate16
+                | CpuInstructionKind::IncrementHlMemory
+                | CpuInstructionKind::DecrementHlMemory
+                | CpuInstructionKind::PushRegisterPair { .. }
+                | CpuInstructionKind::CbPrefixed
+        )
+    }
+
+    #[inline(never)]
+    fn announced_store(
+        &self,
+        kind: CpuInstructionKind,
+        step: u8,
+        t_cycle: u8,
+    ) -> Option<CpuAnnouncedWrite> {
+        let (address, value) = self.store_of_execute_step(kind, step)?;
         Some(CpuAnnouncedWrite {
             address,
             value,
