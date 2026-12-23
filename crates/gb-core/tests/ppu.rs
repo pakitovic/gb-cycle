@@ -102,7 +102,8 @@ fn step_until_drawing_cpu_visible(machine: &mut Machine) {
     let mut stepped_t_cycles = 0u32;
     loop {
         let snapshot = machine.ppu().snapshot();
-        if snapshot.mode == PpuAccessMode::Drawing && snapshot.line_dot >= 82 {
+        // The CPU loses VRAM and palette writes on dot 83 at normal speed.
+        if snapshot.mode == PpuAccessMode::Drawing && snapshot.line_dot >= 83 {
             return;
         }
 

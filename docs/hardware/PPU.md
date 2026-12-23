@@ -197,7 +197,7 @@ Use those sections first when designing or reimplementing the PPU. Consult [PPU-
   - At double speed OAM writes lock two dots before the end of every line whose next line scans OAM, line `153` included and line `143` excluded.
   - On line `0` after an LCD enable, which has no OAM scan, OAM writes lock one dot before OAM reads.
   - CPU-CGB-E OAM reads also lock two dots before the line ends at double speed, and at normal speed they unlock one dot later after Mode `3`. CPU-CGB-B and CPU-CGB-C reads follow the line and mode edges. CPU-CGB-D and AGB have no oracle and use the CPU-CGB-E window.
-- CGB palette data reads do not share the VRAM read window: no oracle covers their exact edge, so they keep the shared Mode `3` pre-lock.
+- CGB palette data reads do not share the VRAM read window and keep the shared Mode `3` pre-lock. Palette data writes use the VRAM window, so at normal speed they lock on dot `83` instead of dot `81`. Gambatte `cgbpal_m3/cgbpal_write_m3start_lcdoffset1_1` still sees a write accepted after the model locks it, and `cgbpal_read_m3start_1` still sees a read accepted, so the real edges of both are later.
 - On the shared scheduler, the PPU dot tick should happen before current-cycle bus arbitration and interrupt aggregation so `STAT`, LCD IRQ requests, `LY`, and VRAM/OAM restrictions remain coherent for that T-cycle.
 - CPU MMIO side effects that commit after the earlier PPU dot tick of a T-cycle should still reach the owning PPU state before same-cycle interrupt aggregation.
 
