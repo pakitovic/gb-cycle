@@ -185,6 +185,12 @@ impl PpuMode3LiveRegisterWriteContext {
             != (self.current.scy.wrapping_add(ly) & (BG_TILE_WIDTH - 1))
     }
 
+    pub(in crate::ppu) const fn without_window_tilemap_change(mut self) -> Self {
+        self.previous.lcdc = (self.previous.lcdc & !LCDC_WINDOW_TILE_MAP_BIT)
+            | (self.current.lcdc & LCDC_WINDOW_TILE_MAP_BIT);
+        self
+    }
+
     pub(in crate::ppu) const fn current_lcdc(self) -> u8 {
         self.current.lcdc
     }

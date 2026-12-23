@@ -864,6 +864,7 @@ pub(super) struct BgPipelineState {
     pub(super) window_active_line_counter: u8,
     pub(super) window_start_count_this_line: u8,
     pub(super) wx166_armed_this_line: bool,
+    pub(super) deferred_window_match_transfer_dot: Option<Mode3TransferDot>,
     pub(super) startup_visible_tile3_scx_boundary_next_slice_previous_scx: Option<u8>,
     pub(super) startup_visible_tile3_scx_boundary_next_slice_old_prefix_pixels: u8,
     pub(super) startup_scy_tiledata_latch: Option<BgStartupScyTiledataLatch>,
@@ -1780,6 +1781,7 @@ impl BgPipelineState {
         self.window_active_line_counter = 0;
         self.window_start_count_this_line = 0;
         self.wx166_armed_this_line = false;
+        self.deferred_window_match_transfer_dot = None;
         self.window_pixel_insertion_disabled_this_line = false;
         self.window_activation_transfer_x = None;
         self.startup_visible_tile3_scx_boundary_next_slice_previous_scx = None;
@@ -1874,6 +1876,7 @@ impl BgPipelineState {
         self.window_force_x0_this_line = force_x0_this_line;
         self.window_started_this_line = false;
         self.wx166_armed_this_line = false;
+        self.deferred_window_match_transfer_dot = None;
         self.window_pixel_insertion_disabled_this_line = false;
         self.window_activation_transfer_x = None;
         self.startup_visible_tile3_scx_boundary_next_slice_previous_scx = None;
@@ -2618,6 +2621,7 @@ impl Default for BgPipelineState {
             window_active_line_counter: 0,
             window_start_count_this_line: 0,
             wx166_armed_this_line: false,
+            deferred_window_match_transfer_dot: None,
             window_pixel_insertion_disabled_this_line: false,
             window_activation_transfer_x: None,
             startup_visible_tile3_scx_boundary_next_slice_previous_scx: None,
@@ -2682,6 +2686,11 @@ pub(super) struct BgFetcherState {
     pub(super) cached_origin: BgCachedSliceOrigin,
     pub(super) window_activation_first_pixel_previous_tilemap_select: Option<bool>,
     pub(super) same_cycle_window_tilemap_lcdc_hold: bool,
+    /// Line dot in which the current tile-index read became possible.
+    pub(super) tile_index_ready_line_dot: u16,
+    pub(super) window_tile_waiting_dots: u16,
+    pub(super) background_tile_refetch_pending: bool,
+    pub(super) window_tilemap_select_override: Option<bool>,
     pub(super) dmg_lcdc4_previous_tiledata_select_on_next_low: Option<BgTileDataSelect>,
     pub(super) dmg_lcdc4_previous_tiledata_select_for_output_override: Option<BgTileDataSelect>,
     pub(super) dmg_lcdc4_skip_window_current_low_glitch: bool,
@@ -2740,6 +2749,9 @@ impl BgFetcherState {
         self.cached_origin = BgCachedSliceOrigin::Ordinary;
         self.window_activation_first_pixel_previous_tilemap_select = None;
         self.same_cycle_window_tilemap_lcdc_hold = false;
+        self.background_tile_refetch_pending = false;
+        self.window_tilemap_select_override = None;
+        self.window_tile_waiting_dots = 0;
         self.dmg_lcdc4_previous_tiledata_select_on_next_low = None;
         self.dmg_lcdc4_previous_tiledata_select_for_output_override = None;
         self.dmg_lcdc4_skip_window_current_low_glitch = false;
@@ -2775,6 +2787,9 @@ impl BgFetcherState {
         self.cached_origin = BgCachedSliceOrigin::Ordinary;
         self.window_activation_first_pixel_previous_tilemap_select = None;
         self.same_cycle_window_tilemap_lcdc_hold = false;
+        self.background_tile_refetch_pending = false;
+        self.window_tilemap_select_override = None;
+        self.window_tile_waiting_dots = 0;
         self.dmg_lcdc4_previous_tiledata_select_on_next_low = None;
         self.dmg_lcdc4_previous_tiledata_select_for_output_override = None;
         self.dmg_lcdc4_skip_window_current_low_glitch = false;
@@ -2813,6 +2828,9 @@ impl BgFetcherState {
         self.cached_origin = BgCachedSliceOrigin::Ordinary;
         self.window_activation_first_pixel_previous_tilemap_select = None;
         self.same_cycle_window_tilemap_lcdc_hold = false;
+        self.background_tile_refetch_pending = false;
+        self.window_tilemap_select_override = None;
+        self.window_tile_waiting_dots = 0;
         self.dmg_lcdc4_previous_tiledata_select_on_next_low = None;
         self.dmg_lcdc4_previous_tiledata_select_for_output_override = None;
         self.dmg_lcdc4_skip_window_current_low_glitch = false;

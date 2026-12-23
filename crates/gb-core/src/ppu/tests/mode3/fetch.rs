@@ -2330,7 +2330,7 @@ fn live_lcdc4_write_uses_the_active_window_row_after_a_same_scanline_restart() {
 }
 
 #[test]
-fn live_lcdc3_fifo_write_uses_the_active_window_row_after_a_same_scanline_restart() {
+fn dmg_window_tilemap_write_leaves_already_pushed_window_pixels_alone() {
     let mut ppu = dmg_live_window_restart_write_rig(0x91);
     ppu.bg_pipeline_state.fetcher = BgFetcherState {
         source: PpuBgFetcherSource::Window,
@@ -2358,7 +2358,7 @@ fn live_lcdc3_fifo_write_uses_the_active_window_row_after_a_same_scanline_restar
         ppu.bg_pipeline_state
             .fifo
             .cached_pixels()
-            .all(|cached| cached.cached.needs_live_tilemap_refetch)
+            .all(|cached| !cached.cached.needs_live_tilemap_refetch)
     );
 }
 

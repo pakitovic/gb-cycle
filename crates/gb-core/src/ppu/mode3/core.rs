@@ -1,7 +1,7 @@
 use super::*;
 
 impl Ppu {
-    pub(super) const DMG_WX0_WINDOW_DISABLE_PREFIX_PIXELS: [u8; 8] = [9, 10, 3, 4, 5, 6, 7, 8];
+    pub(super) const DMG_WX0_WINDOW_DISABLE_PREFIX_PIXELS: u8 = 9;
     pub(super) const DMG_LATE_WINDOW_ENABLE_SEGMENT_PIXELS: u8 = 24;
     pub(super) const DMG_VISIBLE_WINDOW_ORIGIN_WX: u8 = 7;
     pub(super) const DMG_LOW_WX_CANCEL_ONLY_PREVIOUS_WX_MIN: u8 = 6;
@@ -71,6 +71,12 @@ impl Ppu {
         observe_ppu_step_region_when(
             observer,
             records_ppu_regions,
+            PpuStepRegion::Mode3WindowEdge,
+            || self.finish_double_speed_window_match(vram),
+        );
+        observe_ppu_step_region_when(
+            observer,
+            records_ppu_regions,
             PpuStepRegion::Mode3BgEdge,
             || {
                 self.maybe_recompute_pending_background_fill(vram);
@@ -96,6 +102,8 @@ impl Ppu {
                 let handled = self.advance_object_fetch(oam, vram, dma_oam_conflict);
                 if handled && in_alignment_stall {
                     let _ = self.advance_bg_fetcher(vram);
+                } else if handled {
+                    self.count_window_tile_waiting_dot();
                 }
                 handled
             },
@@ -107,6 +115,9 @@ impl Ppu {
             observe_ppu_step_region(observer, PpuStepRegion::Mode3PixelTransfer, || {
                 self.advance_mode3_output_phase_with_vram(vram)
             });
+        if self.defer_double_speed_window_match(output_dot) {
+            return;
+        }
         observe_ppu_step_region_when(
             observer,
             records_ppu_regions,

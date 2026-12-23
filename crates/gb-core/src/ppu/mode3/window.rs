@@ -32,12 +32,13 @@ impl Ppu {
             return;
         }
 
-        self.maybe_record_dmg_window_reenable_resume();
         self.maybe_disable_dmg_window_pixel_insertion_for_line();
+        self.maybe_record_dmg_window_reenable_resume();
 
         let cgb_dmg_software_contract =
             self.console_model.is_cgb_family() && self.operating_mode.uses_dmg_software_contract();
         let low_wx_disable_seam = (self.console_model.is_dmg_family()
+            && self.mode3_register_latches().visible().wx == 0
             || cgb_dmg_software_contract
                 && matches!(self.mode3_register_latches().visible().wx, 0..=2))
             && self.runtime.bg_pipeline_state.window_started_this_line
@@ -55,12 +56,31 @@ impl Ppu {
             ) {
                 return;
             }
+        } else if self.console_model.is_dmg_family()
+            && self.runtime.bg_pipeline_state.fetcher.stage != PpuBgFetcherStage::WindowActivating
+            && self.line_dot
+                > self
+                    .runtime
+                    .bg_pipeline_state
+                    .fetcher
+                    .tile_index_ready_line_dot
+                    + DMG_WINDOW_FETCH_LEAD_DOTS
+        {
+            // The window tile was already committed, so it finishes before the background resumes.
+            return;
         }
 
         self.abort_window_fetcher_to_background_now(vram);
     }
 
     pub(super) fn abort_window_fetcher_to_background_now(&mut self, vram: &VramBusView<'_>) {
+        // DMG hardware takes the tile column from the LCD position, not from where the background stopped.
+        if self.console_model.is_dmg_family() {
+            let state = &mut self.runtime.bg_pipeline_state;
+            state.fetcher.bg_resume_fetch_pixel =
+                u16::from(state.visible_pixels_output) + state.fifo.len() as u16 + 1;
+            state.fetcher.rewind_bg_resume_after_first_tile_index_dot = false;
+        }
         self.runtime
             .bg_pipeline_state
             .fetcher
@@ -126,11 +146,8 @@ impl Ppu {
                 _ => return,
             }
         } else {
-            Self::DMG_WX0_WINDOW_DISABLE_PREFIX_PIXELS[usize::from(wx)]
+            Self::DMG_WX0_WINDOW_DISABLE_PREFIX_PIXELS
         };
-        if desired_prefix_pixels == 8 {
-            return;
-        }
 
         self.runtime
             .bg_pipeline_state

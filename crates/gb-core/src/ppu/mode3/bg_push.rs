@@ -192,6 +192,17 @@ impl Ppu {
             0
         };
         self.runtime.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileIndex;
+        self.runtime
+            .bg_pipeline_state
+            .fetcher
+            .tile_index_ready_line_dot = self.line_dot + 1
+            - std::mem::take(
+                &mut self
+                    .runtime
+                    .bg_pipeline_state
+                    .fetcher
+                    .window_tile_waiting_dots,
+            );
         self.runtime.bg_pipeline_state.push.reset();
     }
 

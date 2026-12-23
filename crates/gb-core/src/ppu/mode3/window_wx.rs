@@ -539,6 +539,47 @@ impl Ppu {
                 .is_multiple_of(BG_TILE_WIDTH)
     }
 
+    /// At double speed the CPU writes twice as often as the PPU can settle a `WX` match, so a register write that lands in the match dot still decides whether the window starts. The match is therefore held until the next dot, which first replays the window edge and the fetcher step that this dot leaves out.
+    pub(in crate::ppu) fn defer_double_speed_window_match(
+        &mut self,
+        transfer_dot: Mode3TransferDot,
+    ) -> bool {
+        if !self.runtime.stat_state.cpu_double_speed
+            || self.window_start_decision(transfer_dot) != PpuMode3WindowStartDecision::StartNow
+        {
+            return false;
+        }
+        self.runtime
+            .bg_pipeline_state
+            .deferred_window_match_transfer_dot = Some(transfer_dot);
+        true
+    }
+
+    pub(in crate::ppu) fn finish_double_speed_window_match(&mut self, vram: &VramBusView<'_>) {
+        let Some(transfer_dot) = self
+            .runtime
+            .bg_pipeline_state
+            .deferred_window_match_transfer_dot
+            .take()
+        else {
+            return;
+        };
+        let _ = self.maybe_start_window_after_transfer_dot(transfer_dot);
+        let _ = self.advance_bg_fetcher(vram);
+    }
+
+    fn window_start_decision(&self, transfer_dot: Mode3TransferDot) -> PpuMode3WindowStartDecision {
+        self.mode3_window_policy()
+            .start_decision_after_transfer_dot(
+                transfer_dot,
+                self.runtime.bg_pipeline_state.visible_pixels_output,
+                self.runtime.bg_pipeline_state.current_transfer_x,
+                self.runtime.bg_pipeline_state.initial_scx_discard,
+                self.runtime.bg_pipeline_state.scx_discard_remaining,
+                self.runtime.bg_pipeline_state.wx166_armed_this_line,
+            )
+    }
+
     pub(in crate::ppu) fn maybe_start_window_after_transfer_dot(
         &mut self,
         transfer_dot: Mode3TransferDot,
@@ -590,16 +631,7 @@ impl Ppu {
             return true;
         }
 
-        let decision = self
-            .mode3_window_policy()
-            .start_decision_after_transfer_dot(
-                transfer_dot,
-                self.runtime.bg_pipeline_state.visible_pixels_output,
-                self.runtime.bg_pipeline_state.current_transfer_x,
-                self.runtime.bg_pipeline_state.initial_scx_discard,
-                self.runtime.bg_pipeline_state.scx_discard_remaining,
-                self.runtime.bg_pipeline_state.wx166_armed_this_line,
-            );
+        let decision = self.window_start_decision(transfer_dot);
         self.runtime
             .bg_pipeline_state
             .dmg_window_restart
@@ -667,6 +699,7 @@ impl Ppu {
         let bg_pipeline_state = &mut self.runtime.bg_pipeline_state;
         bg_pipeline_state.fetcher.start_window(0);
         bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileIndex;
+        bg_pipeline_state.fetcher.tile_index_ready_line_dot = self.line_dot;
         bg_pipeline_state.fetcher.first_window_tile_after_activation = false;
         bg_pipeline_state.window_started_this_line = true;
         bg_pipeline_state.window_activation_transfer_x = Some(0);
