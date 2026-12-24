@@ -560,6 +560,7 @@ fn startup_state_preserves_idle_dma_while_setting_visible_ff46() {
 
     dma.apply_startup_state(DmaStartupState {
         source_page_latch: 0xFF,
+        vram_dma_registers: VramDmaRegisters::default(),
     });
 
     assert_eq!(dma.read_ff46(), 0xFF);

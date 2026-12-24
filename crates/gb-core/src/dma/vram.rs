@@ -46,6 +46,14 @@ impl Default for VramDmaRegisters {
 }
 
 impl VramDmaRegisters {
+    /// Counters that every CGB and AGB boot ROM leaves behind its last logo transfer.
+    pub(crate) const CGB_BOOT_HANDOFF: Self = Self {
+        source_high: 0xD4,
+        source_low: 0x30,
+        destination_high: 0x99,
+        destination_low: 0xD0,
+    };
+
     pub const fn source_start(self) -> u16 {
         u16::from_be_bytes([self.source_high, self.source_low])
     }

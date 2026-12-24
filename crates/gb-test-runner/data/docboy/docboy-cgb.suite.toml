@@ -25789,7 +25789,7 @@ id = "docboy-cgb-docboy-double-speed-interactive-double-speed-stop-read-tima-a-r
 rom = "double_speed/interactive/double_speed_stop_read_tima_a_round1.gbc"
 
 [[case.stimulus]]
-tcycle = 131072
+tcycle = 262144
 button = "a"
 pressed = true
 
@@ -25798,7 +25798,7 @@ id = "docboy-cgb-docboy-double-speed-interactive-double-speed-stop-read-tima-a-r
 rom = "double_speed/interactive/double_speed_stop_read_tima_a_round2.gbc"
 
 [[case.stimulus]]
-tcycle = 131072
+tcycle = 262144
 button = "a"
 pressed = true
 
@@ -25807,7 +25807,7 @@ id = "docboy-cgb-docboy-double-speed-interactive-double-speed-stop-read-tima-b-r
 rom = "double_speed/interactive/double_speed_stop_read_tima_b_round1.gbc"
 
 [[case.stimulus]]
-tcycle = 131072
+tcycle = 262144
 button = "a"
 pressed = true
 
@@ -25816,7 +25816,7 @@ id = "docboy-cgb-docboy-double-speed-interactive-double-speed-stop-read-tima-b-r
 rom = "double_speed/interactive/double_speed_stop_read_tima_b_round2.gbc"
 
 [[case.stimulus]]
-tcycle = 131072
+tcycle = 262144
 button = "a"
 pressed = true
 

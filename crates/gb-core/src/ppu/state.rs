@@ -153,7 +153,8 @@ pub(super) enum CgbPaletteRegister {
     ObjData,
 }
 
-const CGB_NATIVE_BOOT_BG_PALETTE0_BYTES: [u8; 8] = [0xFF, 0xFF, 0xFF, 0x7F, 0x00, 0x00, 0x00, 0x00];
+const CGB_NATIVE_BOOT_WHITE_PALETTE_BYTES: [u8; 8] =
+    [0xFF, 0x7F, 0xFF, 0x7F, 0xFF, 0x7F, 0xFF, 0x7F];
 
 impl CgbPaletteRegister {
     pub(super) const fn kind(self) -> CgbPaletteKind {
@@ -274,8 +275,10 @@ impl CgbPaletteState {
     }
 
     pub(super) fn apply_cgb_native_boot_palette_seed(&mut self) {
-        self.background
-            .write_palette_bytes(0, CGB_NATIVE_BOOT_BG_PALETTE0_BYTES);
+        for palette_index in 0..8 {
+            self.background
+                .write_palette_bytes(palette_index, CGB_NATIVE_BOOT_WHITE_PALETTE_BYTES);
+        }
         self.background.write_index(0x80);
         self.object.write_index(0x81);
     }
@@ -2628,6 +2631,9 @@ pub(super) struct StatState {
     pub(super) vblank_wrap_line0_stat_delay_active: bool,
     #[serde(default)]
     pub(super) cpu_double_speed: bool,
+    /// OAM DMA owns OAM, so `STAT` reads Mode `0` instead of Mode `2`.
+    #[serde(default)]
+    pub(super) oam_dma_active: bool,
     #[serde(default)]
     pub(super) skip_boot_ly_read_lag_active: bool,
     #[serde(default)]

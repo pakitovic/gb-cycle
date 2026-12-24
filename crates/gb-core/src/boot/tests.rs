@@ -562,6 +562,64 @@ fn cgb_skip_boot_cpu_state_matches_boot_regs_cgb_entry_contract() {
 }
 
 #[test]
+fn cgb_family_native_handoff_keeps_the_power_on_joypad_and_serial_registers() {
+    let native = loaded_test_cartridge_with_cgb_header(0x80, 0x00, *b"00");
+    let compatible = loaded_test_cartridge_with_cgb_header(0x00, 0x00, *b"00");
+
+    for console_model in [ConsoleModel::GameBoyColor, ConsoleModel::GameBoyAdvance] {
+        let boot = boot(console_model, StartupMode::SkipBoot, empty_assets());
+        let native = boot.direct_boot_state(Some(&native)).expect("direct boot");
+        let compatible = boot
+            .direct_boot_state(Some(&compatible))
+            .expect("direct boot");
+
+        assert_eq!((native.io.p1, native.io.sc), (0xCF, 0x7C));
+        assert_eq!(native.joypad.selection_bits, 0x00);
+        assert!(!native.serial.cgb_high_speed_clock);
+        assert_eq!((compatible.io.p1, compatible.io.sc), (0xFF, 0x7E));
+        assert_eq!(compatible.joypad.selection_bits, 0x30);
+
+        for state in [native, compatible] {
+            let registers = state.dma.vram_dma_registers;
+            assert_eq!(registers.source_start(), 0xD430);
+            assert_eq!(registers.destination_start(), 0x99D0);
+        }
+    }
+}
+
+#[test]
+fn cgb_family_handoff_draws_the_logo_tilemap_only_for_two_title_checksums() {
+    let boot = boot(
+        ConsoleModel::GameBoyColor,
+        StartupMode::SkipBoot,
+        empty_assets(),
+    );
+    let policy = |title: &[u8], cgb_flag, old_licensee| {
+        let mut rom = vec![0; 0x8000];
+        rom[0x0134..0x0134 + title.len()].copy_from_slice(title);
+        if cgb_flag != 0 {
+            rom[0x0143] = cgb_flag;
+        }
+        rom[0x014B] = old_licensee;
+        let cartridge = CartridgeSlot::load(rom, &CompatibilityPolicy::strict())
+            .expect("cartridge should load")
+            .into_parts()
+            .0;
+        boot.direct_boot_state(Some(&cartridge))
+            .expect("direct boot")
+            .startup_memory_policy
+    };
+
+    let with_tilemap = StartupMemoryPolicy::CgbRealBootEntryWithDmgBootLogoVram;
+    let without_tilemap = StartupMemoryPolicy::CgbRealBootEntryWithDmgBootLogoTiles;
+    assert_eq!(policy(b"SIMULATIONS", 0x00, 0x01), with_tilemap);
+    assert_eq!(policy(b"INVESTIGATE", 0x00, 0x01), with_tilemap);
+    assert_eq!(policy(b"PROMOTIONS", 0x00, 0x01), without_tilemap);
+    assert_eq!(policy(b"SIMULATIONS", 0x00, 0x00), without_tilemap);
+    assert_eq!(policy(b"SIMULATIONS", 0x80, 0x01), without_tilemap);
+}
+
+#[test]
 fn agb_skip_boot_cpu_state_exposes_gba_enhanced_detection_registers() {
     let boot = boot(
         ConsoleModel::GameBoyAdvance,
@@ -580,8 +638,8 @@ fn agb_skip_boot_cpu_state_exposes_gba_enhanced_detection_registers() {
     assert_eq!(native.cpu.c, 0x00);
     assert_eq!(native.cpu.d, 0xFF);
     assert_eq!(native.cpu.e, 0x56);
-    assert_eq!(native.io.p1, 0xFF);
-    assert_eq!(native.joypad.selection_bits, 0x30);
+    assert_eq!(native.io.p1, 0xCF);
+    assert_eq!(native.joypad.selection_bits, 0x00);
 
     let dmg_compatible = boot
         .direct_boot_state(Some(&dmg_compatible_cartridge))

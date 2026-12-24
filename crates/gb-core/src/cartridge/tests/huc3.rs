@@ -72,7 +72,7 @@ fn huc3_mailbox_protocol_executes_commands_and_masks_d7() {
     assert_eq!(cartridge.mailbox.command, 0x03);
     assert_eq!(cartridge.mailbox.argument, 0x07);
     cartridge.write_rom(0x0000, 0x0D);
-    assert_eq!(cartridge.read_ram(0xA000), 0x81);
+    assert_eq!(cartridge.read_ram(0xA000), 0x01);
     cartridge.write_ram(0xA000, 0xFE);
     assert_eq!(cartridge.mcu_ram[0xA4], 0x07);
     assert_eq!(cartridge.access_address, 0xA5);

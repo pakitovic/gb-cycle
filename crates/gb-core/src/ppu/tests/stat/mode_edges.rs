@@ -835,3 +835,40 @@ fn cpu_stat_read_drops_lyc_coincidence_on_the_first_dot_of_a_new_line() {
         0x06
     );
 }
+
+#[test]
+fn cpu_stat_read_shows_mode0_instead_of_mode2_while_oam_dma_runs() {
+    for console_model in [ConsoleModel::GameBoy, ConsoleModel::GameBoyColor] {
+        let mut ppu = Ppu::new(console_model);
+        ppu.apply_startup_state(PpuStartupState {
+            lcdc: 0x91,
+            stat: 0x00,
+            scy: 0x00,
+            scx: 0x00,
+            ly: 0x00,
+            lyc: 0x00,
+            bgp: 0xFC,
+            wy: 0x00,
+            wx: 0x00,
+            obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
+        });
+        ppu.ly = 1;
+        ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
+        ppu.blank_frame_active = false;
+
+        for (oam_dma_active, line_dot, expected_mode) in [
+            (false, MODE2_DOTS / 2, 2),
+            (true, MODE2_DOTS / 2, 0),
+            (true, MODE2_DOTS + 2, 3),
+        ] {
+            ppu.runtime.stat_state.oam_dma_active = oam_dma_active;
+            ppu.line_dot = line_dot;
+            assert_eq!(
+                ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation)
+                    & 0x03,
+                expected_mode,
+                "{console_model:?} dma={oam_dma_active} dot={line_dot}"
+            );
+        }
+    }
+}
