@@ -1,6 +1,7 @@
 mod bg_fetch_timeline;
 mod cgb_fetch;
 mod fetch;
+mod fine_scroll;
 mod latches;
 mod lcdc_bg_toggles;
 mod lcdc_obj_toggles;

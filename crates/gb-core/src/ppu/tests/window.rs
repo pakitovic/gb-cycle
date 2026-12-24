@@ -461,6 +461,7 @@ fn dmg_window_trigger_uses_the_committed_wx_and_not_the_previous_dot_snapshot() 
 fn pending_obj_hit_blocks_window_start_because_the_output_dot_is_not_served() {
     let mut ppu = PpuTestRig::dmg();
     ppu.visible_registers.lcdc = 0x93;
+    ppu.lcdc = 0x93;
     ppu.visible_registers.wx = 15;
     ppu.ly = 0;
     ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;

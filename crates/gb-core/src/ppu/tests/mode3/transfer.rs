@@ -55,6 +55,7 @@ fn bg_push_waits_for_fifo_space_without_losing_the_fetched_tile() {
 fn current_bg_push_dot_ownership_distinguishes_fill_wait_and_obj_handoff_paths() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
     ppu.bg_pipeline_state.current_transfer_x = 8;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
@@ -212,6 +213,7 @@ fn bg_push_stage_reports_not_ready_when_no_cached_slice_is_pending() {
 fn current_transfer_snapshot_keeps_context_and_readiness_together() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
     ppu.bg_pipeline_state.mode3_started = true;
     ppu.bg_pipeline_state.startup_source_state = Mode3StartupSourceState::FifoBacked;
@@ -259,6 +261,7 @@ fn current_transfer_snapshot_keeps_context_and_readiness_together() {
 fn transfer_service_plan_distinguishes_abstract_hidden_and_fifo_backed_visible_paths() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.ly = 0;
     ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS - 1;
     ppu.bg_pipeline_state
@@ -325,6 +328,7 @@ fn transfer_service_plan_rejects_non_visible_context_after_startup_tail() {
 fn bg_fifo_starvation_after_priming_does_not_advance_pre_visible_match_x() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.ly = 0;
     ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT;
@@ -340,6 +344,7 @@ fn bg_fifo_starvation_after_priming_does_not_advance_pre_visible_match_x() {
 fn abstract_previsible_scx_discard_keeps_lx_zero_until_hidden_transfer_begins() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.ly = 0;
     ppu.line_dot = MODE2_DOTS + MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT;
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT;
@@ -365,6 +370,7 @@ fn abstract_previsible_scx_discard_keeps_lx_zero_until_hidden_transfer_begins() 
 fn fifo_backed_hidden_service_moves_transfer_phase_to_output() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.ly = 0;
     ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS - 1;
     ppu.bg_pipeline_state
@@ -388,6 +394,7 @@ fn fifo_backed_hidden_service_moves_transfer_phase_to_output() {
 fn bg_fifo_discard_after_priming_keeps_lx_zero_until_discard_finishes() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.ly = 0;
     ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
     ppu.bg_pipeline_state

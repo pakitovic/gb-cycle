@@ -1,7 +1,5 @@
 use super::*;
 
-/// A line fetches its first BG slice, the one that holds the first visible pixel, at this dot. Object stalls come later than its reads.
-const FIRST_SLICE_FETCH_START_DOT: u16 = MODE2_DOTS + 4;
 const TILE_INDEX_READ_OFFSET_DOTS: u16 = 1;
 /// Dots from the start of the fetch to the last one whose writes each plane read sees, low plane first.
 const PLANE_READ_OFFSET_DOTS: [u16; 2] = [3, 5];
@@ -125,7 +123,7 @@ impl Ppu {
             )
         } else if first_of_line {
             (
-                FIRST_SLICE_FETCH_START_DOT,
+                timeline.first_slice_start_dot,
                 timeline.current_slice_start_dot,
             )
         } else {
