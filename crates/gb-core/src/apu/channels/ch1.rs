@@ -872,6 +872,7 @@ impl Channel1State {
         let period_value = self.period_value();
         let trigger_reloaded_zero_length = self.pulse.trigger(
             console_model,
+            revision,
             speed_mode,
             period_value,
             self.nr12,

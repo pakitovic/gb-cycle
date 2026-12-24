@@ -66,9 +66,12 @@ pub(super) const PERIOD_HIGH_MASK: u8 = 0x07;
 pub(super) const PULSE_DUTY_MASK: u8 = 0xC0;
 pub(super) const PULSE_DUTY_SHIFT: u8 = 6;
 pub(super) const PULSE_DUTY_STEP_MASK: u8 = 0x07;
-pub(super) const CGB_PULSE_POWER_ON_PHASE_MASK: u8 = 0x07;
+/// The pulse generators step on a `1` MHz clock: four APU clocks.
+pub(super) const CGB_PULSE_GENERATOR_PHASE_MASK: u8 = 0x03;
 pub(super) const CGB_PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES: u16 = 8;
 pub(super) const CGB_PULSE_ACTIVE_RETRIGGER_DELAY_BASE_T_CYCLES: u16 = 4;
+/// Extra APU clocks before an inactive pulse channel starts in double speed on CPU-CGB-C and older.
+const EARLY_CGB_DOUBLE_SPEED_PULSE_START_CLOCKS: u16 = 4;
 pub(super) const PULSE_LENGTH_LOAD_MASK: u8 = 0x3F;
 pub(super) const PULSE_PERIOD_TIMER_LOW_BITS_MASK: u16 = 0x03;
 pub(super) const SWEEP_PACE_MASK: u8 = 0x70;
@@ -360,9 +363,10 @@ pub(super) const fn pulse_reload_min_clocks_remaining(revision: HardwareRevision
 
 pub(super) const fn cgb_pulse_trigger_delay_t_cycles(
     console_model: ConsoleModel,
+    revision: HardwareRevision,
     speed_mode: CgbSpeedMode,
     was_active: bool,
-    power_on_phase: u8,
+    power_on_clock_phase: u8,
 ) -> u16 {
     if !console_model.is_cgb_family() {
         return 0;
@@ -373,9 +377,35 @@ pub(super) const fn cgb_pulse_trigger_delay_t_cycles(
         (true, CgbSpeedMode::Double) => CGB_PULSE_ACTIVE_RETRIGGER_DELAY_BASE_T_CYCLES * 2,
         (false, CgbSpeedMode::Normal) => CGB_PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES,
         (false, CgbSpeedMode::Double) => {
-            CGB_PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES * 2
-                + (power_on_phase & CGB_PULSE_POWER_ON_PHASE_MASK) as u16
+            let phase = (power_on_clock_phase & CGB_PULSE_GENERATOR_PHASE_MASK) as u16;
+            let clocks = if revision.is_cgb_c_or_older() {
+                CGB_PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES
+                    + EARLY_CGB_DOUBLE_SPEED_PULSE_START_CLOCKS
+                    - phase
+            } else {
+                CGB_PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES + phase
+            };
+            clocks * 2
         }
+    }
+}
+
+/// APU clocks until the running period still ends after an active retrigger on CPU-CGB-C and older, or `0` when the retrigger cancels it.
+///
+/// The retrigger reloads the period timer only after its restart delay, so a duty step due inside that delay still happens. Gambatte `speedchange*_ch1_*duty0_pos6_to_pos7_timing*` and `sound/ch1_duty0_pos6_to_pos7_timing_ds_*` pin the last clock that counts.
+pub(super) const fn cgb_pulse_interrupted_period_clocks(
+    revision: HardwareRevision,
+    speed_mode: CgbSpeedMode,
+    period_timer: u16,
+) -> u8 {
+    let last_clock = match speed_mode {
+        CgbSpeedMode::Normal => 3,
+        CgbSpeedMode::Double => 4,
+    };
+    if revision.is_cgb_c_or_older() && period_timer <= last_clock {
+        period_timer as u8
+    } else {
+        0
     }
 }
 

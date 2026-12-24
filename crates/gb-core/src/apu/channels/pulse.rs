@@ -2,9 +2,10 @@ use crate::model::{ConsoleModel, HardwareRevision};
 use crate::speed::CgbSpeedMode;
 
 use super::super::common::{
-    ChannelRuntimeState, EnvelopeState, ExtraLengthClockingContext, LENGTH_ENABLE_BIT,
-    PULSE_DUTY_MASK, PULSE_DUTY_SHIFT, PULSE_DUTY_STEP_MASK, PULSE_LENGTH_COUNTER_RELOAD,
-    apply_extra_length_clocking_u8, cgb_pulse_trigger_delay_t_cycles, clock_length_counter_u8,
+    CGB_PULSE_GENERATOR_PHASE_MASK, ChannelRuntimeState, EnvelopeState, ExtraLengthClockingContext,
+    LENGTH_ENABLE_BIT, PULSE_DUTY_MASK, PULSE_DUTY_SHIFT, PULSE_DUTY_STEP_MASK,
+    PULSE_LENGTH_COUNTER_RELOAD, apply_extra_length_clocking_u8,
+    cgb_pulse_interrupted_period_clocks, cgb_pulse_trigger_delay_t_cycles, clock_length_counter_u8,
     pulse_length_counter_from_load, pulse_reload_min_clocks_remaining, pulse_timer_reload,
     pulse_timer_reload_preserving_trigger_phase, pulse_waveform_high,
 };
@@ -17,9 +18,14 @@ pub(in crate::apu) struct PulseChannelState {
     pub(in crate::apu) pending_duty: Option<u8>,
     pub(in crate::apu) duty_step: u8,
     pub(in crate::apu) first_trigger_after_power_on_pending: bool,
-    pub(in crate::apu) power_on_phase: u8,
+    /// Phase of the `1` MHz generator clock, in APU clocks, counted from power-on until the first trigger.
+    #[serde(default)]
+    pub(in crate::apu) power_on_clock_phase: u8,
     pub(in crate::apu) suppress_initial_trigger_output: bool,
     pub(in crate::apu) trigger_delay_t_cycles: u16,
+    /// APU clocks until the period that an active retrigger interrupted still ends. `0` means that the retrigger cancelled it.
+    #[serde(default)]
+    pub(in crate::apu) interrupted_period_clocks: u8,
     #[serde(default)]
     pub(in crate::apu) just_sampled: bool,
     #[serde(default)]
@@ -55,9 +61,10 @@ impl PulseChannelState {
 
     pub(in crate::apu) fn mark_powered_on(&mut self) {
         self.first_trigger_after_power_on_pending = true;
-        self.power_on_phase = 0;
+        self.power_on_clock_phase = 0;
         self.suppress_initial_trigger_output = false;
         self.trigger_delay_t_cycles = 0;
+        self.interrupted_period_clocks = 0;
         self.just_sampled = false;
         self.just_sampled_reload_clocks_remaining = 0;
         self.timer_stopped_by_dac_disable = !self.runtime.dac_enabled;
@@ -100,6 +107,7 @@ impl PulseChannelState {
         if !dac_enabled {
             self.timer_stopped_by_dac_disable = true;
             self.trigger_delay_t_cycles = 0;
+            self.interrupted_period_clocks = 0;
             self.just_sampled = false;
             self.just_sampled_reload_clocks_remaining = 0;
         }
@@ -145,7 +153,7 @@ impl PulseChannelState {
         self.runtime = startup.runtime;
         self.timer_stopped_by_dac_disable = !self.runtime.dac_enabled;
         if !self.first_trigger_after_power_on_pending {
-            self.power_on_phase = 0;
+            self.power_on_clock_phase = 0;
         }
         self.just_sampled = false;
         self.just_sampled_reload_clocks_remaining = 0;
@@ -184,6 +192,7 @@ impl PulseChannelState {
     pub(in crate::apu) fn trigger(
         &mut self,
         console_model: ConsoleModel,
+        revision: HardwareRevision,
         speed_mode: CgbSpeedMode,
         period_value: u16,
         envelope_value: u8,
@@ -197,14 +206,24 @@ impl PulseChannelState {
         }
 
         self.apply_envelope_write(envelope_value);
+        self.interrupted_period_clocks = if was_active && self.trigger_delay_t_cycles == 0 {
+            cgb_pulse_interrupted_period_clocks(revision, speed_mode, self.period_timer)
+        } else {
+            0
+        };
         self.period_timer =
             pulse_timer_reload_preserving_trigger_phase(period_value, self.period_timer);
         self.trigger_delay_t_cycles = cgb_pulse_trigger_delay_t_cycles(
             console_model,
+            revision,
             speed_mode,
             was_active,
-            self.power_on_phase,
+            self.power_on_clock_phase,
         );
+        if revision.is_cgb_c_or_older() {
+            // The period timer keeps the generator phase from here on.
+            self.power_on_clock_phase = 0;
+        }
         self.envelope.reload(next_step_clocks_envelope);
         self.runtime.trigger();
         if self.runtime.active && !was_active {
@@ -246,13 +265,21 @@ impl PulseChannelState {
         }
 
         if self.first_trigger_after_power_on_pending {
-            self.power_on_phase =
-                (self.power_on_phase + 1) & super::super::common::CGB_PULSE_POWER_ON_PHASE_MASK;
+            if clock_period_timer {
+                self.power_on_clock_phase =
+                    (self.power_on_clock_phase + 1) & CGB_PULSE_GENERATOR_PHASE_MASK;
+            }
             return;
         }
 
         if self.trigger_delay_t_cycles > 0 {
             self.trigger_delay_t_cycles -= 1;
+            if clock_period_timer && self.interrupted_period_clocks > 0 {
+                self.interrupted_period_clocks -= 1;
+                if self.interrupted_period_clocks == 0 {
+                    self.advance_duty_step();
+                }
+            }
             return;
         }
 
@@ -270,14 +297,18 @@ impl PulseChannelState {
 
         if self.period_timer == 0 {
             self.period_timer = pulse_timer_reload(period_value);
-            self.duty_step = (self.duty_step + 1) & PULSE_DUTY_STEP_MASK;
-            if let Some(pending_duty) = self.pending_duty.take() {
-                self.duty = pending_duty;
-            }
-            self.suppress_initial_trigger_output = false;
+            self.advance_duty_step();
             self.just_sampled = true;
             self.just_sampled_reload_clocks_remaining = 3;
         }
+    }
+
+    fn advance_duty_step(&mut self) {
+        self.duty_step = (self.duty_step + 1) & PULSE_DUTY_STEP_MASK;
+        if let Some(pending_duty) = self.pending_duty.take() {
+            self.duty = pending_duty;
+        }
+        self.suppress_initial_trigger_output = false;
     }
 
     pub(in crate::apu) fn clock_length(&mut self) {
