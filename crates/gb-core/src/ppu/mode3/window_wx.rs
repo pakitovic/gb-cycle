@@ -552,11 +552,20 @@ impl Ppu {
     }
 
     /// Clearing `LCDC.5` while the CGB family is still activating the window ends the activation at once: the background goes on with the pixels that it had already fetched, and Mode `3` only keeps the dots already lost.
+    #[inline]
     pub(in crate::ppu) fn maybe_cancel_cgb_window_activation(&mut self) {
-        let state = &mut self.runtime.bg_pipeline_state;
-        if state.cgb_window_activation_background.is_none() {
-            return;
+        if self
+            .runtime
+            .bg_pipeline_state
+            .cgb_window_activation_background
+            .is_some()
+        {
+            self.cancel_cgb_window_activation_if_disabled();
         }
+    }
+
+    fn cancel_cgb_window_activation_if_disabled(&mut self) {
+        let state = &mut self.runtime.bg_pipeline_state;
         if state.window_activation_transfer_x != Some(state.current_transfer_x) {
             state.cgb_window_activation_background = None;
             return;
@@ -593,6 +602,11 @@ impl Ppu {
     }
 
     fn window_start_decision(&self, transfer_dot: Mode3TransferDot) -> PpuMode3WindowStartDecision {
+        // Until `WY` or `WX = 0` has matched there is nothing to start, whatever the other comparators see.
+        let state = &self.runtime.bg_pipeline_state;
+        if !state.window_wy_latch && state.window_wx0_match != Some(true) {
+            return PpuMode3WindowStartDecision::NotReady;
+        }
         self.mode3_window_policy()
             .start_decision_after_transfer_dot(
                 transfer_dot,

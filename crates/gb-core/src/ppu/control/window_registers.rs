@@ -39,8 +39,10 @@ const WINDOW_LIVE_WY_FIRST_DOT: u16 = 3;
 
 impl Ppu {
     /// Tells the PPU about the write that the CPU is performing, so that the window comparators can see it before it commits. The value only holds for the next dot.
+    #[inline]
     pub(crate) fn set_announced_cpu_write(&mut self, write: Option<CpuAnnouncedWrite>) {
-        self.runtime.window_state.announced_cpu_write = write;
+        self.runtime.window_state.announced_window_write =
+            write.and_then(AnnouncedWindowWrite::from_cpu_write);
     }
 
     fn window_comparator_leads(&self) -> WindowComparatorLeads {
@@ -63,11 +65,18 @@ impl Ppu {
         }
     }
 
-    fn register_with_announced_write(&self, register: PpuRegister, committed: u8, lead: u8) -> u8 {
-        match self.runtime.window_state.announced_cpu_write {
+    /// `lead` is only evaluated when a write to one of the window registers is in progress, which is rare.
+    #[inline]
+    fn register_with_announced_write(
+        &self,
+        register: PpuRegister,
+        committed: u8,
+        lead: impl FnOnce(WindowComparatorLeads) -> u8,
+    ) -> u8 {
+        match self.runtime.window_state.announced_window_write {
             Some(write)
-                if write.t_cycles_to_commit <= lead
-                    && PpuRegister::from_address(write.address) == Some(register) =>
+                if write.register == register
+                    && write.t_cycles_to_commit <= lead(self.window_comparator_leads()) =>
             {
                 write.value
             }
@@ -77,27 +86,24 @@ impl Ppu {
 
     /// `LCDC.5` as the window comparators see it on this dot.
     pub(in crate::ppu) fn window_comparator_enabled(&self) -> bool {
-        let lead = self.window_comparator_leads().enable;
-        self.register_with_announced_write(PpuRegister::Lcdc, self.lcdc, lead)
+        self.register_with_announced_write(PpuRegister::Lcdc, self.lcdc, |leads| leads.enable)
             & LCDC_WINDOW_ENABLE_BIT
             != 0
     }
 
     /// `WX` as the window comparators see it on this dot.
     pub(in crate::ppu) fn window_comparator_wx(&self) -> u8 {
-        let lead = self.window_comparator_leads().wx;
-        self.register_with_announced_write(PpuRegister::Wx, self.wx, lead)
+        self.register_with_announced_write(PpuRegister::Wx, self.wx, |leads| leads.wx)
     }
 
     fn window_frame_latch_wy(&self) -> u8 {
-        let lead = self.window_comparator_leads().wy_frame_latch;
-        self.register_with_announced_write(PpuRegister::Wy, self.wy, lead)
+        self.register_with_announced_write(PpuRegister::Wy, self.wy, |leads| leads.wy_frame_latch)
     }
 
     /// `WY` as the comparator of the current line sees it on this dot. At normal speed the CGB family sees a write two dots after the commit.
     fn window_live_wy(&self) -> u8 {
         match self.window_comparator_leads().live_wy {
-            Some(lead) => self.register_with_announced_write(PpuRegister::Wy, self.wy, lead),
+            Some(lead) => self.register_with_announced_write(PpuRegister::Wy, self.wy, |_| lead),
             None => self.runtime.window_state.wy_history[1],
         }
     }
@@ -106,13 +112,17 @@ impl Ppu {
     ///
     /// A match with `LCDC.5` set on any dot of a visible line keeps the window available for the rest of the frame, whatever `WY` holds later.
     pub(in crate::ppu) fn advance_window_wy_comparators(&mut self) {
-        self.advance_window_frame_latch();
+        // The frame latch only acts next to the line boundaries.
+        if self.line_dot < WINDOW_LIVE_WY_FIRST_DOT
+            || self.line_dot >= WINDOW_FRAME_LATCH_CURRENT_LINE_DOT
+        {
+            self.advance_window_frame_latch();
+        }
         if self.ly < VISIBLE_SCANLINES {
-            let speed_delay = u16::from(self.runtime.stat_state.cpu_double_speed);
-            let live_dots =
-                WINDOW_LIVE_WY_FIRST_DOT..WINDOW_FRAME_LATCH_CURRENT_LINE_DOT + speed_delay;
-            if live_dots.contains(&self.line_dot)
+            // A match that is already latched has nothing to add, and most lines never match, so the cheap comparisons go first.
+            if !self.runtime.window_state.wy_triggered
                 && self.window_live_wy() == self.ly
+                && self.window_live_wy_dot()
                 && self.window_comparator_enabled()
             {
                 self.runtime.window_state.wy_triggered = true;
@@ -121,6 +131,13 @@ impl Ppu {
         }
         let [previous_dot, _] = self.runtime.window_state.wy_history;
         self.runtime.window_state.wy_history = [self.wy, previous_dot];
+    }
+
+    /// Whether the live `WY` comparison runs on this dot. The frame latch takes over at the end of the line.
+    fn window_live_wy_dot(&self) -> bool {
+        let speed_delay = u16::from(self.runtime.stat_state.cpu_double_speed);
+        (WINDOW_LIVE_WY_FIRST_DOT..WINDOW_FRAME_LATCH_CURRENT_LINE_DOT + speed_delay)
+            .contains(&self.line_dot)
     }
 
     /// The last two comparisons of a line see a write earlier than the live one: `WY` against the current line, and then against the next one.
