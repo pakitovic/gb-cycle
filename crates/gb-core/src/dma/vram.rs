@@ -122,6 +122,7 @@ impl VramDmaState {
 pub(crate) enum VramDmaHBlankWindow {
     #[default]
     None,
+    /// Mode 0 of a disabled LCD. It lasts until the first mode 3 after the LCD is enabled.
     LcdDisabled,
     VisibleHBlank {
         ly: u8,
@@ -135,8 +136,12 @@ impl VramDmaHBlankWindow {
         line_dot: u16,
         mode0_start_dot: u16,
         speed_mode: CgbSpeedMode,
+        lcd_restart_first_line: bool,
     ) -> Self {
-        if !ppu.is_lcd_enabled() {
+        let startup_mode0 = lcd_restart_first_line
+            && line_dot < mode0_start_dot
+            && matches!(ppu.mode(), PpuAccessMode::HBlank);
+        if !ppu.is_lcd_enabled() || startup_mode0 {
             return Self::LcdDisabled;
         }
         let (opening_delay, close_dot) = match speed_mode {
@@ -166,6 +171,15 @@ impl VramDmaHBlankWindow {
 
     const fn is_open(self) -> bool {
         !matches!(self, Self::None)
+    }
+
+    /// Whether mode 0 starts here after `previous`. Disabling the LCD inside an HBlank only extends it.
+    fn opens_after(self, previous: Self) -> bool {
+        match self {
+            Self::None => false,
+            Self::LcdDisabled => !previous.is_open(),
+            Self::VisibleHBlank { .. } => self != previous,
+        }
     }
 }
 
@@ -404,7 +418,7 @@ impl DmaController {
             }
         }
 
-        let opened = window.is_open() && window != self.vram_dma_last_served_window;
+        let opened = window.opens_after(self.vram_dma_last_served_window);
         self.vram_dma_last_served_window = window;
         let copying = std::mem::take(&mut runtime.copied_byte)
             || runtime.burst.is_some_and(VramDmaBurst::copies_later);
