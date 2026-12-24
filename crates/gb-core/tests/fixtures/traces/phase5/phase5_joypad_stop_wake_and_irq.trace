@@ -388,5 +388,5 @@ seq=386 subsystem=joypad level=trace message="t_cycle=16 phase=interrupt_aggrega
 seq=387 subsystem=interrupts level=trace message="t_cycle=16 phase=interrupt_aggregation console_model=GameBoy status=Ready if=0xF0 ie=0x10"
 seq=388 subsystem=scheduler level=trace message="t_cycle=16 phase=cpu_wake_interrupt_evaluation"
 seq=389 subsystem=joypad level=trace message="t_cycle=16 phase=cpu_wake_interrupt_evaluation console_model=GameBoy status=Ready p1=0xDE selection_bits=0x10 pressed_mask=0x10 visible_low_nibble=0xE interrupt_request_pending=false stop_wake_pending=false"
-seq=390 subsystem=interrupts level=trace message="t_cycle=16 phase=cpu_wake_interrupt_evaluation console_model=GameBoy status=Ready if=0xE0 ie=0x10"
+seq=390 subsystem=interrupts level=trace message="t_cycle=16 phase=cpu_wake_interrupt_evaluation console_model=GameBoy status=Ready if=0xF0 ie=0x10"
 seq=391 subsystem=cpu level=trace message="t_cycle=16 phase=cpu_wake_interrupt_evaluation console_model=GameBoy status=Ready pc=0x0104 execution_state=ServiceInterrupt { source: Joypad, step: 0, t_cycle: 0 } current_opcode=None ime=false delayed_ime_enable=false last_bus_activity=opcode_fetch@0x0103=0x00 last_address_event=read+inc@0x0103->0x0104"

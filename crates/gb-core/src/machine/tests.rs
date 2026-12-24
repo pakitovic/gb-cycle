@@ -1392,6 +1392,47 @@ fn save_state_hardening_preserves_cpu_mid_instruction_halt_and_ime_states() {
     assert_save_state_restores_continuation(halted, "CPU HALT", 31, 113);
 }
 
+/// A state from a version that cleared `IF` when the dispatch began.
+#[test]
+fn save_state_restore_completes_a_dispatch_whose_if_bit_was_already_cleared() {
+    for dispatch_t_cycles in [0, 7, 17] {
+        let mut machine = Machine::new(
+            MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
+        );
+        machine
+            .load_cartridge(build_test_rom(&[
+                0xFB, // ei
+                0x00, // nop
+                0x18, 0xFE, // jr .
+            ]))
+            .expect("NoMBC test ROM should load");
+        machine.write_bus(0xFFFF, 0x04);
+        machine.write_bus(0xFF0F, 0x04);
+        step_until(&mut machine, 64, "timer dispatch", |machine| {
+            matches!(
+                machine.cpu().execution_state(),
+                CpuExecutionState::ServiceInterrupt { .. }
+            )
+        });
+        for _ in 0..dispatch_t_cycles {
+            let _ = machine.step_t_cycle();
+        }
+
+        machine.cpu.forget_dispatch_interrupt_enable_for_test();
+        machine.interrupts.clear(crate::InterruptSource::Timer);
+        let old_state = machine.capture_save_state();
+        machine
+            .restore_save_state(&old_state)
+            .expect("the state should restore into its own machine");
+        for _ in dispatch_t_cycles..20 {
+            let _ = machine.step_t_cycle();
+        }
+
+        assert_eq!(machine.cpu().registers().pc, 0x0050);
+        assert_eq!(machine.read_bus(0xFF0F), 0xE0);
+    }
+}
+
 #[test]
 fn save_state_hardening_preserves_mode3_window_fifo_and_obj_state() {
     let mut machine = Machine::new(

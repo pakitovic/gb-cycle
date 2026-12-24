@@ -77,16 +77,13 @@ fn tick_cpu(
         },
         CpuExternalOperation::StopWakeLineAsserted => Some(0),
         CpuExternalOperation::CgbSpeedSwitchPrepared => Some(0),
-        CpuExternalOperation::AcknowledgeInterrupt { source }
-        | CpuExternalOperation::CompleteInterruptAcknowledge { source } => {
+        CpuExternalOperation::DispatchInterruptFlags => match &interrupts {
+            Some(ic) => Some(ic.read_if()),
+            None => Some(0),
+        },
+        CpuExternalOperation::CompleteInterruptAcknowledge { source } => {
             if let Some(ic) = &mut interrupts {
                 ic.clear(source);
-            }
-            None
-        }
-        CpuExternalOperation::RequestInterrupt { source } => {
-            if let Some(ic) = &mut interrupts {
-                ic.request(source);
             }
             None
         }

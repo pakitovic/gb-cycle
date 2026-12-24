@@ -12,6 +12,9 @@ const INTERRUPT_SERVICE_STEP_PREPARE_STACK_PUSH: u8 = 2;
 const INTERRUPT_SERVICE_STEP_PUSH_PC_HIGH: u8 = 3;
 const INTERRUPT_SERVICE_STEP_PUSH_PC_LOW_AND_COMMIT_VECTOR: u8 = 4;
 
+/// Where the CPU continues when the pushes of a dispatch leave no enabled request.
+const CANCELLED_DISPATCH_VECTOR: u16 = 0x0000;
+
 const STOP_WAKE_BUGGED_INTERRUPT_STEP_INTERNAL_0: u8 = 0;
 const STOP_WAKE_BUGGED_INTERRUPT_STEP_INTERNAL_1: u8 = 1;
 const STOP_WAKE_BUGGED_INTERRUPT_STEP_PREPARE_STACK_PUSH: u8 = 2;
@@ -140,26 +143,21 @@ impl CpuCore {
         self.accept_pending_interrupt(interrupts);
     }
 
+    /// Starts a dispatch for a request that `IF` only receives later in this T-cycle.
     pub(crate) fn evaluate_current_cycle_interrupt_requests(
         &mut self,
-        interrupts: &mut InterruptController,
+        interrupts: &InterruptController,
         current_cycle_request_mask: u8,
-    ) -> Option<InterruptSource> {
+    ) {
         if current_cycle_request_mask == 0 || !self.ime() || !self.can_accept_interrupt() {
-            return None;
+            return;
         }
 
         let pending_mask =
             interrupts.pending_mask() | (interrupts.read_ie() & current_cycle_request_mask);
-        let source = InterruptSource::highest_priority_from_mask(pending_mask)?;
-
-        // If the source was already present in IF, acknowledge it here. If it
-        // only exists as a same-cycle producer request, the machine scheduler
-        // will consume that queued request so the later aggregation phase does
-        // not re-assert a bit that the CPU has already accepted.
-        interrupts.clear(source);
-        self.begin_interrupt_service(source);
-        Some(source)
+        if let Some(source) = InterruptSource::highest_priority_from_mask(pending_mask) {
+            self.begin_interrupt_service(source);
+        }
     }
 
     pub(super) fn finish_and_request_halt(&mut self) {
@@ -262,6 +260,18 @@ impl CpuCore {
         }
     }
 
+    /// The accepted source of a dispatch that has not read `IE` for its vector yet. Its `IF` bit is still set.
+    pub(crate) fn dispatch_awaiting_vector_selection(&self) -> Option<InterruptSource> {
+        match self.execution_state {
+            CpuExecutionState::ServiceInterrupt { source, .. }
+                if self.dispatch_interrupt_enable.is_none() =>
+            {
+                Some(source)
+            }
+            _ => None,
+        }
+    }
+
     fn finish_interrupt_service(&mut self) {
         self.clear_in_flight_instruction_state();
         self.execution_state = CpuExecutionState::fetch_opcode();
@@ -283,34 +293,34 @@ impl CpuCore {
             }
             INTERRUPT_SERVICE_STEP_PUSH_PC_HIGH => {
                 self.push_pc_high_at_sp(bus_operation);
-                // Hardware only reads `IE & IF` for the vector after this push, so a request of higher priority that arrives during the dispatch takes it over, and a push into `IE` can cancel or retarget it. The accepted source was already acknowledged in `IF` when the service began.
-                let pending_mask = self.current_pending_interrupt_mask(bus_operation);
-                let current_ie = self.current_interrupt_enable_mask(bus_operation);
-                let candidate_mask = pending_mask | (current_ie & source.mask());
-
-                if let Some(next_source) =
-                    InterruptSource::highest_priority_from_mask(candidate_mask)
-                {
-                    if next_source != source {
-                        self.request_interrupt(source, bus_operation);
-                        self.acknowledge_interrupt(next_source, bus_operation);
-                    }
-                    self.advance_interrupt_service(
-                        next_source,
-                        INTERRUPT_SERVICE_STEP_PUSH_PC_LOW_AND_COMMIT_VECTOR,
-                    );
-                } else {
-                    self.request_interrupt(source, bus_operation);
-                    self.registers.pc = 0x0000;
-                    self.finish_interrupt_service();
-                }
+                // A push into `IE` still counts here, but the lower-byte push comes too late.
+                self.dispatch_interrupt_enable =
+                    Some(self.current_interrupt_enable_mask(bus_operation));
+                self.advance_interrupt_service(
+                    source,
+                    INTERRUPT_SERVICE_STEP_PUSH_PC_LOW_AND_COMMIT_VECTOR,
+                );
             }
             INTERRUPT_SERVICE_STEP_PUSH_PC_LOW_AND_COMMIT_VECTOR => {
+                // `IF` is sampled one M-cycle after `IE`, just before the lower-byte push can overwrite it.
+                let requested = bus_operation(CpuExternalOperation::DispatchInterruptFlags)
+                    .unwrap_or(source.mask());
+                let enabled = self
+                    .dispatch_interrupt_enable
+                    .take()
+                    .unwrap_or(source.mask());
                 self.push_latched_low_with_decremented_sp(bus_operation);
-                // Hardware clears the `IF` bit here, so a second request of the same source during the dispatch is lost (Gambatte `lycint152_lyc0irq_late_retrigger_2`).
-                let _ =
-                    bus_operation(CpuExternalOperation::CompleteInterruptAcknowledge { source });
-                self.registers.pc = source.vector();
+                self.registers.pc =
+                    match InterruptSource::highest_priority_from_mask(requested & enabled) {
+                        Some(taken) => {
+                            let _ =
+                                bus_operation(CpuExternalOperation::CompleteInterruptAcknowledge {
+                                    source: taken,
+                                });
+                            taken.vector()
+                        }
+                        None => CANCELLED_DISPATCH_VECTOR,
+                    };
                 self.finish_interrupt_service();
             }
             _ => self.advance_interrupt_service(source, step),
@@ -364,27 +374,8 @@ impl CpuCore {
             return;
         };
 
-        // Pan Docs documents the IF acknowledge at interrupt acceptance. The
-        // accepted source stays latched in ServiceInterrupt so IE@FFFF can
-        // still cancel or retarget later in the push sequence.
-        interrupts.clear(source);
+        // The `IF` bit stays set until the dispatch commits its vector.
         self.begin_interrupt_service(source);
-    }
-
-    fn request_interrupt(
-        &mut self,
-        source: InterruptSource,
-        bus_operation: &mut CpuExternalCallback<'_>,
-    ) {
-        let _ = bus_operation(CpuExternalOperation::RequestInterrupt { source });
-    }
-
-    fn acknowledge_interrupt(
-        &mut self,
-        source: InterruptSource,
-        bus_operation: &mut CpuExternalCallback<'_>,
-    ) {
-        let _ = bus_operation(CpuExternalOperation::AcknowledgeInterrupt { source });
     }
 
     pub(super) fn current_pending_interrupt_mask(

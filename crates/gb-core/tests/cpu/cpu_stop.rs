@@ -160,7 +160,7 @@ fn stop_wakes_from_the_selected_joypad_line_and_services_irq_later() {
     machine.write_bus(0xFF0F, 0x01);
     step_machine_t_cycles(&mut machine, 4);
 
-    assert_eq!(machine.read_bus(0xFF0F), 0xE0);
+    assert_eq!(machine.read_bus(0xFF0F), 0xE1);
     assert_eq!(
         machine.cpu().execution_state(),
         CpuExecutionState::ServiceInterrupt {
@@ -439,7 +439,7 @@ fn stop_wake_and_joypad_irq_remain_separate_ordered_events_on_the_same_input_cha
     assert_eq!(machine.read_bus(0xFF0F) & 0x10, 0x10);
 
     step_machine_t_cycles(&mut machine, 4);
-    assert_eq!(machine.read_bus(0xFF0F) & 0x10, 0x00);
+    assert_eq!(machine.read_bus(0xFF0F) & 0x10, 0x10);
     assert_eq!(
         machine.cpu().execution_state(),
         CpuExecutionState::ServiceInterrupt {

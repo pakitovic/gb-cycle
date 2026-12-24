@@ -20,7 +20,7 @@ fn ei_halt_with_a_pending_irq_services_once_and_returns_to_halt() {
     step_machine_t_cycles(&mut machine, 8);
 
     assert!(!machine.cpu().ime());
-    assert_eq!(machine.read_bus(0xFF0F), 0xE0);
+    assert_eq!(machine.read_bus(0xFF0F), 0xE1);
     assert_eq!(
         machine.cpu().execution_state(),
         CpuExecutionState::ServiceInterrupt {
@@ -81,7 +81,7 @@ fn ei_halt_followed_by_rst_still_returns_to_halt_before_executing_rst() {
         }
     );
     assert_eq!(machine.cpu().registers().pc, 0x0101);
-    assert_eq!(machine.read_bus(0xFF0F), 0xE0);
+    assert_eq!(machine.read_bus(0xFF0F), 0xE1);
 
     step_machine_t_cycles(&mut machine, 20);
 
@@ -127,7 +127,7 @@ fn halt_with_ime_enabled_wakes_on_a_later_irq_and_services_it() {
     machine.write_bus(0xFF0F, 0x01);
     step_machine_t_cycles(&mut machine, 1);
 
-    assert_eq!(machine.read_bus(0xFF0F), 0xE0);
+    assert_eq!(machine.read_bus(0xFF0F), 0xE1);
     assert_eq!(
         machine.cpu().execution_state(),
         CpuExecutionState::ServiceInterrupt {

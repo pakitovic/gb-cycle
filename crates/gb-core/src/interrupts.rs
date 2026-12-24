@@ -5,6 +5,9 @@ const INTERRUPT_REQUEST_MASK: u8 = 0x1F;
 const INTERRUPT_FLAG_FORCED_HIGH_BITS: u8 = 0xE0;
 /// T-cycles after a CGB-family dispatch clears an `IF` bit in which the clear still wins over a new timer or serial request of the same source. Gambatte `tc00_irq_late_retrigger_2` and `start_wait_trigger_int8_read_if_2` show one M-cycle more than on DMG.
 const CGB_ACKNOWLEDGE_HOLD_T_CYCLES: u64 = 4;
+/// T-cycles after the vector commit in which the acknowledge still wins over a Mode `0` STAT request. Gambatte `late_m0irq_retrigger_2` and `late_m0irq_retrigger_scx1_1` fix the last lost and the first kept T-cycle of both families.
+const DMG_MODE0_ACKNOWLEDGE_HOLD_T_CYCLES: u64 = 1;
+const CGB_MODE0_ACKNOWLEDGE_HOLD_T_CYCLES: u64 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum InterruptControllerStatus {
@@ -17,7 +20,7 @@ pub struct InterruptStartupState {
     pub interrupt_enable: u8,
 }
 
-/// Source whose `IF` bit a dispatch keeps clear, and the last T-cycle on which it does.
+/// The last dispatched source, and the last T-cycle on which its acknowledge still beats a new request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct AcknowledgeHold {
     source: InterruptSource,
@@ -161,7 +164,7 @@ impl InterruptController {
         self.interrupt_flags &= !source.mask();
     }
 
-    /// Clears the `IF` bit of a dispatched interrupt when the dispatch commits its vector. The clear wins over a timer or serial request raised on the same T-cycle, and the CGB family holds it for one more M-cycle.
+    /// Clears the `IF` bit of a dispatched interrupt when the dispatch commits its vector. The clear wins over a timer or serial request raised on the same T-cycle, and `acknowledge_hold` extends it.
     pub(crate) fn complete_acknowledge(
         &mut self,
         source: InterruptSource,
@@ -169,12 +172,25 @@ impl InterruptController {
     ) {
         self.clear(source);
         context.take_interrupt_request(source);
-        if self.console_model.is_cgb_family() {
-            self.acknowledge_hold = Some(AcknowledgeHold {
-                source,
-                last_t_cycle: TCycle::new(context.t_cycle().get() + CGB_ACKNOWLEDGE_HOLD_T_CYCLES),
-            });
-        }
+        let hold_t_cycles = match source {
+            InterruptSource::LcdStat if self.console_model.is_cgb_family() => {
+                CGB_MODE0_ACKNOWLEDGE_HOLD_T_CYCLES
+            }
+            InterruptSource::LcdStat => DMG_MODE0_ACKNOWLEDGE_HOLD_T_CYCLES,
+            _ if self.console_model.is_cgb_family() => CGB_ACKNOWLEDGE_HOLD_T_CYCLES,
+            _ => 0,
+        };
+        self.acknowledge_hold = Some(AcknowledgeHold {
+            source,
+            last_t_cycle: TCycle::new(context.t_cycle().get() + hold_t_cycles),
+        });
+    }
+
+    /// Whether a finished STAT dispatch still clears a Mode `0` request raised on `t_cycle`. The other STAT edges have their own order against the acknowledge.
+    pub(crate) fn holds_mode0_stat_request(&self, t_cycle: TCycle) -> bool {
+        self.acknowledge_hold.is_some_and(|hold| {
+            hold.source == InterruptSource::LcdStat && t_cycle <= hold.last_t_cycle
+        })
     }
 
     /// Drops a timer or serial request that a finished dispatch still holds clear.

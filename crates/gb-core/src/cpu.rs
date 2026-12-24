@@ -50,14 +50,10 @@ pub(crate) enum CpuExternalOperation {
     InterruptEnableMask,
     StopWakeLineAsserted,
     CgbSpeedSwitchPrepared,
-    AcknowledgeInterrupt {
-        source: InterruptSource,
-    },
-    /// The final acknowledge of a dispatch. Unlike `AcknowledgeInterrupt`, it also beats the line `153` `LYC=0` STAT edge of this same T-cycle.
+    /// The `IF` requests that a dispatch sees when it selects its vector.
+    DispatchInterruptFlags,
+    /// Clears the `IF` bit of the interrupt that a dispatch takes, when it commits the vector.
     CompleteInterruptAcknowledge {
-        source: InterruptSource,
-    },
-    RequestInterrupt {
         source: InterruptSource,
     },
 }
@@ -238,6 +234,9 @@ pub struct CpuCore {
     halt_bug_window_t_cycles: u8,
     #[serde(default)]
     late_halt_bug_fetch: bool,
+    /// `IE` as an interrupt dispatch read it after the upper-byte `PC` push.
+    #[serde(default)]
+    dispatch_interrupt_enable: Option<u8>,
     #[serde(default)]
     prefetched_opcode: Option<CpuPrefetchedOpcode>,
     last_bus_activity: Option<CpuTraceBusActivity>,
@@ -262,6 +261,9 @@ pub struct CpuSaveState {
     halt_bug_window_t_cycles: u8,
     #[serde(default)]
     late_halt_bug_fetch: bool,
+    /// `IE` as an interrupt dispatch read it after the upper-byte `PC` push.
+    #[serde(default)]
+    dispatch_interrupt_enable: Option<u8>,
     #[serde(default)]
     prefetched_opcode: Option<CpuPrefetchedOpcode>,
     last_bus_activity: Option<CpuTraceBusActivity>,
@@ -290,6 +292,7 @@ impl CpuCore {
             halt_idle_t_cycle: self.halt_idle_t_cycle,
             halt_bug_window_t_cycles: self.halt_bug_window_t_cycles,
             late_halt_bug_fetch: self.late_halt_bug_fetch,
+            dispatch_interrupt_enable: self.dispatch_interrupt_enable,
             prefetched_opcode: self.prefetched_opcode,
             last_bus_activity: self.last_bus_activity,
             last_address_event: self.last_address_event,
@@ -310,6 +313,7 @@ impl CpuCore {
         self.halt_idle_t_cycle = state.halt_idle_t_cycle;
         self.halt_bug_window_t_cycles = state.halt_bug_window_t_cycles;
         self.late_halt_bug_fetch = state.late_halt_bug_fetch;
+        self.dispatch_interrupt_enable = state.dispatch_interrupt_enable;
         self.prefetched_opcode = state.prefetched_opcode;
         self.last_bus_activity = state.last_bus_activity;
         self.last_address_event = state.last_address_event;
