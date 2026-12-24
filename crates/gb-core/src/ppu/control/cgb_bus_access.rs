@@ -6,6 +6,9 @@ const CGB_NORMAL_SPEED_VRAM_LOCK_DELAY_DOTS: u16 = 2;
 const CGB_DOUBLE_SPEED_OAM_SCAN_PRE_LOCK_DOTS: u16 = 1;
 /// First dot without palette access, counted from the start of the VRAM lock delay.
 const CGB_PALETTE_LOCK_DELAY_DOTS: u16 = 2;
+/// Dots that palette data stays locked after VRAM unlocks at the end of Mode `3`.
+const CGB_NORMAL_SPEED_PALETTE_UNLOCK_DELAY_DOTS: u16 = 4;
+const CGB_DOUBLE_SPEED_PALETTE_UNLOCK_DELAY_DOTS: u16 = 2;
 /// Line `0` after an LCD enable has no OAM scan, and Mode `3` locks OAM writes one dot before it locks OAM reads.
 const CGB_RESTART_LINE_OAM_WRITE_PRE_LOCK_DOTS: u16 = 1;
 
@@ -27,19 +30,27 @@ impl Ppu {
         }
     }
 
-    /// Palette data locks one dot after VRAM (Gambatte `cgbpal_read_m3start_*`, `cgbpal_write_m3start_*`).
+    /// Palette data locks one dot after VRAM and unlocks later than it, for reads and writes alike (Gambatte `cgbpal_*m3start_*`, `cgbpal_m3end_*`).
     pub(in crate::ppu) fn cgb_palette_access_mode(&self) -> PpuAccessMode {
         let mode = self.cgb_vram_access_mode();
-        let lock_dot = if self.runtime.stat_state.cpu_double_speed {
-            MODE2_DOTS + CGB_PALETTE_LOCK_DELAY_DOTS
+        let (lock_dot, unlock_delay) = if self.runtime.stat_state.cpu_double_speed {
+            (
+                MODE2_DOTS + CGB_PALETTE_LOCK_DELAY_DOTS,
+                CGB_DOUBLE_SPEED_PALETTE_UNLOCK_DELAY_DOTS,
+            )
         } else {
-            MODE2_DOTS + CGB_NORMAL_SPEED_VRAM_LOCK_DELAY_DOTS + CGB_PALETTE_LOCK_DELAY_DOTS
+            (
+                MODE2_DOTS + CGB_NORMAL_SPEED_VRAM_LOCK_DELAY_DOTS + CGB_PALETTE_LOCK_DELAY_DOTS,
+                CGB_NORMAL_SPEED_PALETTE_UNLOCK_DELAY_DOTS,
+            )
         };
 
-        if mode == PpuAccessMode::Drawing && self.line_dot < lock_dot {
-            PpuAccessMode::OamScan
-        } else {
-            mode
+        match mode {
+            PpuAccessMode::Drawing if self.line_dot < lock_dot => PpuAccessMode::OamScan,
+            PpuAccessMode::HBlank if self.cgb_was_drawing_dots_ago(unlock_delay) => {
+                PpuAccessMode::Drawing
+            }
+            _ => mode,
         }
     }
 
@@ -54,8 +65,7 @@ impl Ppu {
         let mode0_read_unlock_pending = late_revision
             && !self.runtime.stat_state.cpu_double_speed
             && mode == PpuAccessMode::HBlank
-            && self.line_dot >= 2
-            && self.access_mode_for_line_dot(self.line_dot - 2) == PpuAccessMode::Drawing;
+            && self.cgb_was_drawing_dots_ago(1);
 
         if mode0_read_unlock_pending {
             PpuAccessMode::Drawing
@@ -88,6 +98,13 @@ impl Ppu {
 
     fn cgb_observed_access_mode(&self) -> PpuAccessMode {
         self.access_mode_for_line_dot(self.line_dot.saturating_sub(1))
+    }
+
+    /// Whether the mode a CPU access observes was Mode `3` the given number of dots earlier on this line.
+    fn cgb_was_drawing_dots_ago(&self, dots: u16) -> bool {
+        self.line_dot
+            .checked_sub(dots + 1)
+            .is_some_and(|dot| self.access_mode_for_line_dot(dot) == PpuAccessMode::Drawing)
     }
 
     fn cgb_next_line_oam_scan_pre_lock_active(&self) -> bool {
