@@ -160,7 +160,7 @@ jobs:
           VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
-          git add Cargo.lock crates/*/Cargo.toml
+          git add Cargo.lock crates/*/Cargo.toml crates/gb-desktop/macos/Info.plist
           git commit -m "chore(release): bump crates to ${VERSION}"
 
       - name: Push release branch
