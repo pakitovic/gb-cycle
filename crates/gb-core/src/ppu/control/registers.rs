@@ -39,18 +39,6 @@ impl Ppu {
         )
     }
 
-    pub(in crate::ppu) fn current_mode3_live_background_refetch_context(
-        &self,
-    ) -> PpuMode3LiveBackgroundRefetchContext {
-        PpuMode3LiveBackgroundRefetchContext::new(
-            self.current_mmio_visible_registers(),
-            self.ly,
-            self.current_window_line_counter(),
-            self.runtime.last_unsigned_tile_data_low_fetch,
-            self.runtime.last_unsigned_tile_data_high_fetch,
-        )
-    }
-
     pub(in crate::ppu) fn set_mode3_register_latches(&mut self, latches: PpuMode3RegisterLatches) {
         self.runtime.visible_registers = latches.visible();
         self.runtime.pipeline_registers = latches.pipeline();
@@ -78,11 +66,6 @@ impl Ppu {
         self.runtime.visible_registers = self.current_mmio_visible_registers();
     }
 
-    #[cfg(test)]
-    pub(in crate::ppu) fn sync_pipeline_registers(&mut self) {
-        self.runtime.pipeline_registers = self.runtime.visible_registers;
-    }
-
     pub(in crate::ppu) fn read_lcdc(&self) -> u8 {
         self.lcdc
     }
@@ -90,7 +73,7 @@ impl Ppu {
     pub(in crate::ppu) fn write_lcdc(&mut self, value: u8, source: PpuRegisterWriteSource) {
         let was_lcd_enabled = self.is_lcd_enabled() || self.lcd_enable_pending_delay_tcycles != 0;
         self.lcdc = value;
-        self.record_cgb_fetch_register_write();
+        self.record_bg_fetch_register_write();
         self.runtime.startup_mode_latch = None;
 
         match (was_lcd_enabled, value & LCDC_ENABLE_BIT != 0) {
@@ -163,22 +146,23 @@ impl Ppu {
     }
 
     pub(in crate::ppu) fn write_stat(&mut self, value: u8) {
-        self.stat_interrupt_enable = value & STAT_WRITABLE_ENABLE_MASK;
+        let previous_enable = std::mem::replace(
+            &mut self.stat_interrupt_enable,
+            value & STAT_WRITABLE_ENABLE_MASK,
+        );
+        // On DMG the Mode `2` source of line `0` rises after the line starts. A write that swaps the `LYC` source for it on the first dot leaves the STAT line low in between, so Mode `2` makes a new edge (Gambatte `lyc0_late_m2enable_lycdisable_2`).
+        if self.console_model.is_dmg_family()
+            && self.ly == 0
+            && previous_enable & STAT_MODE2_INTERRUPT_ENABLE_BIT == 0
+            && self.stat_interrupt_enable & STAT_LYC_INTERRUPT_ENABLE_BIT == 0
+            && self.mode2_stat_write_irq_source()
+        {
+            self.runtime.stat_state.irq_line = false;
+        }
         if self.cancel_obsolete_line_153_lyc0_stat_irq_pretrigger() {
             self.runtime.stat_state.irq_line = false;
         }
         let quirk_active = self.stat_write_quirk_active_for_write();
-        self.runtime
-            .stat_state
-            .dmg_stat_write_quirk_blocks_line153_lyc0 = false;
-        if quirk_active
-            && self.console_model.is_dmg_family()
-            && self.current_access_mode() == PpuAccessMode::VBlank
-        {
-            self.runtime
-                .stat_state
-                .dmg_stat_write_quirk_blocks_line153_lyc0 = true;
-        }
         let ordinary_line = self.ordinary_stat_irq_line();
         let new_line = ordinary_line || quirk_active;
         let write_requests_ordinary_edge = ordinary_line

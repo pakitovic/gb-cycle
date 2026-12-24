@@ -91,6 +91,16 @@ impl Ppu {
             != 0
     }
 
+    /// Whether `LCDC.1` lets the DMG object fetcher run on this dot. Clearing the bit stops it as early as the window comparators see `LCDC.5`.
+    pub(in crate::ppu) fn dmg_object_fetch_enabled(&self) -> bool {
+        let visible = self.mode3_register_latches().visible();
+        visible.obj_enabled()
+            && self.register_with_announced_write(PpuRegister::Lcdc, visible.lcdc, |leads| {
+                leads.enable
+            }) & LCDC_OBJ_ENABLE_BIT
+                != 0
+    }
+
     /// `WX` as the window comparators see it on this dot.
     pub(in crate::ppu) fn window_comparator_wx(&self) -> u8 {
         self.register_with_announced_write(PpuRegister::Wx, self.wx, |leads| leads.wx)

@@ -293,13 +293,6 @@ fn previsible_wx_onset_glitch_repaint_updates_recent_panel_history_while_forced_
     ppu.current_scanline_mixed_pixels[3] = MixedPixel::background(1);
     ppu.current_scanline_pixels[3] = 1;
     ppu.framebuffer[3] = 1;
-    ppu.dmg_panel_live_write_state
-        .recent_panel_dots
-        .push_back(PpuRecentPanelDot {
-            visible_x: 3,
-            pixel: MixedPixel::background(1),
-            dmg_bg_forced_white: true,
-        });
     ppu.bg_pipeline_state
         .dmg_window_restart
         .pending_previsible_wx_onset_glitch = Some(3);
@@ -317,14 +310,6 @@ fn previsible_wx_onset_glitch_repaint_updates_recent_panel_history_while_forced_
     );
     assert_eq!(ppu.current_scanline_pixels[3], 0);
     assert_eq!(ppu.framebuffer[3], 0);
-    assert_eq!(
-        ppu.dmg_panel_live_write_state.recent_panel_dots[0],
-        PpuRecentPanelDot {
-            visible_x: 3,
-            pixel: MixedPixel::background(0),
-            dmg_bg_forced_white: false,
-        }
-    );
 }
 
 #[test]

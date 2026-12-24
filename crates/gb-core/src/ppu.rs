@@ -23,7 +23,6 @@ pub(crate) use self::compat_palettes::{
     CgbBootPaletteSearch, cgb_boot_palette_index_and_flags, cgb_boot_palette_search,
 };
 use self::helpers::*;
-use self::palette_conflicts::*;
 pub use self::snapshot::{
     PpuBgCachedSliceOriginSnapshot, PpuBgFifoCachedPixelSnapshot, PpuBgPushDispositionSnapshot,
     PpuBgStartupContinuationSliceSnapshot, PpuBgStartupFetchSeamSnapshot,
@@ -101,12 +100,6 @@ const MODE3_BG_FETCH_PRIMING_DOTS: u16 = 12;
 const OBJ_FETCH_MAX_ALIGNMENT_STALL_DOTS: u8 = 5;
 const MODE3_FIFO_BACKED_HIDDEN_TRANSFER_START_DOT: u16 = MODE3_BG_FETCH_PRIMING_DOTS - 4;
 const MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT: u16 = MODE3_BG_FETCH_PRIMING_DOTS - 8;
-/// The BG/window fetcher runs ahead of hardware (`MODE3-FETCHER-LEAD` in docs/TODO.md), so a register write still reaches a tile index that was read up to this many dots earlier. DMG `LCDC.5` / `LCDC.6` against a window tile.
-const DMG_WINDOW_FETCH_LEAD_DOTS: u16 = 4;
-/// Same lead for a double-speed `SCX` write against a background tile.
-const DOUBLE_SPEED_SCX_FETCH_LEAD_DOTS: u16 = 2;
-/// Same lead for the two background tiles fetched before the first pixel, which are further ahead.
-const DOUBLE_SPEED_SCX_STARTUP_FETCH_LEAD_DOTS: u16 = 7;
 /// Mode `3` dot that checks `LCDC.5` to start the line inside a window that matched `WX = 166` on the previous one.
 const MODE3_WINDOW_CARRY_SAMPLE_DOT: u16 = 4;
 const MODE3_INITIAL_SCX_CAPTURE_DOT: u16 = MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT - 1;
@@ -115,12 +108,10 @@ const MODE3_ABSTRACT_SOURCE_WINDOW_DOTS: u8 =
 const MODE3_ABSTRACT_PREVISIBLE_TRANSFER_DOTS: u8 =
     (MODE3_FIFO_BACKED_HIDDEN_TRANSFER_START_DOT - MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT) as u8;
 const MODE0_START_DOT: u16 = MODE2_DOTS + MODE3_BASELINE_DOTS;
-const DMG_PALETTE_RETROACTIVE_PIXELS: usize = 4;
-/// Dots by which the modeled pixel pipeline runs ahead of the palette lookup on the CGB family, so a palette write still reaches the pixels output within them.
-const CGB_PALETTE_WRITE_LEAD_DOTS: usize = 4;
+/// Dots by which the modeled pixel pipeline runs ahead of the palette lookup, so a palette write still reaches the pixels output within them.
+const PALETTE_WRITE_LEAD_DOTS: usize = 4;
 /// The modeled pipeline outputs pixels this many dots ahead of the point where CGB hardware running DMG software applies `LCDC.0`.
 const CGB_LCDC_BG_ENABLE_LEAD_DOTS: usize = 2;
-const DMG_PALETTE_RETROACTIVE_DOT_HISTORY: usize = DMG_PALETTE_RETROACTIVE_PIXELS + 1;
 const OAM_ENTRY_BYTES: usize = 4;
 const OAM_SPRITE_COUNT: u8 = 40;
 const MODE2_T_CYCLES_PER_OAM_ENTRY: u16 = 2;
@@ -519,12 +510,6 @@ pub struct PpuPanelState {
     current_scanline_bg_dot_contexts: [Option<PpuRecentBgDotContext>; SCREEN_WIDTH],
     #[serde(with = "serde_big_array::BigArray")]
     current_scanline_dmg_bg_forced_white: [bool; SCREEN_WIDTH],
-    #[serde(with = "serde_big_array::BigArray")]
-    previous_scanline_mixed_pixels: [MixedPixel; SCREEN_WIDTH],
-    #[serde(with = "serde_big_array::BigArray")]
-    previous_scanline_dmg_bg_forced_white: [bool; SCREEN_WIDTH],
-    previous_scanline_ly: Option<u8>,
-    pending_dmg_window_lcdc4_output_repaint: Option<BgTileDataSelect>,
     framebuffer: Vec<u8>,
     #[serde(default = "default_framebuffer_rgb555")]
     framebuffer_rgb555: Vec<u16>,
@@ -546,10 +531,6 @@ impl Default for PpuPanelState {
             current_scanline_mixed_pixels: [MixedPixel::background(0); SCREEN_WIDTH],
             current_scanline_bg_dot_contexts: [None; SCREEN_WIDTH],
             current_scanline_dmg_bg_forced_white: [false; SCREEN_WIDTH],
-            previous_scanline_mixed_pixels: [MixedPixel::background(0); SCREEN_WIDTH],
-            previous_scanline_dmg_bg_forced_white: [false; SCREEN_WIDTH],
-            previous_scanline_ly: None,
-            pending_dmg_window_lcdc4_output_repaint: None,
             framebuffer: vec![0; FRAMEBUFFER_PIXELS],
             framebuffer_rgb555: vec![RGB555_WHITE; FRAMEBUFFER_PIXELS],
             framebuffer_layer_sources: vec![
@@ -574,9 +555,8 @@ fn default_framebuffer_rgb555() -> Vec<u16> {
 
 impl PpuPanelState {
     fn dynamic_payload_bytes(&self) -> usize {
-        self.dmg_panel_live_write_state
-            .dynamic_payload_bytes()
-            .saturating_add(self.framebuffer.len())
+        self.framebuffer
+            .len()
             .saturating_add(
                 self.framebuffer_rgb555
                     .len()
@@ -643,9 +623,6 @@ pub struct PpuRuntimeState {
     window_state: WindowState,
     bg_pipeline_state: BgPipelineState,
     obj_pipeline_state: ObjPipelineState,
-    last_unsigned_tile_data_fetch: u8,
-    last_unsigned_tile_data_low_fetch: u8,
-    last_unsigned_tile_data_high_fetch: u8,
     panel: PpuPanelState,
     #[serde(skip, default)]
     mode_timing_cache: PpuModeTimingCache,
@@ -669,9 +646,6 @@ struct PpuRuntimeSaveState {
     window_state: WindowState,
     bg_pipeline_state: BgPipelineState,
     obj_pipeline_state: ObjPipelineState,
-    last_unsigned_tile_data_fetch: u8,
-    last_unsigned_tile_data_low_fetch: u8,
-    last_unsigned_tile_data_high_fetch: u8,
     panel: PpuPanelState,
 }
 
@@ -692,9 +666,6 @@ impl PpuRuntimeState {
             window_state: self.window_state.clone(),
             bg_pipeline_state: self.bg_pipeline_state.clone(),
             obj_pipeline_state: self.obj_pipeline_state.clone(),
-            last_unsigned_tile_data_fetch: self.last_unsigned_tile_data_fetch,
-            last_unsigned_tile_data_low_fetch: self.last_unsigned_tile_data_low_fetch,
-            last_unsigned_tile_data_high_fetch: self.last_unsigned_tile_data_high_fetch,
             panel: self.panel.clone(),
         }
     }
@@ -714,9 +685,6 @@ impl PpuRuntimeState {
         self.window_state = state.window_state.clone();
         self.bg_pipeline_state = state.bg_pipeline_state.clone();
         self.obj_pipeline_state = state.obj_pipeline_state.clone();
-        self.last_unsigned_tile_data_fetch = state.last_unsigned_tile_data_fetch;
-        self.last_unsigned_tile_data_low_fetch = state.last_unsigned_tile_data_low_fetch;
-        self.last_unsigned_tile_data_high_fetch = state.last_unsigned_tile_data_high_fetch;
         self.panel = state.panel.clone();
         self.mode_timing_cache = PpuModeTimingCache::default();
     }
@@ -739,9 +707,6 @@ impl Default for PpuRuntimeState {
             window_state: WindowState::default(),
             bg_pipeline_state: BgPipelineState::default(),
             obj_pipeline_state: ObjPipelineState::default(),
-            last_unsigned_tile_data_fetch: 0,
-            last_unsigned_tile_data_low_fetch: 0,
-            last_unsigned_tile_data_high_fetch: 0,
             panel: PpuPanelState::default(),
             mode_timing_cache: PpuModeTimingCache::default(),
         }

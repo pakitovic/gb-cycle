@@ -29,8 +29,6 @@ pub struct PpuSnapshot {
     pub bg_fetcher_tile_index: u8,
     pub bg_fetcher_tile_low: u8,
     pub bg_fetcher_tile_high: u8,
-    pub last_unsigned_tile_data_low_fetch: u8,
-    pub last_unsigned_tile_data_high_fetch: u8,
     pub bg_push_pending: bool,
     pub bg_push_cached: PpuBgCachedSliceSnapshot,
     pub bg_push_disposition: PpuBgPushDispositionSnapshot,
@@ -104,8 +102,6 @@ pub struct PpuSnapshot {
     pub pipeline_obp1: Option<u8>,
     pub pipeline_wy: u8,
     pub pipeline_wx: u8,
-    pub dmg_bgp_cpu_commit_output_palette_override: Option<u8>,
-    pub dmg_bgp_cpu_commit_output_delay_pixels_remaining: u8,
     pub obj_palette_read_policy: DmgObjPaletteReadPolicy,
 }
 
@@ -124,10 +120,6 @@ pub struct PpuBgFifoCachedPixelSnapshot {
     pub origin: PpuBgCachedSliceOriginSnapshot,
     pub fetch_x: u16,
     pub pixel_index: u8,
-    pub same_cycle_live_tilemap_refetch_window_open: bool,
-    pub needs_live_tilemap_refetch: bool,
-    pub needs_live_tile_data_refetch: bool,
-    pub needs_live_tile_data_unsigned_reuse: bool,
     pub tile_map_address: u16,
     pub tile_data_address: u16,
     pub tile_index: u8,
@@ -252,12 +244,6 @@ pub(super) fn snapshot_bg_fifo_cached_pixel(
         origin: snapshot_bg_fifo_cached_origin(cached.cached.origin),
         fetch_x: cached.cached.fetch_x,
         pixel_index: cached.pixel_index,
-        same_cycle_live_tilemap_refetch_window_open: cached
-            .cached
-            .same_cycle_live_tilemap_refetch_window_open,
-        needs_live_tilemap_refetch: cached.cached.needs_live_tilemap_refetch,
-        needs_live_tile_data_refetch: cached.cached.needs_live_tile_data_refetch,
-        needs_live_tile_data_unsigned_reuse: cached.cached.needs_live_tile_data_unsigned_reuse,
         tile_map_address: cached.cached.tile_map_address,
         tile_data_address: cached.cached.tile_data_address,
         tile_index: cached.cached.tile_index,

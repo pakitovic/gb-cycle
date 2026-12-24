@@ -552,38 +552,6 @@ fn cpu_mmio_scx_write_during_alignment_seed_matches_startup_scx2_pixel_phase() {
 }
 
 #[test]
-fn startup_post_alignment_seam_labels_only_the_second_and_third_visible_tiles() {
-    let mut pipeline = BgPipelineState::default();
-
-    pipeline.begin_post_alignment_followup();
-    assert_eq!(
-        pipeline
-            .peek_startup_background_fetch_origin()
-            .startup_continuation_slice(),
-        BgStartupContinuationSlice::VisibleTile2
-    );
-    pipeline.advance_startup_background_fetch_tile();
-
-    assert_eq!(
-        pipeline
-            .peek_startup_background_fetch_origin()
-            .startup_continuation_slice(),
-        BgStartupContinuationSlice::VisibleTile3
-    );
-    assert!(pipeline.take_startup_first_real_push_skip_entry_delay());
-    pipeline.advance_startup_background_fetch_tile();
-
-    assert_eq!(
-        pipeline.peek_startup_background_fetch_origin(),
-        BgCachedSliceOrigin::Ordinary
-    );
-    assert_eq!(
-        pipeline.startup_fetch_seam,
-        BgStartupFetchSeamState::Inactive
-    );
-}
-
-#[test]
 fn startup_post_alignment_seam_skips_the_first_real_push_entry_delay_once() {
     let mut pipeline = BgPipelineState::default();
 

@@ -1,14 +1,6 @@
 use super::snapshot::*;
 use super::*;
 
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-struct PpuMode3LiveBackgroundWriteRoute {
-    register: PpuMode3LiveBackgroundRegister,
-    write_context: PpuMode3LiveRegisterWriteContext,
-    scy_routing: PpuMode3LiveScyWriteRouting,
-    ly: u8,
-}
-
 impl Ppu {
     pub(crate) fn owns_mmio_register(address: u16) -> bool {
         PpuRegister::from_address(address).is_some()
@@ -259,13 +251,14 @@ impl Ppu {
             self.route_window_enable_write(previous_mmio_registers.lcdc);
         }
 
-        let Some(route) =
-            self.build_mode3_live_background_write_route(register, previous_mmio_registers)
-        else {
-            return;
-        };
-
-        self.route_mode3_live_background_write(route);
+        if register == PpuRegister::Lcdc && self.current_access_mode() == PpuAccessMode::Drawing {
+            // The fetch timeline already recorded the write, so only the bits that act on the output are left.
+            let write_context =
+                self.current_mode3_live_register_write_context(previous_mmio_registers);
+            self.apply_dmg_lcdc0_live_bg_enable_write(write_context);
+            self.apply_dmg_lcdc1_live_obj_enable_write(write_context);
+            self.apply_dmg_lcdc2_live_obj_size_write(write_context);
+        }
     }
 
     fn route_live_wx_write(
@@ -280,414 +273,6 @@ impl Ppu {
 
         self.maybe_arm_dmg_previsible_wx_retarget(previous_mmio_registers.wx, value);
         self.maybe_arm_dmg_live_wx_trigger_glitch(value);
-    }
-
-    fn build_mode3_live_background_write_route(
-        &self,
-        register: PpuRegister,
-        previous_mmio_registers: PpuVisibleRegisters,
-    ) -> Option<PpuMode3LiveBackgroundWriteRoute> {
-        let register = PpuMode3LiveBackgroundRegister::from_register(register)?;
-        if self.current_access_mode() != PpuAccessMode::Drawing {
-            return None;
-        }
-
-        Some(PpuMode3LiveBackgroundWriteRoute {
-            register,
-            write_context: self.current_mode3_live_register_write_context(previous_mmio_registers),
-            scy_routing: self.live_scy_write_routing(register),
-            ly: self.ly,
-        })
-    }
-
-    /// Decides whether the window tile being fetched uses the `LCDC.6` value from before or after a DMG write. An object fetch can hold the tile-index read back, so the dot in which that read became possible decides, not the dot in which it happens.
-    fn route_dmg_window_tilemap_write(&mut self, route: &mut PpuMode3LiveBackgroundWriteRoute) {
-        if !self.console_model.is_dmg_family()
-            || !matches!(route.register, PpuMode3LiveBackgroundRegister::Lcdc)
-            || !route
-                .write_context
-                .bgwin_tilemap_select_changed(PpuBgFetcherSource::Window)
-        {
-            return;
-        }
-        let line_dot = self.line_dot;
-        let fetcher = &mut self.bg_pipeline_state.fetcher;
-        if fetcher.source == PpuBgFetcherSource::Window
-            && fetcher.stage != PpuBgFetcherStage::WindowActivating
-        {
-            let index_fetched =
-                (fetcher.stage, fetcher.stage_dot) != (PpuBgFetcherStage::TileIndex, 0);
-            let observed =
-                line_dot < fetcher.tile_index_ready_line_dot + DMG_WINDOW_FETCH_LEAD_DOTS;
-            let tilemap_select = |lcdc| lcdc & LCDC_WINDOW_TILE_MAP_BIT != 0;
-            if index_fetched && observed {
-                fetcher.window_tilemap_select_override =
-                    Some(tilemap_select(route.write_context.current_lcdc()));
-            } else if !index_fetched && !observed {
-                fetcher
-                    .window_tilemap_select_override
-                    .get_or_insert(tilemap_select(route.write_context.previous_lcdc()));
-            }
-        }
-        route.write_context = route.write_context.without_window_tilemap_change();
-    }
-
-    fn route_double_speed_scx_write(&mut self) {
-        let line_dot = self.line_dot;
-        let startup_tile = !self.bg_pipeline_state.window_started_this_line
-            && self.bg_pipeline_state.fetcher.fetch_x <= u16::from(BG_TILE_WIDTH);
-        let lead_dots = if startup_tile {
-            DOUBLE_SPEED_SCX_STARTUP_FETCH_LEAD_DOTS
-        } else {
-            DOUBLE_SPEED_SCX_FETCH_LEAD_DOTS
-        };
-        let fetcher = &mut self.bg_pipeline_state.fetcher;
-        fetcher.background_tile_refetch_pending |= fetcher.source == PpuBgFetcherSource::Background
-            && (fetcher.stage, fetcher.stage_dot) != (PpuBgFetcherStage::TileIndex, 0)
-            && line_dot < fetcher.tile_index_ready_line_dot + lead_dots;
-    }
-
-    fn route_mode3_live_background_write(&mut self, mut route: PpuMode3LiveBackgroundWriteRoute) {
-        self.route_dmg_window_tilemap_write(&mut route);
-        if self.stat_state.cpu_double_speed
-            && matches!(route.register, PpuMode3LiveBackgroundRegister::Scx)
-        {
-            self.route_double_speed_scx_write();
-            return;
-        }
-        if self.uses_cgb_fetch_timeline() {
-            // The fetch timeline already recorded the write, so only the bits that act on the output or on the window are left.
-            self.apply_dmg_lcdc0_live_bg_enable_write(route.write_context);
-            self.apply_dmg_lcdc1_live_obj_enable_write(route.write_context);
-            self.apply_dmg_lcdc2_live_obj_size_write(route.write_context);
-            return;
-        }
-
-        self.route_live_background_write_to_pending_cached_slices(route);
-        self.route_live_lcdc_write_to_observed_bg_seams(route);
-        self.route_live_scy_write_to_startup_alignment_fifo(route);
-        self.route_live_background_write_to_current_fetch(route);
-        self.route_live_scx_boundary_write_effects(route);
-    }
-
-    fn route_live_background_write_to_pending_cached_slices(
-        &mut self,
-        route: PpuMode3LiveBackgroundWriteRoute,
-    ) {
-        if self.bg_pipeline_state.push.pending {
-            let push_entry_delay_remaining = self.bg_pipeline_state.push.entry_delay_remaining > 0;
-            self.bg_pipeline_state
-                .push
-                .cached
-                .mark_live_register_write_while_push_pending(
-                    route.register,
-                    route.write_context,
-                    push_entry_delay_remaining,
-                    route.ly,
-                    route.scy_routing,
-                );
-        }
-
-        if self.bg_pipeline_state.fill.pending {
-            let fill_includes_real_tile_pixels =
-                self.bg_pipeline_state.fill.includes_real_tile_pixels;
-            let fill_startup_dummy_pixels = self.bg_pipeline_state.fill.startup_dummy_pixels;
-            self.bg_pipeline_state
-                .fill
-                .cached
-                .mark_live_register_write_while_fill_pending(
-                    route.register,
-                    route.write_context,
-                    fill_includes_real_tile_pixels,
-                    fill_startup_dummy_pixels,
-                    route.ly,
-                    route.scy_routing,
-                );
-        }
-    }
-
-    fn route_live_lcdc_write_to_observed_bg_seams(
-        &mut self,
-        route: PpuMode3LiveBackgroundWriteRoute,
-    ) {
-        if !matches!(route.register, PpuMode3LiveBackgroundRegister::Lcdc) {
-            return;
-        }
-
-        let fetcher = self.bg_pipeline_state.fetcher;
-        let window_line_counter = self.current_window_line_counter();
-        self.bg_pipeline_state
-            .latch_window_activation_tilemap_select_if_unset(route.write_context);
-        self.bg_pipeline_state
-            .mark_live_lcdc3_write_while_fifo_visible(
-                route.write_context,
-                fetcher,
-                window_line_counter,
-            );
-        self.bg_pipeline_state
-            .apply_window_activation_tilemap_select_latch_to_seam_slices();
-        self.apply_dmg_lcdc3_live_bg_tilemap_write(route.write_context);
-        self.apply_dmg_lcdc4_live_bg_tiledata_write(route.write_context);
-        self.apply_cgb_lcdc4_same_cycle_tiledata_glitch(route.write_context);
-        self.apply_dmg_lcdc0_live_bg_enable_write(route.write_context);
-        self.apply_dmg_lcdc1_live_obj_enable_write(route.write_context);
-        self.apply_dmg_lcdc2_live_obj_size_write(route.write_context);
-    }
-
-    fn route_live_scy_write_to_startup_alignment_fifo(
-        &mut self,
-        route: PpuMode3LiveBackgroundWriteRoute,
-    ) {
-        if !matches!(route.register, PpuMode3LiveBackgroundRegister::Scy) {
-            return;
-        }
-
-        let seed_pending_tracks_live_tiledata_row = self.scy_obj_phase_policy().is_some_and(
-            PpuMode3ScyObjPhasePolicy::startup_alignment_seed_pending_tracks_live_tiledata_row,
-        );
-        self.bg_pipeline_state
-            .mark_live_scy_write_while_startup_alignment_fifo_visible(
-                route.write_context,
-                route.ly,
-                seed_pending_tracks_live_tiledata_row,
-            );
-    }
-
-    fn route_live_background_write_to_current_fetch(
-        &mut self,
-        route: PpuMode3LiveBackgroundWriteRoute,
-    ) {
-        let window_line_counter = self.current_window_line_counter();
-        self.bg_pipeline_state
-            .fetcher
-            .mark_live_register_write_for_current_background_fetch(
-                route.register,
-                route.write_context,
-                route.ly,
-                window_line_counter,
-                route.scy_routing,
-            );
-    }
-
-    fn route_live_scx_boundary_write_effects(&mut self, route: PpuMode3LiveBackgroundWriteRoute) {
-        if !matches!(route.register, PpuMode3LiveBackgroundRegister::Scx)
-            || !route.write_context.bg_scx_tilemap_column_changed()
-        {
-            return;
-        }
-
-        self.route_live_scx_full_refetch_boundary_write(route.write_context);
-        self.route_live_scx_old_pixel_window_boundary_write();
-        self.route_live_scx_next_tile_output_retarget_boundary_write();
-    }
-
-    fn route_live_scx_full_refetch_boundary_write(
-        &mut self,
-        write_context: PpuMode3LiveRegisterWriteContext,
-    ) {
-        if !write_context.bg_scx_tilemap_column_changed()
-            || !self.startup_visible_tile3_scx_boundary_full_refetch_needs_next_tile()
-        {
-            return;
-        }
-
-        self.bg_pipeline_state
-            .fetcher
-            .needs_live_tilemap_refetch_on_push = false;
-        self.bg_pipeline_state
-            .fetcher
-            .needs_live_tilemap_full_refetch_on_push = false;
-        self.bg_pipeline_state
-            .fetcher
-            .startup_visible_tile3_scx_boundary_full_refetch_next_tile = false;
-        self.bg_pipeline_state
-            .fetcher
-            .clear_startup_visible_tile3_scx_boundary_old_pixel_window();
-        self.bg_pipeline_state
-            .startup_visible_tile3_scx_boundary_next_slice_previous_scx = None;
-        self.bg_pipeline_state
-            .startup_visible_tile3_scx_boundary_next_slice_old_prefix_pixels = 0;
-    }
-
-    fn route_live_scx_old_pixel_window_boundary_write(&mut self) {
-        if !self.inactive_visible_tile3_scx_push_boundary_needs_old_pixel_window() {
-            return;
-        }
-
-        let current_scx = self.scx;
-        let visible_scx = self.runtime.visible_registers.scx;
-        self.bg_pipeline_state
-            .push
-            .cached
-            .needs_live_tilemap_refetch = false;
-        self.bg_pipeline_state
-            .push
-            .cached
-            .needs_live_tilemap_full_refetch = false;
-        self.bg_pipeline_state
-            .push
-            .cached
-            .startup_visible_tile3_scx_boundary_previous_scx = None;
-        self.bg_pipeline_state
-            .push
-            .cached
-            .startup_visible_tile3_scx_boundary_old_tail_start_pixel = BG_TILE_WIDTH;
-        self.bg_pipeline_state
-            .push
-            .cached
-            .startup_visible_tile3_scx_boundary_old_prefix_pixels = 0;
-        self.bg_pipeline_state
-            .startup_visible_tile3_scx_boundary_next_slice_previous_scx = None;
-        self.bg_pipeline_state
-            .startup_visible_tile3_scx_boundary_next_slice_old_prefix_pixels = 0;
-
-        if (0x08..=0x0E).contains(&current_scx) && current_scx & 0x07 == 0x03 {
-            self.bg_pipeline_state
-                .push
-                .cached
-                .arm_startup_visible_tile3_scx_boundary_next_tile_output_retarget(visible_scx);
-        }
-    }
-
-    fn route_live_scx_next_tile_output_retarget_boundary_write(&mut self) {
-        if !self.inactive_visible_tile3_scx_push_boundary_needs_next_tile_output_retarget() {
-            return;
-        }
-
-        let current_scx = self.scx;
-        let visible_scx = self.runtime.visible_registers.scx;
-        let scx_low_bits = current_scx & 0x07;
-        self.bg_pipeline_state
-            .push
-            .cached
-            .arm_startup_visible_tile3_scx_boundary_next_tile_output_retarget(current_scx);
-        if scx_low_bits >= 0x03 {
-            self.bg_pipeline_state
-                .push
-                .cached
-                .arm_startup_visible_tile3_scx_boundary_old_tail(visible_scx, current_scx);
-            if scx_low_bits == 0x03 {
-                self.bg_pipeline_state
-                    .push
-                    .cached
-                    .startup_visible_tile3_scx_boundary_old_tail_start_pixel =
-                    BG_TILE_WIDTH.saturating_sub(4);
-            }
-        }
-        if matches!(scx_low_bits, 0x00 | 0x06) {
-            self.bg_pipeline_state
-                .push
-                .cached
-                .startup_visible_tile3_scx_boundary_previous_scx = Some(visible_scx);
-            self.bg_pipeline_state
-                .push
-                .cached
-                .startup_visible_tile3_scx_boundary_old_prefix_pixels = 1;
-        }
-        if current_scx >= 0x60 && scx_low_bits == 0x01 {
-            self.bg_pipeline_state
-                .push
-                .cached
-                .startup_visible_tile3_scx_boundary_previous_scx = Some(visible_scx);
-            self.bg_pipeline_state
-                .push
-                .cached
-                .startup_visible_tile3_scx_boundary_old_prefix_pixels = 2;
-        }
-        if current_scx >= 0x78 && matches!(scx_low_bits, 0x00..=0x02) {
-            self.bg_pipeline_state
-                .push
-                .cached
-                .startup_visible_tile3_scx_boundary_previous_scx = Some(visible_scx);
-            self.bg_pipeline_state
-                .push
-                .cached
-                .startup_visible_tile3_scx_boundary_old_tail_start_pixel = self
-                .bg_pipeline_state
-                .push
-                .cached
-                .startup_visible_tile3_scx_boundary_old_tail_start_pixel
-                .min(BG_TILE_WIDTH.saturating_sub(scx_low_bits.saturating_add(1)));
-        }
-        if current_scx >= 0x60 && matches!(scx_low_bits, 0x03..=0x05) {
-            self.bg_pipeline_state
-                .push
-                .cached
-                .startup_visible_tile3_scx_boundary_previous_scx = Some(visible_scx);
-            self.bg_pipeline_state
-                .push
-                .cached
-                .startup_visible_tile3_scx_boundary_old_prefix_pixels = self
-                .bg_pipeline_state
-                .push
-                .cached
-                .startup_visible_tile3_scx_boundary_old_prefix_pixels
-                .max(5);
-        }
-    }
-
-    pub(super) fn live_scy_write_routing(
-        &self,
-        register: PpuMode3LiveBackgroundRegister,
-    ) -> PpuMode3LiveScyWriteRouting {
-        PpuMode3LiveScyWriteRouting {
-            pending_high_plane_only: self.scy_pending_refetch_prefers_high_plane_only(register),
-            pending_tilemap_row_refetch: self.scy_pending_refetch_prefers_tilemap_row(register),
-            startup_visible_tile2_tilemap_row_refetch: self
-                .scy_startup_visible_tile2_refetch_prefers_tilemap_row(register),
-            startup_visible_tile2_phase6_tilemap_row_refetch: self
-                .scy_startup_visible_tile2_phase6_refetch_prefers_tilemap_row(register),
-        }
-    }
-
-    fn scy_pending_refetch_prefers_high_plane_only(
-        &self,
-        register: PpuMode3LiveBackgroundRegister,
-    ) -> bool {
-        if !matches!(register, PpuMode3LiveBackgroundRegister::Scy) {
-            return false;
-        }
-
-        self.scy_obj_phase_policy()
-            .is_some_and(PpuMode3ScyObjPhasePolicy::pending_refetch_prefers_high_plane_only)
-    }
-
-    fn scy_pending_refetch_prefers_tilemap_row(
-        &self,
-        register: PpuMode3LiveBackgroundRegister,
-    ) -> bool {
-        if !matches!(register, PpuMode3LiveBackgroundRegister::Scy) {
-            return false;
-        }
-
-        self.scy_obj_phase_policy()
-            .is_some_and(PpuMode3ScyObjPhasePolicy::pending_refetch_prefers_tilemap_row)
-    }
-
-    fn scy_startup_visible_tile2_refetch_prefers_tilemap_row(
-        &self,
-        register: PpuMode3LiveBackgroundRegister,
-    ) -> bool {
-        if !matches!(register, PpuMode3LiveBackgroundRegister::Scy) {
-            return false;
-        }
-
-        self.scy_obj_phase_policy().is_some_and(
-            PpuMode3ScyObjPhasePolicy::startup_visible_tile2_refetch_prefers_tilemap_row,
-        )
-    }
-
-    fn scy_startup_visible_tile2_phase6_refetch_prefers_tilemap_row(
-        &self,
-        register: PpuMode3LiveBackgroundRegister,
-    ) -> bool {
-        if !matches!(register, PpuMode3LiveBackgroundRegister::Scy) {
-            return false;
-        }
-
-        self.scy_obj_phase_policy().is_some_and(
-            PpuMode3ScyObjPhasePolicy::startup_visible_tile2_phase6_refetch_prefers_tilemap_row,
-        )
     }
 
     fn read_ppu_register(&self, register: PpuRegister, source: PpuRegisterReadSource) -> u8 {
@@ -722,7 +307,7 @@ impl Ppu {
         source: PpuRegisterWriteSource,
     ) {
         if let Some(palette_register) = register.palette_register() {
-            self.write_dmg_palette_register(palette_register, value, source);
+            self.write_dmg_palette_register(palette_register, value);
             return;
         }
 
@@ -736,11 +321,11 @@ impl Ppu {
             PpuRegister::Stat => self.write_stat(value),
             PpuRegister::Scy => {
                 self.scy = value;
-                self.record_cgb_fetch_register_write();
+                self.record_bg_fetch_register_write();
             }
             PpuRegister::Scx => {
                 self.scx = value;
-                self.record_cgb_fetch_register_write();
+                self.record_bg_fetch_register_write();
             }
             PpuRegister::Ly => {}
             PpuRegister::Lyc => {
@@ -924,7 +509,7 @@ impl Ppu {
         self.obp1 = initial_obp;
         self.cgb_palettes.reset();
         self.obj_palette_read_policy = startup_state.obj_palette_read_policy;
-        self.runtime.reset_for_startup(startup_state.bgp);
+        self.runtime.reset_for_startup();
         self.reload_mode3_register_latches_from_mmio();
         self.startup_mode_latch = if self.lcd_state.is_enabled() {
             let startup_mode = PpuAccessMode::from_stat_bits(startup_state.stat);
@@ -943,7 +528,6 @@ impl Ppu {
         self.stat_state.boot_power_on_ppu_phase_active = false;
         self.stat_state.boot_power_on_ppu_phase_base_dot = 0;
         self.stat_state.line_153_lyc0_stat_irq_pretrigger_pending = false;
-        self.stat_state.dmg_stat_write_quirk_blocks_line153_lyc0 = false;
         self.stat_state.irq_line = self.compute_stat_irq_line(false);
     }
 
@@ -1117,7 +701,6 @@ impl Ppu {
                 PpuStepRegion::RasterPublication,
                 || {
                     let wraps_to_frame_start = self.ly + 1 == TOTAL_SCANLINES;
-                    self.finalize_dmg_bgp_cpu_commit_scanline();
                     if self.bg_pipeline_state.window_start_count_this_line != 0 {
                         self.window_state.window_line_counter = self
                             .window_state
@@ -1149,8 +732,7 @@ impl Ppu {
                     self.mode2_scan_state.reset_scanline();
                     self.bg_pipeline_state.reset();
                     self.obj_pipeline_state.reset();
-                    let bgp = self.bgp;
-                    self.panel.reset_for_scanline_start(bgp);
+                    self.panel.reset_for_scanline_start();
                     if wraps_to_frame_start && self.blank_frame_active {
                         self.blank_frame_active = false;
                         self.refresh_visible_output();
@@ -1237,8 +819,6 @@ impl Ppu {
             bg_fetcher_tile_index: self.bg_pipeline_state.fetcher.tile_index,
             bg_fetcher_tile_low: self.bg_pipeline_state.fetcher.tile_low,
             bg_fetcher_tile_high: self.bg_pipeline_state.fetcher.tile_high,
-            last_unsigned_tile_data_low_fetch: self.last_unsigned_tile_data_low_fetch,
-            last_unsigned_tile_data_high_fetch: self.last_unsigned_tile_data_high_fetch,
             bg_push_pending: self.bg_pipeline_state.push.pending,
             bg_push_cached: snapshot_bg_cached_slice(self.bg_pipeline_state.push.cached),
             bg_push_disposition: snapshot_bg_push_disposition(
@@ -1367,14 +947,6 @@ impl Ppu {
             pipeline_obp1: pipeline_registers.obp1,
             pipeline_wy: pipeline_registers.wy,
             pipeline_wx: pipeline_registers.wx,
-            dmg_bgp_cpu_commit_output_palette_override: self
-                .dmg_panel_live_write_state
-                .bgp_cpu_commit
-                .output_palette_override,
-            dmg_bgp_cpu_commit_output_delay_pixels_remaining: self
-                .dmg_panel_live_write_state
-                .bgp_cpu_commit
-                .output_delay_pixels_remaining,
             obj_palette_read_policy: self.obj_palette_read_policy,
         }
     }
@@ -1594,9 +1166,7 @@ impl Ppu {
         let framebuffer_index = row_start + visible_x;
         let pixel = MixedPixel::background(bg_pixel);
         let forced_white = self.dmg_bg_panel_dot_is_forced_white(bg_enabled, pixel);
-        let historical_bgp =
-            self.mode3_register_latches()
-                .pixel_pipeline_bgp(self.console_model, None, None);
+        let historical_bgp = self.pixel_pipeline_bgp();
         let panel_shade = if self.visible_output == PpuVisibleOutputState::Driving {
             if forced_white {
                 0
@@ -1784,6 +1354,18 @@ impl Ppu {
         };
         self.pending_interrupts &= !bit;
         self.pending_interrupts_hidden_from_cpu_if &= !bit;
+    }
+
+    /// The line `153` `LYC=0` STAT edge reaches `IF` before a dispatch that ends on the same T-cycle clears the bit, so the request is lost. The Mode `2` edge arrives after it and survives (Gambatte `lycint152_lyc0irq_late_retrigger_2`, `m2int_m2irq_late_retrigger_1`).
+    pub(crate) fn drop_line_153_lyc0_stat_request_on_acknowledge(
+        &mut self,
+        source: InterruptSource,
+    ) {
+        if source == InterruptSource::LcdStat
+            && self.stat_state.line_153_lyc0_stat_irq_pretrigger_pending
+        {
+            self.take_interrupt_request(source);
+        }
     }
 
     pub(crate) fn pending_interrupt_request_mask(&self) -> u8 {

@@ -121,8 +121,7 @@ impl Ppu {
         }
 
         let coincidence_source = stat_interrupt_enable & STAT_LYC_INTERRUPT_ENABLE_BIT != 0
-            && self.lyc_coincidence_for_irq_line()
-            && !self.dmg_stat_write_quirk_blocks_line153_lyc0_stat_source();
+            && self.lyc_coincidence_for_irq_line();
         let line_153_lyc0_pretrigger_source = self.line_153_lyc0_stat_irq_pretrigger_source();
 
         if !self.is_lcd_enabled() {
@@ -356,24 +355,8 @@ impl Ppu {
                 .contains(&self.line_dot);
         }
 
-        !self.dmg_stat_write_quirk_blocks_line153_lyc0()
-            && (LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT..LINE_153_LYC0_COMPARE_START_DOT)
-                .contains(&self.line_dot)
-    }
-
-    fn dmg_stat_write_quirk_blocks_line153_lyc0_stat_source(&self) -> bool {
-        self.dmg_stat_write_quirk_blocks_line153_lyc0()
-            && self.ly == TOTAL_SCANLINES - 1
-            && self.lyc == 0
-            && self.line_dot >= LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT
-    }
-
-    fn dmg_stat_write_quirk_blocks_line153_lyc0(&self) -> bool {
-        self.console_model.is_dmg_family()
-            && self
-                .runtime
-                .stat_state
-                .dmg_stat_write_quirk_blocks_line153_lyc0
+        (LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT..LINE_153_LYC0_COMPARE_START_DOT)
+            .contains(&self.line_dot)
     }
 
     fn mode2_stat_irq_edge_hidden_from_same_cycle_cpu_if(&self) -> bool {
@@ -447,7 +430,6 @@ impl Ppu {
             && self.is_lcd_enabled()
             && !self.regular_line_dot0_compare_window()
             && self.lyc_coincidence_for_irq_line()
-            && !self.dmg_stat_write_quirk_blocks_line153_lyc0_stat_source()
     }
 
     pub(crate) fn dmg_mode2_oam_halt_wake_deferred(&self) -> bool {
@@ -670,9 +652,6 @@ impl Ppu {
         self.runtime
             .stat_state
             .line_153_lyc0_stat_irq_pretrigger_pending = false;
-        self.runtime
-            .stat_state
-            .dmg_stat_write_quirk_blocks_line153_lyc0 = false;
         self.runtime.reset_runtime_pipeline_state();
         self.reload_mode3_register_latches_from_mmio();
         self.runtime.panel.clear_visible_buffers();
@@ -696,9 +675,6 @@ impl Ppu {
         self.runtime
             .stat_state
             .line_153_lyc0_stat_irq_pretrigger_pending = false;
-        self.runtime
-            .stat_state
-            .dmg_stat_write_quirk_blocks_line153_lyc0 = false;
         self.runtime.reset_runtime_pipeline_state();
         self.runtime.window_state.wy_history = [self.wy; 2];
         self.restart_window_frame_latch();

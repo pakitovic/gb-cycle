@@ -51,27 +51,6 @@ impl Ppu {
         }
     }
 
-    pub(super) fn compute_window_fetch_tile_data_address_with_selector_and_attributes(
-        &self,
-        tile_index: u8,
-        plane: u16,
-        selector: BgTileDataSelect,
-        attributes: Option<CgbBgTileAttributes>,
-    ) -> u16 {
-        let mut registers = self.mode3_register_latches().visible();
-        registers.lcdc = selector.apply_to_lcdc(registers.lcdc);
-        let context = PpuMode3WindowFetchContext::new(
-            registers,
-            self.current_window_line_counter(),
-            self.bg_pipeline_state.fetcher.window_tilemap_x,
-        );
-        context.tile_data_address_for_row(
-            tile_index,
-            cgb_bg_effective_tile_row(context.tile_data_row(), attributes.unwrap_or_default()),
-            plane,
-        )
-    }
-
     pub(super) fn read_cgb_bg_tile_attributes(
         &self,
         vram: &VramBusView<'_>,
@@ -100,103 +79,6 @@ impl Ppu {
         .unwrap_or(0)
     }
 
-    pub(super) fn maybe_cache_unsigned_bgwin_tile_data_fetch(
-        &mut self,
-        source: PpuBgFetcherSource,
-        next_fetch_pixel: u16,
-        plane: u16,
-        tile_data: u8,
-    ) {
-        if self.bg_pipeline_state.startup_alignment_seed_pending() {
-            return;
-        }
-        let uses_unsigned_tile_data = match source {
-            PpuBgFetcherSource::Background => self
-                .background_fetch_context(next_fetch_pixel)
-                .uses_unsigned_tile_data(),
-            PpuBgFetcherSource::Window => self.window_fetch_context().uses_unsigned_tile_data(),
-        };
-        if uses_unsigned_tile_data {
-            self.last_unsigned_tile_data_fetch = tile_data;
-            if plane == 0 {
-                self.last_unsigned_tile_data_low_fetch = tile_data;
-            } else {
-                self.last_unsigned_tile_data_high_fetch = tile_data;
-            }
-        }
-    }
-
-    pub(super) fn maybe_apply_bgwin_tile_data_selector_glitch(
-        &mut self,
-        vram: &VramBusView<'_>,
-        source: PpuBgFetcherSource,
-        plane: u16,
-    ) {
-        if source == PpuBgFetcherSource::Window
-            && plane == 0
-            && self
-                .bg_pipeline_state
-                .fetcher
-                .dmg_lcdc4_skip_window_current_low_glitch
-        {
-            self.bg_pipeline_state
-                .fetcher
-                .dmg_lcdc4_skip_window_current_low_glitch = false;
-            return;
-        }
-
-        let fetch_policy = self.mode3_bgwin_fetch_policy();
-        if !fetch_policy.tile_data_selector_changed() {
-            return;
-        }
-
-        let tile_index = self.bg_pipeline_state.fetcher.tile_index;
-        let attributes = self.bg_pipeline_state.fetcher.cgb_bg_attrs;
-        let tile_data_address = self.compute_fetch_tile_data_address_with_attributes(
-            source,
-            self.bg_pipeline_state.fetcher.fetch_x,
-            tile_index,
-            plane,
-            attributes,
-        );
-        let tile_byte = self.read_bg_tile_data_byte(vram, attributes, tile_data_address);
-
-        let fetcher = &mut self.bg_pipeline_state.fetcher;
-        fetcher.tile_data_address = tile_data_address;
-
-        if plane == 0 {
-            fetcher.tile_low_address = tile_data_address;
-            fetcher.tile_low = tile_byte;
-        } else {
-            fetcher.tile_high_address = tile_data_address;
-            fetcher.tile_high = tile_byte;
-        }
-    }
-
-    pub(super) fn maybe_apply_bgwin_tilemap_selector_glitch(
-        &mut self,
-        vram: &VramBusView<'_>,
-        source: PpuBgFetcherSource,
-    ) {
-        if source == PpuBgFetcherSource::Window && self.console_model.is_dmg_family() {
-            return;
-        }
-
-        let fetch_policy = self.mode3_bgwin_fetch_policy();
-        if !fetch_policy.tilemap_selector_changed(source) {
-            return;
-        }
-
-        let tile_map_address =
-            self.compute_fetch_tile_index_address(source, self.bg_pipeline_state.fetcher.fetch_x);
-        let tile_index = vram.read(tile_map_address as usize).unwrap_or(0);
-        let cgb_bg_attrs = self.read_cgb_bg_tile_attributes(vram, tile_map_address);
-        let fetcher = &mut self.bg_pipeline_state.fetcher;
-        fetcher.tile_map_address = tile_map_address;
-        fetcher.tile_index = tile_index;
-        fetcher.cgb_bg_attrs = cgb_bg_attrs;
-    }
-
     pub(super) fn read_obj_tile_data_byte_for_resolved_tile(
         &mut self,
         vram: &VramBusView<'_>,
@@ -207,11 +89,8 @@ impl Ppu {
     ) -> u8 {
         let byte_address =
             tile_index as u16 * TILE_BYTES + tile_row as u16 * TILE_ROW_BYTES + plane;
-        let tile_data = vram
-            .read_bank(self.obj_tile_data_vram_bank(sprite), byte_address as usize)
-            .unwrap_or(0);
-        self.last_unsigned_tile_data_fetch = tile_data;
-        tile_data
+        vram.read_bank(self.obj_tile_data_vram_bank(sprite), byte_address as usize)
+            .unwrap_or(0)
     }
 
     pub(super) fn obj_tile_data_vram_bank(&self, sprite: PpuSelectedSprite) -> u8 {
@@ -550,36 +429,10 @@ impl Ppu {
         let visible_registers = self.mode3_register_latches().visible();
         let palette = visible_registers.palette_for_mixed_pixel(
             pixel,
-            self.cgb_compatibility_rgb555_bgp(),
+            self.pixel_pipeline_bgp(),
             self.obj_palette_read_policy,
         );
         self.map_mixed_pixel_to_cgb_compatibility_rgb555_with_palette(pixel, palette)
-    }
-
-    fn cgb_compatibility_rgb555_bgp(&self) -> u8 {
-        let visible_bgp = self.mode3_register_latches().visible().bgp;
-        if !self.uses_dmg_palette_live_write_model() {
-            return visible_bgp;
-        }
-
-        if let Some(override_palette) = self
-            .dmg_panel_live_write_state
-            .bgp_cpu_commit
-            .bg_visible_hold_palette_override
-        {
-            return override_palette;
-        }
-
-        if self.mode2_scan_state.selected_sprite_count() != 0
-            && let Some(override_palette) = self
-                .dmg_panel_live_write_state
-                .bgp_cpu_commit
-                .output_palette_override
-        {
-            return override_palette;
-        }
-
-        visible_bgp
     }
 
     pub(in crate::ppu) fn map_mixed_pixel_to_cgb_compatibility_rgb555_with_palette_override(

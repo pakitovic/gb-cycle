@@ -382,6 +382,50 @@ fn dmg_line153_lyc0_stat_pretrigger_can_be_cancelled_by_same_dot_lyc_write() {
 }
 
 #[test]
+fn an_acknowledge_on_the_same_t_cycle_drops_the_line_153_lyc0_edge_but_not_a_mode2_edge() {
+    let request_after_acknowledge = |stat, ly, edge_dot| {
+        let mut ppu = PpuTestRig::dmg();
+        ppu.apply_startup_state(PpuStartupState {
+            lcdc: 0x91,
+            stat,
+            scy: 0x00,
+            scx: 0x00,
+            ly,
+            lyc: 0,
+            bgp: 0xFC,
+            wy: 0x00,
+            wx: 0x00,
+            obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
+        });
+        ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
+        ppu.blank_frame_active = false;
+        ppu.startup_mode_latch = None;
+        ppu.stat_state.irq_line = false;
+        ppu.line_dot = edge_dot - 1;
+        ppu.tick();
+        assert_eq!(
+            ppu.pending_interrupt_request_mask(),
+            InterruptSource::LcdStat.mask()
+        );
+        ppu.drop_line_153_lyc0_stat_request_on_acknowledge(InterruptSource::LcdStat);
+        ppu.pending_interrupt_request_mask()
+    };
+
+    assert_eq!(
+        request_after_acknowledge(
+            STAT_LYC_INTERRUPT_ENABLE_BIT,
+            TOTAL_SCANLINES - 1,
+            LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT
+        ),
+        0
+    );
+    assert_eq!(
+        request_after_acknowledge(0x20, 10, 452),
+        InterruptSource::LcdStat.mask()
+    );
+}
+
+#[test]
 fn dmg_line153_lyc0_stat_pretrigger_bridges_to_visible_coincidence_without_retrigger() {
     let mut ppu = PpuTestRig::dmg();
     ppu.apply_startup_state(PpuStartupState {

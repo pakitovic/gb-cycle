@@ -32,8 +32,6 @@ fn mode3_latch_helpers_expose_the_expected_register_snapshots_and_accessors() {
     assert_eq!(latches.pipeline(), pipeline);
     assert_eq!(latches.bg_fetch_registers(false), visible);
     assert_eq!(latches.bg_fetch_registers(true), pipeline);
-    assert_eq!(latches.window_fetch_registers(false), visible);
-    assert_eq!(latches.window_fetch_registers(true), pipeline);
     assert_eq!(latches.mode3_start_scx(), visible.scx);
     assert_eq!(latches.current_obj_height(), 16);
     assert_eq!(
@@ -48,22 +46,6 @@ fn mode3_latch_helpers_expose_the_expected_register_snapshots_and_accessors() {
         latches.pixel_pipeline_lcdc(ConsoleModel::GameBoyColor, 0),
         visible.lcdc
     );
-    assert_eq!(
-        latches.pixel_pipeline_bgp(ConsoleModel::GameBoy, None, None),
-        0xFF
-    );
-    assert_eq!(
-        latches.pixel_pipeline_bgp(ConsoleModel::GameBoy, Some(0x12), None),
-        0x12
-    );
-    assert_eq!(
-        latches.pixel_pipeline_bgp(ConsoleModel::GameBoy, None, Some(0x34)),
-        0x34
-    );
-    assert_eq!(
-        latches.pixel_pipeline_bgp(ConsoleModel::GameBoyColor, None, None),
-        visible.bgp
-    );
     assert!(latches.pixel_transfer_bg_enabled(ConsoleModel::GameBoy, 0));
     assert!(latches.pixel_transfer_obj_enabled(ConsoleModel::GameBoy, 0));
     assert!(latches.lcdc_bit_changed(LCDC_OBJ_SIZE_BIT));
@@ -74,13 +56,6 @@ fn mode3_latch_helpers_expose_the_expected_register_snapshots_and_accessors() {
     });
     assert_eq!(advanced.visible().scx, 0x99);
     assert_eq!(advanced.pipeline(), visible);
-
-    let refetch = PpuMode3LiveBackgroundRefetchContext::new(visible, 0x08, 0x03, 0xAA, 0xBB);
-    assert_eq!(refetch.registers(), visible);
-    assert_eq!(refetch.current_scanline_tile_row(), 2);
-    assert_eq!(refetch.current_window_tile_row(), 3);
-    assert_eq!(refetch.last_unsigned_tile_data_low_fetch(), 0xAA);
-    assert_eq!(refetch.last_unsigned_tile_data_high_fetch(), 0xBB);
 }
 
 #[test]
@@ -99,12 +74,10 @@ fn mode3_fetch_and_window_helper_contexts_keep_addressing_rules_explicit() {
     let bg_fetch = PpuMode3BackgroundFetchContext::new(registers, registers, 0x10, 0x07);
     assert_eq!(bg_fetch.tile_index_address(), 0x1844);
     assert_eq!(bg_fetch.tile_data_address(0x05, 1), 0x0051);
-    assert!(bg_fetch.uses_unsigned_tile_data());
 
     let window_fetch = PpuMode3WindowFetchContext::new(registers, 0x0A, 0x03);
     assert_eq!(window_fetch.tile_index_address(), 0x1C23);
     assert_eq!(window_fetch.tile_data_address(0x05, 1), 0x0055);
-    assert!(window_fetch.uses_unsigned_tile_data());
 
     let activation = PpuMode3WindowActivationState::new(
         registers.wx,

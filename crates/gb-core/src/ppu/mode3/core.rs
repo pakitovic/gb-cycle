@@ -42,7 +42,7 @@ impl Ppu {
                 let mode3_start_scx = self.mode3_register_latches().mode3_start_scx();
                 let current_obj_height = self.mode3_register_latches().current_obj_height();
                 self.runtime.bg_pipeline_state.start_line(mode3_start_scx);
-                self.start_cgb_fetch_timeline_line();
+                self.start_bg_fetch_timeline_line();
                 self.runtime.obj_pipeline_state.mode3_line_start_obj_height = current_obj_height;
             });
         }
@@ -84,7 +84,6 @@ impl Ppu {
             records_ppu_regions,
             PpuStepRegion::Mode3BgEdge,
             || {
-                self.maybe_recompute_pending_background_fill(vram);
                 self.flush_pending_bg_fifo_fill();
                 if dmg_family {
                     self.apply_pending_dmg_lcdc2_observed_write_effects(vram);
@@ -189,9 +188,6 @@ impl Ppu {
             .bg_pipeline_state
             .consume_startup_transfer_entry_delay_dot()
         {
-            if self.uses_dmg_palette_live_write_model() {
-                self.consume_dmg_bgp_cpu_commit_output_delay();
-            }
             return Mode3TransferDot::not_served();
         }
 
@@ -218,12 +214,6 @@ impl Ppu {
         self.runtime
             .bg_pipeline_state
             .consume_startup_source_window_dot();
-        if self.uses_dmg_palette_live_write_model() {
-            if transfer_dot.kind != Mode3TransferDotKind::ServedVisiblePixel {
-                self.repeat_last_dmg_recent_panel_dot();
-            }
-            self.consume_dmg_bgp_cpu_commit_output_delay();
-        }
         transfer_dot
     }
 

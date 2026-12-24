@@ -148,7 +148,12 @@ impl Ppu {
         }
 
         if !self.obj_enabled() {
-            self.runtime.obj_pipeline_state.fetch.cancelled = true;
+            self.runtime.obj_pipeline_state.fetch = ObjFetchState::default();
+            self.runtime
+                .bg_pipeline_state
+                .push
+                .resume_after_object_fetch();
+            return false;
         }
 
         self.runtime.bg_pipeline_state.extend_mode3_by_one_dot();
@@ -285,11 +290,11 @@ impl Ppu {
             })
             .unwrap_or(0);
         self.runtime.obj_pipeline_state.fetch.tile_high = tile_high;
-        self.record_cgb_obj_tile_data_read(tile_high);
+        self.record_obj_tile_data_read(tile_high);
         let resolved_sprite = fetch
             .resolved_sprite
             .expect("active OBJ fetch must keep resolved metadata until FIFO push");
-        if !fetch.cancelled && self.obj_enabled() {
+        if self.obj_enabled() {
             let (tile_low, tile_high) = self.dmg_lcdc2_live_obj_size_push_bytes(
                 resolved_sprite,
                 fetch.tile_low,
@@ -436,18 +441,6 @@ impl Ppu {
                 output_pixel,
                 panel_pixel,
             );
-
-            for dot in &mut self
-                .runtime
-                .panel
-                .dmg_panel_live_write_state
-                .recent_panel_dots
-            {
-                if usize::from(dot.visible_x) == visible_x {
-                    dot.pixel = output_pixel;
-                    dot.dmg_bg_forced_white = dmg_bg_forced_white;
-                }
-            }
         }
     }
 

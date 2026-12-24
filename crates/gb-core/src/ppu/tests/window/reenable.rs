@@ -989,15 +989,6 @@ fn late_window_enable_partial_repaint_keeps_the_override_active_and_updates_pane
     ppu.pipeline_registers.bgp = 0xE4;
     ppu.window_state.window_line_counter = 0;
     ppu.current_scanline_mixed_pixels[8..12].fill(MixedPixel::background(0));
-    for visible_x in 8..12 {
-        ppu.dmg_panel_live_write_state
-            .recent_panel_dots
-            .push_back(PpuRecentPanelDot {
-                visible_x,
-                pixel: MixedPixel::background(0),
-                dmg_bg_forced_white: false,
-            });
-    }
     ppu.bg_pipeline_state.dmg_late_window_enable_override =
         Some(DmgLateWindowEnableOverride::new(8, 12, 8));
 
@@ -1011,22 +1002,6 @@ fn late_window_enable_partial_repaint_keeps_the_override_active_and_updates_pane
     assert_eq!(
         ppu.bg_pipeline_state.dmg_late_window_enable_override,
         Some(DmgLateWindowEnableOverride::new(8, 12, 8))
-    );
-    assert_eq!(
-        ppu.dmg_panel_live_write_state.recent_panel_dots[0],
-        PpuRecentPanelDot {
-            visible_x: 8,
-            pixel: MixedPixel::background(3),
-            dmg_bg_forced_white: false,
-        }
-    );
-    assert_eq!(
-        ppu.dmg_panel_live_write_state.recent_panel_dots[1],
-        PpuRecentPanelDot {
-            visible_x: 9,
-            pixel: MixedPixel::background(3),
-            dmg_bg_forced_white: false,
-        }
     );
 }
 

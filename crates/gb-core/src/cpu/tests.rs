@@ -77,7 +77,8 @@ fn tick_cpu(
         },
         CpuExternalOperation::StopWakeLineAsserted => Some(0),
         CpuExternalOperation::CgbSpeedSwitchPrepared => Some(0),
-        CpuExternalOperation::AcknowledgeInterrupt { source } => {
+        CpuExternalOperation::AcknowledgeInterrupt { source }
+        | CpuExternalOperation::CompleteInterruptAcknowledge { source } => {
             if let Some(ic) = &mut interrupts {
                 ic.clear(source);
             }
