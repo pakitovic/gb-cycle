@@ -4,50 +4,6 @@ fn dmg_fetch_rig() -> PpuTestRig {
     PpuTestRig::dmg()
 }
 
-fn observed_single_sprite_phase_policy(sprite_x: u8) -> PpuMode3SingleSpritePhasePolicy {
-    PpuMode3SingleSpritePhasePolicy::new(sprite_x)
-}
-
-#[test]
-fn observed_lcdc0_onset_table_tracks_the_curated_single_sprite_write_windows() {
-    let cases = [
-        (0, Some(0), Some(11), Some(19), Some(27)),
-        (5, Some(4), Some(16), Some(24), Some(32)),
-        (8, Some(0), Some(11), Some(19), Some(27)),
-        (16, Some(8), Some(11), Some(19), Some(27)),
-        (18, None, None, None, None),
-    ];
-
-    for (sprite_x, write0, write1, write2, write3) in cases {
-        let table = observed_single_sprite_phase_policy(sprite_x).observed_lcdc0_onset_table();
-        assert_eq!(
-            table.onset_visible_x(0),
-            write0,
-            "sprite_x={sprite_x} write=0"
-        );
-        assert_eq!(
-            table.onset_visible_x(1),
-            write1,
-            "sprite_x={sprite_x} write=1"
-        );
-        assert_eq!(
-            table.onset_visible_x(2),
-            write2,
-            "sprite_x={sprite_x} write=2"
-        );
-        assert_eq!(
-            table.onset_visible_x(3),
-            write3,
-            "sprite_x={sprite_x} write=3"
-        );
-        assert_eq!(
-            table.onset_visible_x(4),
-            None,
-            "sprite_x={sprite_x} write=4"
-        );
-    }
-}
-
 #[test]
 fn bg_fetcher_stage_dot_is_an_explicit_one_dot_automaton() {
     let mut ppu = dmg_fetch_rig();

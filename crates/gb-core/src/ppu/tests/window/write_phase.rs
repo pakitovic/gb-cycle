@@ -129,3 +129,49 @@ fn double_speed_scx_write_reaches_the_tile_that_hardware_has_not_read_yet() {
         );
     }
 }
+
+#[test]
+fn dmg_window_at_wx_0_discards_scx_from_its_own_first_tile() {
+    // DocBoy `window_wx0_scx0` to `scx7`.
+    for (scx, expected_x) in (0..8).zip([9, 7, 6, 5, 4, 3, 2, 2]) {
+        let mut ppu = rig(ConsoleModel::GameBoy, 0xF1, 0);
+        ppu.write_window_tilemap_entry(2, 0, MARK_TILE);
+        let pixels = run_line_with_writes(&mut ppu, LINE, &[(60, 0xFF43, scx)]);
+
+        assert_eq!(first_x(&pixels, 1), Some(expected_x), "scx={scx}");
+        assert!(
+            pixels[..expected_x].iter().all(|&pixel| pixel == 3),
+            "scx={scx}"
+        );
+    }
+}
+
+#[test]
+fn dmg_window_disable_before_the_first_tile_index_read_repeats_the_next_background_column() {
+    let mut ppu = rig(ConsoleModel::GameBoy, 0xF1, 15);
+    ppu.write_bg_tilemap_entry(2, 0, MARK_TILE);
+    let pixels = run_line_with_writes(&mut ppu, LINE, &[(103, 0xFF40, 0xD1)]);
+
+    let mark_columns: Vec<_> = (0..pixels.len()).filter(|&x| pixels[x] == 1).collect();
+    assert_eq!(mark_columns, (8..24).collect::<Vec<_>>());
+}
+
+#[test]
+fn dmg_window_disable_inside_a_tile_fetch_leaves_a_background_row_in_the_remaining_reads() {
+    // The window row reads `$F0`/`$0F` and the background row `$FF`/`$FF`.
+    for (write_dot, expected) in [
+        (104, [3, 3, 3, 3, 3, 3, 3, 3]),
+        (106, [3, 3, 3, 3, 2, 2, 2, 2]),
+        (108, [1, 1, 1, 1, 2, 2, 2, 2]),
+    ] {
+        let mut ppu = rig(ConsoleModel::GameBoy, 0xF1, 15);
+        ppu.write_bg_tile_row(DARK_TILE, LINE, 0xF0, 0x0F);
+        let pixels = run_line_with_writes(
+            &mut ppu,
+            LINE,
+            &[(60, 0xFF42, 1), (write_dot, 0xFF40, 0xD1)],
+        );
+
+        assert_eq!(pixels[8..16], expected, "write_dot={write_dot}");
+    }
+}

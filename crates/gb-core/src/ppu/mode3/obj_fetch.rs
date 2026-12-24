@@ -106,15 +106,7 @@ impl Ppu {
         let state = &self.runtime.bg_pipeline_state;
         match state.window_activation_transfer_x {
             Some(start_x) if start_x != 0 && state.fetcher.source == PpuBgFetcherSource::Window => {
-                // `WX = 0` starts the window on its last hidden column.
-                let hidden_columns = if state.window_wx0_match == Some(true) {
-                    7
-                } else {
-                    0
-                };
-                WINDOW_TILE_GRID_BASE
-                    + hidden_columns
-                    + u16::from(match_transfer_x.saturating_sub(start_x))
+                WINDOW_TILE_GRID_BASE + u16::from(match_transfer_x.saturating_sub(start_x))
             }
             _ => u16::from(match_transfer_x) + u16::from(state.initial_scx_discard),
         }

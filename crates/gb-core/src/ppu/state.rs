@@ -1058,7 +1058,6 @@ pub(super) struct BgPipelineState {
     pub(super) window_active_line_counter: u8,
     pub(super) window_start_count_this_line: u8,
     pub(super) wx166_armed_this_line: bool,
-    pub(super) dmg_wx0_window_disable_prefix_state: Option<DmgWx0WindowDisablePrefixState>,
     pub(super) dmg_late_window_enable_override: Option<DmgLateWindowEnableOverride>,
     pub(super) dmg_window_restart: DmgWindowRestartState,
     #[serde(default)]
@@ -1083,12 +1082,16 @@ pub(super) struct BgFetchRegisters {
 }
 
 impl BgFetchRegisters {
-    /// Whether both register sets fetch the same BG/window tiles.
-    fn fetches_like(self, other: Self) -> bool {
+    /// Whether both register sets fetch the same background tiles.
+    fn fetches_background_like(self, other: Self) -> bool {
         const FETCH_LCDC_BITS: u8 =
             LCDC_BG_TILE_MAP_BIT | LCDC_BG_WINDOW_TILE_DATA_BIT | LCDC_WINDOW_TILE_MAP_BIT;
         (self.lcdc ^ other.lcdc) & FETCH_LCDC_BITS == 0
             && (self.scy, self.scx) == (other.scy, other.scx)
+    }
+
+    pub(super) const fn window_enabled(self) -> bool {
+        self.lcdc & LCDC_WINDOW_ENABLE_BIT != 0
     }
 }
 
@@ -1143,6 +1146,9 @@ impl BgDecodedSlice {
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct BgFetchTimeline {
     pub(super) register_writes: Vec<BgFetchRegisters>,
+    /// Whether a write on this line changed what a background slice reads. An `LCDC.5` write alone only reaches window slices.
+    #[serde(default)]
+    pub(super) background_reads_changed: bool,
     pub(super) obj_tile_data_reads: Vec<ObjTileDataRead>,
     /// Last tile-data byte read through unsigned addressing, by either the BG/window or the object fetcher.
     pub(super) tile_data_latch: u8,
@@ -1168,6 +1174,7 @@ impl BgFetchTimeline {
         self.latch_obj_tile_data_reads_before(u16::MAX);
         self.register_writes.clear();
         self.register_writes.push(registers);
+        self.background_reads_changed = false;
         self.first_slice_start_dot = FIRST_SLICE_FETCH_START_DOT;
         self.current_slice_start_dot = 0;
         self.current_slice_transfer_x = 0;
@@ -1177,18 +1184,21 @@ impl BgFetchTimeline {
         self.visible_slice_redecode_pending = false;
     }
 
-    /// Whether any write followed the values that the line started with.
-    pub(super) fn has_register_writes(&self) -> bool {
-        self.register_writes.len() > 1
+    /// Whether a write that followed the values of the line start can change a slice of `source`.
+    pub(super) fn has_register_writes(&self, source: PpuBgFetcherSource) -> bool {
+        match source {
+            PpuBgFetcherSource::Background => self.background_reads_changed,
+            PpuBgFetcherSource::Window => self.register_writes.len() > 1,
+        }
     }
 
     pub(super) fn record_write(&mut self, registers: BgFetchRegisters) {
-        if self
-            .register_writes
-            .last()
-            .is_some_and(|last| last.fetches_like(registers))
-        {
-            return;
+        if let Some(last) = self.register_writes.last() {
+            let changes_background = !last.fetches_background_like(registers);
+            if !changes_background && last.window_enabled() == registers.window_enabled() {
+                return;
+            }
+            self.background_reads_changed |= changes_background;
         }
         self.register_writes.push(registers);
         self.visible_slice_redecode_pending |= self
@@ -1213,21 +1223,6 @@ impl BgFetchTimeline {
             .partition_point(|read| read.line_dot < line_dot);
         if let Some(read) = self.obj_tile_data_reads.drain(..count).next_back() {
             self.tile_data_latch = read.value;
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct DmgWx0WindowDisablePrefixState {
-    pub(super) desired_prefix_pixels: u8,
-    pub(super) prefix_bg_pixel: Option<u8>,
-}
-
-impl DmgWx0WindowDisablePrefixState {
-    pub(super) const fn new(desired_prefix_pixels: u8) -> Self {
-        Self {
-            desired_prefix_pixels,
-            prefix_bg_pixel: None,
         }
     }
 }
@@ -1591,25 +1586,6 @@ impl DmgWindowRestartState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct DmgLcdc0PanelLiveWriteState {
-    pub(super) current_line_bg_enable_write_count: u8,
-    pub(super) bg_enable_visible_hold: DmgVisibleHold<bool>,
-}
-
-impl DmgLcdc0PanelLiveWriteState {
-    pub(super) fn take_next_bg_enable_write_index(&mut self) -> usize {
-        let write_index = self.current_line_bg_enable_write_count as usize;
-        self.current_line_bg_enable_write_count =
-            self.current_line_bg_enable_write_count.saturating_add(1);
-        write_index
-    }
-
-    pub(super) fn clear_bg_enable_visible_hold(&mut self) {
-        self.bg_enable_visible_hold.clear();
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct DmgLcdc1PanelLiveWriteState {
     pub(super) obj_enable_visible_hold: DmgVisibleHold<bool>,
 }
@@ -1740,7 +1716,6 @@ impl DmgLcdc2ObjSizeLiveWriteState {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct DmgPanelLiveWriteState {
-    pub(super) lcdc0: DmgLcdc0PanelLiveWriteState,
     pub(super) lcdc1: DmgLcdc1PanelLiveWriteState,
     pub(super) lcdc2: DmgLcdc2ObjSizeLiveWriteState,
     /// Line dot at which each of the last visible pixels left the pipeline, indexed by `visible_x` modulo the array length.
@@ -1750,7 +1725,6 @@ pub(super) struct DmgPanelLiveWriteState {
 
 impl DmgPanelLiveWriteState {
     pub(super) fn reset(&mut self) {
-        self.lcdc0 = DmgLcdc0PanelLiveWriteState::default();
         self.lcdc1 = DmgLcdc1PanelLiveWriteState::default();
         self.lcdc2 = DmgLcdc2ObjSizeLiveWriteState::default();
     }
@@ -1787,7 +1761,6 @@ impl BgPipelineState {
         self.wx166_armed_this_line = false;
         self.window_pixel_insertion_disabled_this_line = false;
         self.window_activation_transfer_x = None;
-        self.dmg_wx0_window_disable_prefix_state = None;
         self.dmg_late_window_enable_override = None;
         self.dmg_window_restart.clear();
     }
@@ -1903,7 +1876,6 @@ impl BgPipelineState {
         self.wx166_armed_this_line = false;
         self.window_pixel_insertion_disabled_this_line = false;
         self.window_activation_transfer_x = None;
-        self.dmg_wx0_window_disable_prefix_state = None;
         self.dmg_late_window_enable_override = None;
         self.dmg_window_restart.clear();
     }
@@ -2192,7 +2164,6 @@ impl Default for BgPipelineState {
             wx166_armed_this_line: false,
             window_pixel_insertion_disabled_this_line: false,
             window_activation_transfer_x: None,
-            dmg_wx0_window_disable_prefix_state: None,
             dmg_late_window_enable_override: None,
             dmg_window_restart: DmgWindowRestartState::default(),
             bg_fetch_timeline: BgFetchTimeline::default(),

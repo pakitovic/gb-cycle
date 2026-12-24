@@ -731,108 +731,52 @@ fn bg_disabled_background_pixels_keep_the_underlying_mixed_bg_color_on_dmg() {
 }
 
 #[test]
-fn dmg_single_left_sprite_lcdc0_first_write_retroactively_forces_the_expected_left_edge_window() {
-    let mut ppu = Ppu::new(ConsoleModel::GameBoy);
-    ppu.lcdc = 0x93;
-    ppu.lcd_state = PpuLcdState::Enabled;
-    ppu.visible_output = PpuVisibleOutputState::Driving;
-    ppu.visible_registers.lcdc = 0x93;
-    ppu.pipeline_registers.lcdc = 0x93;
-    ppu.visible_registers.bgp = 0xE4;
-    ppu.line_dot = 104;
-    ppu.bg_pipeline_state.visible_pixels_output = 4;
-    ppu.bg_pipeline_state.current_transfer_x = 12;
-    ppu.mode2_scan_state.selected_sprite_count = 1;
-    ppu.mode2_scan_state.selected_sprites[0] = Some(PpuSelectedSprite {
-        oam_index: 0,
-        y: 16,
-        x: 0,
-        tile_index: 0,
-        attributes: 0,
-    });
+fn dmg_lcdc0_write_reaches_the_pixels_output_within_the_last_three_dots() {
+    // DocBoy `change_bg_win_enable_during_pixel_transfer`. The first pixel of the line stays reachable for one dot more (mealybug `m3_lcdc_bg_en_change`), and stalled dots count.
+    for (visible_pixels, output_dots, reached_from) in [
+        (8, [101, 102, 103, 104], 5),
+        (8, [98, 99, 100, 104], 7),
+        (4, [101, 102, 103, 104], 0),
+        (4, [100, 102, 103, 104], 1),
+    ] {
+        for (previous_lcdc, lcdc) in [(0x93, 0x92), (0x92, 0x93)] {
+            let was_forced_white = previous_lcdc & LCDC_BG_ENABLE_BIT == 0;
+            let mut ppu = Ppu::new(ConsoleModel::GameBoy);
+            ppu.lcdc = previous_lcdc;
+            ppu.lcd_state = PpuLcdState::Enabled;
+            ppu.visible_output = PpuVisibleOutputState::Driving;
+            ppu.visible_registers.lcdc = previous_lcdc;
+            ppu.pipeline_registers.lcdc = previous_lcdc;
+            ppu.visible_registers.bgp = 0xE4;
+            ppu.line_dot = 104;
+            ppu.bg_pipeline_state.visible_pixels_output = visible_pixels;
+            ppu.bg_pipeline_state.current_transfer_x = visible_pixels + 8;
+            ppu.dmg_panel_live_write_state
+                .recent_visible_pixel_line_dots = output_dots;
+            for x in 0..usize::from(visible_pixels) {
+                let shade = if was_forced_white { 0 } else { 2 };
+                ppu.current_scanline_mixed_pixels[x] = MixedPixel::background(2);
+                ppu.current_scanline_pixels[x] = shade;
+                ppu.current_scanline_dmg_bg_forced_white[x] = was_forced_white;
+                ppu.framebuffer[x] = shade;
+            }
 
-    for (x, color) in [1, 2, 3, 1].into_iter().enumerate() {
-        let pixel = MixedPixel::background(color);
-        ppu.current_scanline_mixed_pixels[x] = pixel;
-        ppu.current_scanline_pixels[x] = color;
-        ppu.current_scanline_dmg_bg_forced_white[x] = false;
-        ppu.framebuffer[x] = ppu.map_mixed_pixel_to_panel_shade(pixel);
+            ppu.write_register(0xFF40, lcdc);
+
+            for x in 0..usize::from(visible_pixels) {
+                let forced_white = was_forced_white != (x >= reached_from);
+                let shade = if forced_white { 0 } else { 2 };
+                assert_eq!(
+                    (
+                        ppu.framebuffer()[x],
+                        ppu.current_scanline_dmg_bg_forced_white[x]
+                    ),
+                    (shade, forced_white),
+                    "lcdc={lcdc:02X} x={x} output_dots={output_dots:?}"
+                );
+            }
+        }
     }
-
-    ppu.write_register(0xFF40, 0x92);
-
-    assert_eq!(&ppu.current_scanline_pixels[..4], &[0, 0, 0, 0]);
-    assert_eq!(&ppu.framebuffer()[..4], &[0, 0, 0, 0]);
-    assert!(
-        ppu.current_scanline_dmg_bg_forced_white[..4]
-            .iter()
-            .all(|&dot| dot)
-    );
-    assert_eq!(
-        &ppu.current_scanline_mixed_pixels[..4],
-        &[
-            MixedPixel::background(1),
-            MixedPixel::background(2),
-            MixedPixel::background(3),
-            MixedPixel::background(1),
-        ]
-    );
-}
-
-#[test]
-fn dmg_single_left_sprite_lcdc0_second_write_restores_the_expected_retroactive_window() {
-    let mut ppu = Ppu::new(ConsoleModel::GameBoy);
-    ppu.lcdc = 0x92;
-    ppu.lcd_state = PpuLcdState::Enabled;
-    ppu.visible_output = PpuVisibleOutputState::Driving;
-    ppu.visible_registers.lcdc = 0x92;
-    ppu.pipeline_registers.lcdc = 0x92;
-    ppu.visible_registers.bgp = 0xE4;
-    ppu.line_dot = 116;
-    ppu.bg_pipeline_state.visible_pixels_output = 16;
-    ppu.bg_pipeline_state.current_transfer_x = 24;
-    ppu.mode2_scan_state.selected_sprite_count = 1;
-    ppu.mode2_scan_state.selected_sprites[0] = Some(PpuSelectedSprite {
-        oam_index: 0,
-        y: 16,
-        x: 0,
-        tile_index: 0,
-        attributes: 0,
-    });
-    ppu.dmg_panel_live_write_state
-        .lcdc0
-        .current_line_bg_enable_write_count = 1;
-
-    for x in 0..16 {
-        let color = ((x % 3) + 1) as u8;
-        let pixel = MixedPixel::background(color);
-        ppu.current_scanline_mixed_pixels[x] = pixel;
-        ppu.current_scanline_pixels[x] = 0;
-        ppu.current_scanline_dmg_bg_forced_white[x] = true;
-        ppu.framebuffer[x] = 0;
-    }
-
-    ppu.write_register(0xFF40, 0x93);
-
-    assert_eq!(&ppu.current_scanline_pixels[..11], &[0; 11]);
-    assert_eq!(&ppu.framebuffer()[..11], &[0; 11]);
-    assert!(
-        ppu.current_scanline_dmg_bg_forced_white[..11]
-            .iter()
-            .all(|&dot| dot)
-    );
-
-    let expected_restored_pixels = [3, 1, 2, 3, 1];
-    assert_eq!(
-        &ppu.current_scanline_pixels[11..16],
-        &expected_restored_pixels
-    );
-    assert_eq!(&ppu.framebuffer()[11..16], &expected_restored_pixels);
-    assert!(
-        ppu.current_scanline_dmg_bg_forced_white[11..16]
-            .iter()
-            .all(|&dot| !dot)
-    );
 }
 
 #[test]
@@ -881,101 +825,6 @@ fn cgb_dmg_software_lcdc0_repaint_updates_rgb555_white_and_forced_blank_paths() 
             "{operating_mode:?}"
         );
     }
-}
-
-#[test]
-fn dmg_single_left_sprite_lcdc0_first_write_waits_until_the_modeled_future_onset() {
-    let mut ppu = Ppu::new(ConsoleModel::GameBoy);
-    ppu.lcdc = 0x93;
-    ppu.lcd_state = PpuLcdState::Enabled;
-    ppu.visible_output = PpuVisibleOutputState::Driving;
-    ppu.visible_registers.lcdc = 0x93;
-    ppu.pipeline_registers.lcdc = 0x93;
-    ppu.line_dot = 104;
-    ppu.bg_pipeline_state.visible_pixels_output = 0;
-    ppu.bg_pipeline_state.current_transfer_x = 8;
-    ppu.mode2_scan_state.selected_sprite_count = 1;
-    ppu.mode2_scan_state.selected_sprites[0] = Some(PpuSelectedSprite {
-        oam_index: 0,
-        y: 16,
-        x: 3,
-        tile_index: 0,
-        attributes: 0,
-    });
-
-    ppu.write_register(0xFF40, 0x92);
-
-    assert_eq!(
-        ppu.dmg_panel_live_write_state
-            .lcdc0
-            .bg_enable_visible_hold
-            .override_value,
-        Some(true)
-    );
-    assert_eq!(
-        ppu.dmg_panel_live_write_state
-            .lcdc0
-            .bg_enable_visible_hold
-            .pixels_remaining,
-        2
-    );
-    assert!(ppu.pixel_transfer_bg_enabled());
-
-    ppu.consume_dmg_lcdc0_bg_enable_visible_hold();
-    assert!(ppu.pixel_transfer_bg_enabled());
-
-    ppu.consume_dmg_lcdc0_bg_enable_visible_hold();
-    ppu.sync_visible_registers();
-    assert!(!ppu.pixel_transfer_bg_enabled());
-}
-
-#[test]
-fn dmg_single_left_sprite_lcdc0_second_write_waits_until_the_modeled_future_onset() {
-    let mut ppu = Ppu::new(ConsoleModel::GameBoy);
-    ppu.lcdc = 0x92;
-    ppu.lcd_state = PpuLcdState::Enabled;
-    ppu.visible_output = PpuVisibleOutputState::Driving;
-    ppu.visible_registers.lcdc = 0x92;
-    ppu.pipeline_registers.lcdc = 0x92;
-    ppu.line_dot = 116;
-    ppu.bg_pipeline_state.visible_pixels_output = 12;
-    ppu.bg_pipeline_state.current_transfer_x = 20;
-    ppu.mode2_scan_state.selected_sprite_count = 1;
-    ppu.mode2_scan_state.selected_sprites[0] = Some(PpuSelectedSprite {
-        oam_index: 0,
-        y: 16,
-        x: 3,
-        tile_index: 0,
-        attributes: 0,
-    });
-    ppu.dmg_panel_live_write_state
-        .lcdc0
-        .current_line_bg_enable_write_count = 1;
-
-    ppu.write_register(0xFF40, 0x93);
-
-    assert_eq!(
-        ppu.dmg_panel_live_write_state
-            .lcdc0
-            .bg_enable_visible_hold
-            .override_value,
-        Some(false)
-    );
-    assert_eq!(
-        ppu.dmg_panel_live_write_state
-            .lcdc0
-            .bg_enable_visible_hold
-            .pixels_remaining,
-        2
-    );
-    assert!(!ppu.pixel_transfer_bg_enabled());
-
-    ppu.consume_dmg_lcdc0_bg_enable_visible_hold();
-    assert!(!ppu.pixel_transfer_bg_enabled());
-
-    ppu.consume_dmg_lcdc0_bg_enable_visible_hold();
-    ppu.sync_visible_registers();
-    assert!(ppu.pixel_transfer_bg_enabled());
 }
 
 #[test]

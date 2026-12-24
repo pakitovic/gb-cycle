@@ -7,9 +7,7 @@ impl Ppu {
 
     pub(in crate::ppu) fn pixel_transfer_bg_enabled(&self) -> bool {
         let latches = self.mode3_register_latches();
-        let bg_enabled = if self.console_model.is_cgb_family()
-            && self.operating_mode.uses_dmg_software_contract()
-        {
+        if self.console_model.is_cgb_family() && self.operating_mode.uses_dmg_software_contract() {
             self.lcdc & LCDC_BG_ENABLE_BIT != 0
         } else if self.operating_mode.uses_dmg_software_contract() {
             latches.visible().lcdc & LCDC_BG_ENABLE_BIT != 0
@@ -18,18 +16,6 @@ impl Ppu {
                 self.console_model,
                 self.runtime.bg_pipeline_state.current_transfer_x,
             )
-        };
-
-        if self.operating_mode.uses_dmg_software_contract() {
-            self.runtime
-                .panel
-                .dmg_panel_live_write_state
-                .lcdc0
-                .bg_enable_visible_hold
-                .override_value
-                .unwrap_or(bg_enabled)
-        } else {
-            bg_enabled
         }
     }
 
@@ -44,42 +30,17 @@ impl Ppu {
         }
 
         let bg_enabled = write_context.current_lcdc() & LCDC_BG_ENABLE_BIT != 0;
-        if self.console_model.is_cgb_family() {
-            let affected = self.visible_pixels_output_within_dots(CGB_LCDC_BG_ENABLE_LEAD_DOTS);
-            self.repaint_dmg_lcdc0_panel_range(
-                affected.start as u8,
-                affected.end as u8,
-                bg_enabled,
-            );
-            return;
-        }
-
-        let write_index = self
-            .runtime
-            .panel
-            .dmg_panel_live_write_state
-            .lcdc0
-            .take_next_bg_enable_write_index();
-
-        let Some(policy) = self.dmg_single_selected_sprite_phase_policy() else {
-            return;
+        let affected = if self.console_model.is_cgb_family() {
+            self.visible_pixels_output_within_dots(CGB_LCDC_BG_ENABLE_LEAD_DOTS)
+        } else {
+            let palette_lead = self.visible_pixels_output_within_dots(PALETTE_WRITE_LEAD_DOTS);
+            if palette_lead.start == 0 {
+                palette_lead
+            } else {
+                self.visible_pixels_output_within_dots(DMG_LCDC_BG_ENABLE_LEAD_DOTS)
+            }
         };
-        let onset_table = policy.observed_lcdc0_onset_table();
-        let Some(onset_visible_x) = onset_table.onset_visible_x(write_index) else {
-            return;
-        };
-        let previous_bg_enabled = write_context.previous_lcdc() & LCDC_BG_ENABLE_BIT != 0;
-        let visible_pixels_output = self.runtime.bg_pipeline_state.visible_pixels_output;
-        if onset_visible_x >= visible_pixels_output {
-            self.start_dmg_lcdc0_bg_enable_visible_hold(
-                previous_bg_enabled,
-                onset_visible_x.saturating_sub(visible_pixels_output),
-            );
-            return;
-        }
-
-        self.repaint_dmg_lcdc0_panel_range(onset_visible_x, visible_pixels_output, bg_enabled);
-        self.start_dmg_lcdc0_bg_enable_visible_hold(previous_bg_enabled, 0);
+        self.repaint_dmg_lcdc0_panel_range(affected.start as u8, affected.end as u8, bg_enabled);
     }
 
     pub(in crate::ppu) fn apply_dmg_lcdc1_live_obj_enable_write(
@@ -171,37 +132,6 @@ impl Ppu {
             .mode2_scan_state
             .selected_sprite(0)
             .map(|sprite| PpuMode3SingleSpritePhasePolicy::new(sprite.x))
-    }
-
-    pub(in crate::ppu) fn consume_dmg_lcdc0_bg_enable_visible_hold(&mut self) {
-        self.runtime
-            .panel
-            .dmg_panel_live_write_state
-            .lcdc0
-            .bg_enable_visible_hold
-            .consume();
-    }
-
-    fn start_dmg_lcdc0_bg_enable_visible_hold(
-        &mut self,
-        previous_bg_enabled: bool,
-        hold_pixels: u8,
-    ) {
-        if !self.operating_mode.uses_dmg_software_contract() || hold_pixels == 0 {
-            self.runtime
-                .panel
-                .dmg_panel_live_write_state
-                .lcdc0
-                .clear_bg_enable_visible_hold();
-            return;
-        }
-
-        self.runtime
-            .panel
-            .dmg_panel_live_write_state
-            .lcdc0
-            .bg_enable_visible_hold
-            .set(previous_bg_enabled, hold_pixels);
     }
 
     pub(in crate::ppu) fn consume_dmg_lcdc1_obj_enable_visible_hold(&mut self) {

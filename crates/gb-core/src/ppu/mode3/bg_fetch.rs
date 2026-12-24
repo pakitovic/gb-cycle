@@ -268,11 +268,6 @@ impl Ppu {
         Self::bg_push_handed_off_to_object_fetch(self.advance_bg_push_stage())
     }
 
-    fn window_activation_waits_for_scx_discard(&self) -> bool {
-        self.runtime.bg_pipeline_state.initial_scx_discard != 0
-            && self.mode3_window_policy().activation_is_wx_zero()
-    }
-
     fn queue_bg_push_from_fetcher(&mut self, fetcher: BgFetcherState) -> bool {
         let fetcher_state = self.runtime.bg_pipeline_state.fetcher;
         self.runtime
@@ -300,9 +295,9 @@ impl Ppu {
             .push
             .just_activated_window_tile
         {
-            // The first window tile reaches the empty FIFO right after its fetch, so activating the window costs only the six fetch dots. `WX = 0` with a fine-scroll discard costs one more.
+            // The first window tile reaches the empty FIFO right after its fetch, so activating the window costs only the six fetch dots.
             self.runtime.bg_pipeline_state.push.entry_delay_remaining = 0;
-            advance_push_immediately = !self.window_activation_waits_for_scx_discard();
+            advance_push_immediately = true;
         }
         self.runtime
             .bg_pipeline_state

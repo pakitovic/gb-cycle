@@ -62,12 +62,13 @@ impl Ppu {
     /// The second slice starts its fetch once the pipeline has dropped one full tile, counting both the fine-scroll discard and the pre-visible pixels.
     pub(in crate::ppu) fn record_hidden_pixel_drop(&mut self) {
         let line_dot = self.line_dot;
+        let first_tile_pixels = BG_TILE_WIDTH + u8::from(self.window_scx_discard_repeats_a_dot());
         let state = &mut self.runtime.bg_pipeline_state;
         let dropped_pixels = state
             .initial_scx_discard
             .saturating_sub(state.scx_discard_remaining)
             .saturating_add(state.current_transfer_x.min(BG_TILE_WIDTH));
-        if dropped_pixels == BG_TILE_WIDTH {
+        if dropped_pixels == first_tile_pixels {
             state.bg_fetch_timeline.current_slice_start_dot = line_dot + 1;
             state.bg_fetch_timeline.current_slice_transfer_x = state.current_transfer_x;
         }
@@ -122,10 +123,14 @@ impl Ppu {
                 first.fetch_start_dot + BG_SLICE_FETCH_DOTS,
             )
         } else if first_of_line {
-            (
-                timeline.first_slice_start_dot,
-                timeline.current_slice_start_dot,
-            )
+            // A `WX = 0` window can hide its whole first tile. Its second one is fetched right after it.
+            let fetch_start_dot = match timeline.first_window_slice {
+                Some(first) if cached.source == PpuBgFetcherSource::Window => {
+                    first.fetch_start_dot + BG_SLICE_FETCH_DOTS
+                }
+                _ => timeline.first_slice_start_dot,
+            };
+            (fetch_start_dot, timeline.current_slice_start_dot)
         } else {
             (
                 timeline.current_slice_start_dot,
@@ -140,7 +145,7 @@ impl Ppu {
             fetch_transfer_x: (!first_of_line).then_some(timeline.current_slice_transfer_x),
             decoded: None,
         };
-        if timeline.has_register_writes() {
+        if timeline.has_register_writes(cached.source) {
             slice.decoded = Some(self.decode_slice(slice, vram));
         } else {
             self.latch_cached_slice_tile_data(cached, fetch_start_dot);
@@ -249,6 +254,12 @@ impl Ppu {
     fn slice_row(&self, source: PpuBgFetcherSource, registers: BgFetchRegisters) -> u8 {
         match source {
             PpuBgFetcherSource::Background => self.ly.wrapping_add(registers.scy),
+            // The fetcher checks `LCDC.5` on every read. A clear bit makes it read a background row, even for a tile index that came from the window map.
+            PpuBgFetcherSource::Window
+                if self.console_model.is_dmg_family() && !registers.window_enabled() =>
+            {
+                self.ly.wrapping_add(registers.scy)
+            }
             PpuBgFetcherSource::Window => self.current_window_line_counter(),
         }
     }

@@ -147,7 +147,11 @@ impl Ppu {
                 .fill
                 .queue_startup_alignment_from_push(push, startup_fifo_placeholders);
         } else {
+            // With `SCX & 7 = 7` a `WX = 0` window loses only six columns, although the discard takes seven dots.
+            let leading_blank_pixel =
+                push.just_activated_window_tile && self.window_scx_discard_repeats_a_dot();
             self.runtime.bg_pipeline_state.fill.queue_from_push(push);
+            self.runtime.bg_pipeline_state.fill.leading_blank_pixel = leading_blank_pixel;
         }
         self.runtime.bg_pipeline_state.fetcher.fetch_x = push.next_fetch_pixel;
         self.runtime.bg_pipeline_state.fetcher.next_fetch_pixel = push.next_fetch_pixel;
