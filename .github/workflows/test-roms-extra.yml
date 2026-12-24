@@ -24,8 +24,7 @@ jobs:
           - name: rtc3test
           # Temporarily disabled while the standalone SameSuite v7 report is imported and baselined.
           # - name: samesuite
-          # Temporarily disabled while the c-sp v7 Telling LYs joypad IRQ entropy gap is investigated.
-          # - name: little-things-gb
+          - name: little-things-gb
           - name: magen
           # Temporarily disabled while the c-sp v7 Mealybug inventory is validated manually.
           # - name: mealybug-tearoom-tests
