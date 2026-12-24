@@ -203,6 +203,7 @@ impl Ppu {
         &mut self,
         oam: &OamBusView<'_>,
         dma_oam_active: bool,
+        dma_oam_conflict: Option<PpuDmaOamConflict>,
     ) {
         if !self.mode2_scan_tick_due() {
             return;
@@ -217,6 +218,9 @@ impl Ppu {
 
         let nominal_sprite = read_oam_sprite(oam, oam_index);
         let sprite = if dma_oam_active {
+            if let Some((y, x)) = read_held_dma_oam_word(oam, dma_oam_conflict) {
+                self.runtime.mode2_scan_state.latch_mode2_yx_word(y, x);
+            }
             let Some((y, x)) = self.runtime.mode2_scan_state.latched_mode2_yx_word() else {
                 return;
             };

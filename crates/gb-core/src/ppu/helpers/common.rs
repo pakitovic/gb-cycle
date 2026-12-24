@@ -136,6 +136,22 @@ pub(in crate::ppu) fn read_oam_sprite(
     })
 }
 
+/// The word that every PPU read of OAM returns while `HALT` holds a transfer in the middle of a byte: the addressed word mixed with the driven byte.
+///
+/// The low two bits of the even byte read `0`. Nobody knows why; the MGB capture of Mooneye `madness/mgb_oam_dma_halt_sprites` shows it.
+pub(in crate::ppu) fn read_held_dma_oam_word(
+    oam: &OamBusView<'_>,
+    dma_oam_conflict: Option<PpuDmaOamConflict>,
+) -> Option<(u8, u8)> {
+    let conflict = dma_oam_conflict?;
+    let held_byte = conflict.held_byte?;
+    let word_offset = usize::from(conflict.word_address().checked_sub(0xFE00)?);
+    Some((
+        (oam.read(word_offset)? | held_byte) & 0xFC,
+        oam.read(word_offset + 1)? | held_byte,
+    ))
+}
+
 /// Reads the tile index and attributes of an object from live OAM.
 ///
 /// While OAM DMA owns OAM, its destination address replaces the PPU's. On the T-cycle that moves a byte, the PPU still reads the old one, because the write lands after the PPU tick.
@@ -144,6 +160,10 @@ pub(in crate::ppu) fn read_obj_fetch_sprite_metadata(
     sprite: PpuSelectedSprite,
     dma_oam_conflict: Option<PpuDmaOamConflict>,
 ) -> (u8, u8) {
+    if let Some(word) = read_held_dma_oam_word(oam, dma_oam_conflict) {
+        return word;
+    }
+
     let nominal_word_address = 0xFE00_u16 + sprite.oam_index as u16 * OAM_ENTRY_BYTES as u16 + 2;
     let word_address = dma_oam_conflict
         .filter(|conflict| (0xFE00..=0xFE9F).contains(&conflict.address))

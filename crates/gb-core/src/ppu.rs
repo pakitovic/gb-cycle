@@ -354,11 +354,23 @@ pub(crate) struct PpuBusStateSnapshot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub(crate) struct PpuDmaOamConflict {
     address: u16,
+    held_byte: Option<u8>,
 }
 
 impl PpuDmaOamConflict {
     pub(crate) const fn new(address: u16) -> Self {
-        Self { address }
+        Self {
+            address,
+            held_byte: None,
+        }
+    }
+
+    /// A transfer that `HALT` stopped while it drives `byte` onto `address`.
+    pub(crate) const fn held(address: u16, byte: u8) -> Self {
+        Self {
+            address,
+            held_byte: Some(byte),
+        }
     }
 
     const fn word_address(self) -> u16 {

@@ -71,6 +71,33 @@ fn mode2_oam_dma_reuses_the_last_latched_word_for_selection() {
 }
 
 #[test]
+fn a_byte_held_on_the_oam_bus_mixes_into_every_mode2_and_mode3_read() {
+    let mut ppu = dmg_mode2_scan_rig()
+        .with_dma_active(true)
+        .with_dma_conflict(Some(PpuDmaOamConflict::held(0xFE02, 0x1A)));
+    ppu.write_oam_entry(0, 0, 0, 0x30);
+    ppu.oam_bytes[3] = 0x40;
+    ppu.write_oam_entry(1, 0x10, 0x20, 0x21);
+    ppu.ly = 0x38 - 16;
+    ppu.tick_n(4);
+
+    // `($30 | $1A) & $FC` and `$40 | $1A`, as in Mooneye `madness/mgb_oam_dma_halt_sprites`.
+    let snapshot = ppu.snapshot();
+    assert_eq!(snapshot.selected_sprites.len(), 2);
+    for sprite in &snapshot.selected_sprites {
+        assert_eq!((sprite.y, sprite.x), (0x38, 0x5A));
+    }
+
+    let sprite = snapshot.selected_sprites[1];
+    let mut oam = crate::bus::OamDomain::from_bytes(&ppu.oam_bytes);
+    let oam = OamBusView::new(BusMaster::Ppu, &mut oam);
+    assert_eq!(
+        read_obj_fetch_sprite_metadata(&oam, sprite, ppu.dma_oam_conflict),
+        (0x38, 0x5A)
+    );
+}
+
+#[test]
 fn mode2_scanline_reset_preserves_the_latched_mode2_yx_word_for_dma_blocked_reads() {
     let mut ppu = dmg_mode2_scan_rig()
         .with_dma_active(true)
