@@ -115,6 +115,9 @@ impl ApuChannels {
             startup_state.nr14,
             startup_state.channel_active_mask & CHANNEL_ACTIVE_CH1 != 0,
         );
+        if let Some(chime) = startup_state.ch1_boot_chime {
+            self.channel_1.pulse.apply_boot_chime(chime);
+        }
         self.channel_2.apply_powered_startup(
             startup_state.nr21,
             startup_state.nr22,

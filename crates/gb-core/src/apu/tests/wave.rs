@@ -366,7 +366,7 @@ fn dmg_channel_3_retrigger_corrupts_wave_ram_byte_zero_two_t_cycles_before_the_n
         CHANNEL_TRIGGER_BIT,
         ConsoleModel::GameBoy,
         HardwareRevision::DmgCpuC,
-        0,
+        FrameSequencerPhase::far_from_edge(0),
     );
 
     assert_eq!(channel.wave_ram[0], 0x11);
@@ -389,7 +389,7 @@ fn dmg_channel_3_retrigger_corrupts_wave_ram_from_the_next_aligned_four_byte_blo
         CHANNEL_TRIGGER_BIT,
         ConsoleModel::GameBoy,
         HardwareRevision::DmgCpuC,
-        0,
+        FrameSequencerPhase::far_from_edge(0),
     );
 
     assert_eq!(channel.wave_ram[0], 0x44);
@@ -412,7 +412,7 @@ fn channel_3_retrigger_corruption_is_gated_to_dmg_family_behavior() {
         CHANNEL_TRIGGER_BIT,
         ConsoleModel::GameBoyColor,
         HardwareRevision::CpuCgbE,
-        0,
+        FrameSequencerPhase::far_from_edge(0),
     );
 
     assert_eq!(
@@ -438,7 +438,7 @@ fn dmg_channel_3_retrigger_corruption_requires_the_two_t_cycle_window() {
         CHANNEL_TRIGGER_BIT,
         ConsoleModel::GameBoy,
         HardwareRevision::DmgCpuC,
-        0,
+        FrameSequencerPhase::far_from_edge(0),
     );
 
     assert_eq!(

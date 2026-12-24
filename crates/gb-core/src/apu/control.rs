@@ -1,8 +1,17 @@
 use super::common::{
     NR52_FORCED_HIGH_MASK, NR52_MASTER_POWER_BIT, POWER_ON_DIV_APU_SIGNAL_HIGH_PHASE,
 };
+use super::frame_sequencer::DivApuSignal;
 use super::output::OutputPathState;
 use super::{Apu, ApuOutputSnapshot, WaveRamStartupPolicy, div_apu_phase_from_system_counter};
+
+/// Where the CH1 duty generator stands at the handoff, after the boot ROM chime has faded out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct BootChimePhase {
+    pub duty_step: u8,
+    /// T-cycles until the next duty step.
+    pub period_timer: u16,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ApuStartupState {
@@ -31,6 +40,8 @@ pub struct ApuStartupState {
     #[serde(default)]
     pub startup_silent_channel_mask: u8,
     pub div_apu: u8,
+    #[serde(default)]
+    pub ch1_boot_chime: Option<BootChimePhase>,
     pub wave_ram_startup_policy: WaveRamStartupPolicy,
 }
 
@@ -109,7 +120,7 @@ impl Apu {
             | channel_output.active_mask
     }
 
-    pub(in crate::apu) fn write_nr52(&mut self, value: u8, div_apu_signal_high: bool) {
+    pub(in crate::apu) fn write_nr52(&mut self, value: u8, div_apu_signal: DivApuSignal) {
         let next_powered = value & NR52_MASTER_POWER_BIT != 0;
 
         match (self.master.powered, next_powered) {
@@ -117,6 +128,7 @@ impl Apu {
             (false, true) => {
                 self.startup_silent_channel_mask = 0;
                 self.master.powered = true;
+                let div_apu_signal_high = div_apu_signal.high_at_power_on();
                 let starts_on_high_half = div_apu_signal_high && self.console_model.is_cgb_family();
                 self.frame_sequencer
                     .apply_startup_phase(if starts_on_high_half {

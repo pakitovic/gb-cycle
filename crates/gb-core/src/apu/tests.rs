@@ -1,3 +1,4 @@
+use super::frame_sequencer::FrameSequencerPhase;
 use super::*;
 use crate::scheduler::TCycle;
 use crate::speed::CgbSpeedMode;
@@ -9,6 +10,18 @@ mod output;
 mod pulse;
 mod state;
 mod wave;
+
+/// A `DIV-APU` signal in the middle of its high half at normal speed.
+fn high_div_apu_signal() -> DivApuSignal {
+    div_apu_signal_before_edge(0x0800)
+}
+
+fn div_apu_signal_before_edge(t_cycles_to_edge: u16) -> DivApuSignal {
+    DivApuSignal {
+        t_cycles_to_edge,
+        ..DivApuSignal::default()
+    }
+}
 
 fn tick_apu_with_edges(apu: &mut Apu, t_cycle: u64, edges: &[DerivedEdge]) {
     let mut context = CycleContext::for_cycle(TCycle::new(t_cycle));
