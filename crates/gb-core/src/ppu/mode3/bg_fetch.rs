@@ -1,14 +1,5 @@
 use super::*;
 
-const fn tile_map_address_with_select(address: u16, high_tilemap: bool) -> u16 {
-    const HIGH_TILEMAP_OFFSET: u16 = 0x0400;
-    if high_tilemap {
-        address | HIGH_TILEMAP_OFFSET
-    } else {
-        address & !HIGH_TILEMAP_OFFSET
-    }
-}
-
 impl Ppu {
     pub(in crate::ppu) fn advance_bg_fetcher(&mut self, vram: &VramBusView<'_>) -> bool {
         self.prepare_bg_fetcher_dot(vram);
@@ -28,45 +19,6 @@ impl Ppu {
     fn prepare_bg_fetcher_dot(&mut self, vram: &VramBusView<'_>) {
         self.maybe_apply_dmg_previsible_wx_retarget(vram);
         self.maybe_abort_window_fetcher_to_background(vram);
-        self.maybe_refetch_tile_index(vram);
-        self.maybe_recompute_pending_background_push(vram);
-    }
-
-    /// Reads the current background tile again with the live registers, including a tile that already waits for its push.
-    fn refetch_background_tile(&mut self, vram: &VramBusView<'_>) {
-        let source = PpuBgFetcherSource::Background;
-        let fetch_x = self.runtime.bg_pipeline_state.fetcher.fetch_x;
-        let tile_map_address = self.compute_fetch_tile_index_address(source, fetch_x);
-        let tile_index = vram.read(tile_map_address as usize).unwrap_or(0);
-        let attributes = self.read_cgb_bg_tile_attributes(vram, tile_map_address);
-        let planes = [0, 1].map(|plane| {
-            let address = self.compute_fetch_tile_data_address_with_attributes(
-                source, fetch_x, tile_index, plane, attributes,
-            );
-            (
-                address,
-                self.read_bg_tile_data_byte(vram, attributes, address),
-            )
-        });
-        let fetcher = &mut self.runtime.bg_pipeline_state.fetcher;
-        fetcher.tile_map_address = tile_map_address;
-        fetcher.tile_index = tile_index;
-        fetcher.cgb_bg_attrs = attributes;
-        [
-            (fetcher.tile_low_address, fetcher.tile_low),
-            (fetcher.tile_high_address, fetcher.tile_high),
-        ] = planes;
-        let fetcher = *fetcher;
-        let push = &mut self.runtime.bg_pipeline_state.push;
-        if push.pending {
-            push.cached.tile_map_address = fetcher.tile_map_address;
-            push.cached.tile_index = fetcher.tile_index;
-            push.cached.cgb_bg_attrs = fetcher.cgb_bg_attrs;
-            push.cached.tile_low_address = fetcher.tile_low_address;
-            push.cached.tile_low = fetcher.tile_low;
-            push.cached.tile_high_address = fetcher.tile_high_address;
-            push.cached.tile_high = fetcher.tile_high;
-        }
     }
 
     /// An object fetch can freeze a finished window tile in front of an empty FIFO. Hardware pushes it at once and moves on to the next tile index, so these dots count towards that read.
@@ -78,38 +30,6 @@ impl Ppu {
                 == (PpuBgFetcherStage::TileDataHigh, 1)
         {
             state.fetcher.window_tile_waiting_dots += 1;
-        }
-    }
-
-    fn maybe_refetch_tile_index(&mut self, vram: &VramBusView<'_>) {
-        let fetcher = &mut self.runtime.bg_pipeline_state.fetcher;
-        if std::mem::take(&mut fetcher.background_tile_refetch_pending)
-            && fetcher.source == PpuBgFetcherSource::Background
-        {
-            self.refetch_background_tile(vram);
-            return;
-        }
-
-        let index_fetched = (fetcher.stage, fetcher.stage_dot) != (PpuBgFetcherStage::TileIndex, 0);
-        if fetcher.source != PpuBgFetcherSource::Window || !index_fetched {
-            return;
-        }
-        let Some(tilemap_select) = fetcher.window_tilemap_select_override.take() else {
-            return;
-        };
-        fetcher.tile_map_address =
-            tile_map_address_with_select(fetcher.tile_map_address, tilemap_select);
-        fetcher.tile_index = vram.read(fetcher.tile_map_address as usize).unwrap_or(0);
-
-        // The lead is shorter than the tile-index and low-plane steps together, so only the low plane can already be latched.
-        let stage = fetcher.stage;
-        let stage_dot = fetcher.stage_dot;
-        if stage == PpuBgFetcherStage::TileDataLow && stage_dot == 1
-            || stage == PpuBgFetcherStage::TileDataHigh
-        {
-            let fetcher = self.runtime.bg_pipeline_state.fetcher;
-            self.advance_bg_fetcher_tile_data_low_dot0(fetcher, vram);
-            self.runtime.bg_pipeline_state.fetcher.stage_dot = stage_dot;
         }
     }
 
@@ -177,7 +97,7 @@ impl Ppu {
                 false
             }
             (PpuBgFetcherStage::TileDataLow, 1) => {
-                self.advance_bg_fetcher_tile_data_low_dot1(fetcher, vram);
+                self.advance_bg_fetcher_tile_data_low_dot1();
                 false
             }
             (PpuBgFetcherStage::TileDataHigh, 0) => {
@@ -185,7 +105,7 @@ impl Ppu {
                 false
             }
             (PpuBgFetcherStage::TileDataHigh, 1) => {
-                self.advance_bg_fetcher_tile_data_high_dot1(fetcher, vram)
+                self.advance_bg_fetcher_tile_data_high_dot1(fetcher)
             }
             (PpuBgFetcherStage::Idle, _)
             | (PpuBgFetcherStage::WindowActivating, _)
@@ -214,47 +134,14 @@ impl Ppu {
                 .runtime
                 .bg_pipeline_state
                 .peek_startup_background_fetch_origin();
-            self.runtime
-                .bg_pipeline_state
-                .fetcher
-                .needs_live_tilemap_refetch_on_push = false;
-            self.runtime
-                .bg_pipeline_state
-                .fetcher
-                .needs_live_tilemap_full_refetch_on_push = false;
-            self.runtime
-                .bg_pipeline_state
-                .fetcher
-                .needs_live_tile_data_refetch_on_push = false;
-            self.runtime
-                .bg_pipeline_state
-                .fetcher
-                .needs_live_tile_data_current_row_refetch_on_push = false;
-            self.runtime
-                .bg_pipeline_state
-                .fetcher
-                .needs_live_tile_low_current_row_refetch_on_push = false;
-            self.runtime
-                .bg_pipeline_state
-                .fetcher
-                .needs_live_tile_high_current_row_refetch_on_push = false;
         }
 
         if fetcher.first_window_tile_after_activation {
-            self.record_cgb_first_window_slice_fetch_start(fetcher.fetch_x);
+            self.record_first_window_slice_fetch_start(fetcher.fetch_x);
         }
 
-        let mut tile_map_address =
+        let tile_map_address =
             self.compute_fetch_tile_index_address(fetcher.source, fetcher.fetch_x);
-        if let Some(select) = self
-            .runtime
-            .bg_pipeline_state
-            .fetcher
-            .window_tilemap_select_override
-            .take()
-        {
-            tile_map_address = tile_map_address_with_select(tile_map_address, select);
-        }
         self.runtime.bg_pipeline_state.fetcher.tile_map_address = tile_map_address;
         if !fetch_policy.should_delay_background_tileindex_read(fetcher.source) {
             self.runtime.bg_pipeline_state.fetcher.tile_index =
@@ -289,10 +176,6 @@ impl Ppu {
                 .fetcher
                 .rewind_bg_resume_after_first_tile_index_dot = false;
         }
-        self.runtime
-            .bg_pipeline_state
-            .fetcher
-            .same_cycle_window_tilemap_lcdc_hold = false;
         self.runtime.bg_pipeline_state.fetcher.stage_dot = 1;
     }
 
@@ -311,7 +194,6 @@ impl Ppu {
                 self.runtime.bg_pipeline_state.fetcher.tile_map_address,
             );
         }
-        self.maybe_apply_bgwin_tilemap_selector_glitch(vram, fetcher.source);
         self.runtime.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileDataLow;
         self.runtime.bg_pipeline_state.fetcher.stage_dot = 0;
     }
@@ -321,59 +203,21 @@ impl Ppu {
         fetcher: BgFetcherState,
         vram: &VramBusView<'_>,
     ) {
-        let tile_data_address = if fetcher.source == PpuBgFetcherSource::Window {
-            self.runtime
-                .bg_pipeline_state
-                .fetcher
-                .dmg_lcdc4_previous_tiledata_select_on_next_low
-                .take()
-                .map_or_else(
-                    || {
-                        self.compute_fetch_tile_data_address_with_attributes(
-                            fetcher.source,
-                            fetcher.fetch_x,
-                            fetcher.tile_index,
-                            0,
-                            fetcher.cgb_bg_attrs,
-                        )
-                    },
-                    |selector| {
-                        self.compute_window_fetch_tile_data_address_with_selector_and_attributes(
-                            fetcher.tile_index,
-                            0,
-                            selector,
-                            fetcher.cgb_bg_attrs,
-                        )
-                    },
-                )
-        } else {
-            self.compute_fetch_tile_data_address_with_attributes(
-                fetcher.source,
-                fetcher.fetch_x,
-                fetcher.tile_index,
-                0,
-                fetcher.cgb_bg_attrs,
-            )
-        };
+        let tile_data_address = self.compute_fetch_tile_data_address_with_attributes(
+            fetcher.source,
+            fetcher.fetch_x,
+            fetcher.tile_index,
+            0,
+            fetcher.cgb_bg_attrs,
+        );
         self.runtime.bg_pipeline_state.fetcher.tile_data_address = tile_data_address;
         self.runtime.bg_pipeline_state.fetcher.tile_low_address = tile_data_address;
         let tile_data = self.read_bg_tile_data_byte(vram, fetcher.cgb_bg_attrs, tile_data_address);
         self.runtime.bg_pipeline_state.fetcher.tile_low = tile_data;
-        self.maybe_cache_unsigned_bgwin_tile_data_fetch(
-            fetcher.source,
-            fetcher.fetch_x,
-            0,
-            tile_data,
-        );
         self.runtime.bg_pipeline_state.fetcher.stage_dot = 1;
     }
 
-    fn advance_bg_fetcher_tile_data_low_dot1(
-        &mut self,
-        fetcher: BgFetcherState,
-        vram: &VramBusView<'_>,
-    ) {
-        self.maybe_apply_bgwin_tile_data_selector_glitch(vram, fetcher.source, 0);
+    fn advance_bg_fetcher_tile_data_low_dot1(&mut self) {
         self.runtime.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileDataHigh;
         self.runtime.bg_pipeline_state.fetcher.stage_dot = 0;
     }
@@ -394,21 +238,10 @@ impl Ppu {
         self.runtime.bg_pipeline_state.fetcher.tile_high_address = tile_data_address;
         let tile_data = self.read_bg_tile_data_byte(vram, fetcher.cgb_bg_attrs, tile_data_address);
         self.runtime.bg_pipeline_state.fetcher.tile_high = tile_data;
-        self.maybe_cache_unsigned_bgwin_tile_data_fetch(
-            fetcher.source,
-            fetcher.fetch_x,
-            1,
-            tile_data,
-        );
         self.runtime.bg_pipeline_state.fetcher.stage_dot = 1;
     }
 
-    fn advance_bg_fetcher_tile_data_high_dot1(
-        &mut self,
-        fetcher: BgFetcherState,
-        vram: &VramBusView<'_>,
-    ) -> bool {
-        self.maybe_apply_bgwin_tile_data_selector_glitch(vram, fetcher.source, 1);
+    fn advance_bg_fetcher_tile_data_high_dot1(&mut self, fetcher: BgFetcherState) -> bool {
         if self
             .runtime
             .bg_pipeline_state
@@ -429,10 +262,6 @@ impl Ppu {
         self.runtime
             .bg_pipeline_state
             .fetcher
-            .startup_visible_tile3_scx_boundary_full_refetch_next_tile = false;
-        self.runtime
-            .bg_pipeline_state
-            .fetcher
             .first_window_tile_after_activation = false;
         self.runtime.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::Push;
         self.runtime.bg_pipeline_state.fetcher.stage_dot = 0;
@@ -445,28 +274,11 @@ impl Ppu {
     }
 
     fn queue_bg_push_from_fetcher(&mut self, fetcher: BgFetcherState) -> bool {
-        self.runtime
-            .bg_pipeline_state
-            .maybe_attach_startup_visible_tile3_scx_boundary_next_slice_to_fetcher();
         let fetcher_state = self.runtime.bg_pipeline_state.fetcher;
         self.runtime
             .bg_pipeline_state
             .push
             .queue_from_fetcher(fetcher_state);
-        self.runtime
-            .bg_pipeline_state
-            .maybe_apply_dmg_lcdc3_startup_continuation_tilemap_select_override_to_push();
-        self.runtime
-            .bg_pipeline_state
-            .maybe_apply_latched_dmg_lcdc4_startup_tiledata_select_override_to_push();
-        self.runtime
-            .bg_pipeline_state
-            .fetcher
-            .startup_visible_tile3_scx_boundary_full_refetch_next_tile = false;
-        self.runtime
-            .bg_pipeline_state
-            .fetcher
-            .clear_startup_visible_tile3_scx_boundary_old_pixel_window();
         if fetcher.source == PpuBgFetcherSource::Background {
             self.runtime
                 .bg_pipeline_state

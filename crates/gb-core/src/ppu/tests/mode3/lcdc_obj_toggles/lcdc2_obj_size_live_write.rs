@@ -361,13 +361,6 @@ fn pending_lcdc2_effects_repaint_the_shifted_left_scx_overlap() {
     ppu.current_scanline_bg_pixels[4..6].fill(0);
     ppu.current_scanline_mixed_pixels[4..6].fill(MixedPixel::background(0));
     ppu.current_scanline_pixels[4..6].fill(0);
-    ppu.dmg_panel_live_write_state
-        .recent_panel_dots
-        .push_back(PpuRecentPanelDot {
-            visible_x: 4,
-            pixel: MixedPixel::background(0),
-            dmg_bg_forced_white: false,
-        });
     let sprite = obj_toggle_sprite(0, 16, 12, 0x11, 0x00);
     ppu.mode2_scan_state.push(sprite);
     ppu.obj_pipeline_state.mark_fetched(0);
@@ -382,10 +375,6 @@ fn pending_lcdc2_effects_repaint_the_shifted_left_scx_overlap() {
         MixedPixel::object(1, false)
     );
     assert_eq!(ppu.current_scanline_pixels[4], 1);
-    assert_eq!(
-        ppu.dmg_panel_live_write_state.recent_panel_dots[0].pixel,
-        MixedPixel::object(1, false),
-    );
     assert_eq!(
         ppu.dmg_panel_live_write_state
             .lcdc2

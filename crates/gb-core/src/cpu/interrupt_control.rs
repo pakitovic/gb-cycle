@@ -305,6 +305,9 @@ impl CpuCore {
             }
             INTERRUPT_SERVICE_STEP_PUSH_PC_LOW_AND_COMMIT_VECTOR => {
                 self.push_latched_low_with_decremented_sp(bus_operation);
+                // Hardware clears the `IF` bit here, so a second request of the same source during the dispatch is lost (Gambatte `lycint152_lyc0irq_late_retrigger_2`).
+                let _ =
+                    bus_operation(CpuExternalOperation::CompleteInterruptAcknowledge { source });
                 self.registers.pc = source.vector();
                 self.finish_interrupt_service();
             }

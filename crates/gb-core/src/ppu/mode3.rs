@@ -51,13 +51,11 @@ struct DmgPrevisibleWxPlan {
 }
 
 mod bg_fetch;
+mod bg_fetch_timeline;
 mod bg_push;
-mod cgb_fetch_timeline;
 mod core;
 mod obj_fetch;
 
-#[cfg(test)]
-pub(in crate::ppu) use self::window::window_lcdc4_unsigned_to_signed_previous_plane_masks;
 mod transfer;
 mod window;
 mod window_wx;

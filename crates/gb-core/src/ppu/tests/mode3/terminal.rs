@@ -25,8 +25,6 @@ fn saturated_terminal_tail_rig(line_dot: u16) -> PpuTestRig {
     ppu.bg_pipeline_state.startup_source_state = Mode3StartupSourceState::FifoBacked;
     ppu.bg_pipeline_state.current_transfer_x = 168;
     ppu.bg_pipeline_state.visible_pixels_output = 160;
-    ppu.bg_pipeline_state
-        .saw_right_edge_visible_same_x_cluster_this_line = true;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
     ppu.bg_pipeline_state.startup_fifo_placeholders = 4;
     ppu.bg_pipeline_state.fifo.extend(std::iter::repeat_n(0, 8));

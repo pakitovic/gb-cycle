@@ -72,11 +72,6 @@ impl Ppu {
             BgPushDotOwnership::EntryDelay => {
                 debug_assert!(self.runtime.bg_pipeline_state.push.entry_delay_remaining > 0);
                 self.runtime.bg_pipeline_state.push.entry_delay_remaining -= 1;
-                self.runtime
-                    .bg_pipeline_state
-                    .push
-                    .cached
-                    .same_cycle_live_tilemap_refetch_window_open = true;
                 BgPushDotResult::EntryDelay
             }
             BgPushDotOwnership::WaitingForEmptyFifo => {
@@ -92,26 +87,9 @@ impl Ppu {
                         .push
                         .terminal_placeholder_tail_extra_hold_remaining -= 1;
                 }
-                self.runtime
-                    .bg_pipeline_state
-                    .push
-                    .cached
-                    .same_cycle_live_tilemap_refetch_window_open =
-                    self.runtime.bg_pipeline_state.push.cached.source
-                        == PpuBgFetcherSource::Background
-                        && self.runtime.bg_pipeline_state.push.cached.fetch_x
-                            == BG_TILE_WIDTH as u16
-                        && self.runtime.bg_pipeline_state.fifo.len()
-                            == self.runtime.bg_pipeline_state.startup_fifo_placeholders as usize
-                                + 2;
                 BgPushDotResult::WaitingForEmptyFifo
             }
             BgPushDotOwnership::FifoBackedTransferObjectFetch => {
-                self.runtime
-                    .bg_pipeline_state
-                    .push
-                    .cached
-                    .same_cycle_live_tilemap_refetch_window_open = false;
                 let started = self.try_start_object_fetch_from_current_dot(
                     ObjFetchStartSource::PushCachedBgFetch,
                 );
@@ -171,15 +149,6 @@ impl Ppu {
         } else {
             self.runtime.bg_pipeline_state.fill.queue_from_push(push);
         }
-        self.runtime
-            .bg_pipeline_state
-            .maybe_apply_dmg_lcdc3_startup_continuation_tilemap_select_override_to_fill();
-        self.runtime
-            .bg_pipeline_state
-            .maybe_apply_latched_dmg_lcdc4_startup_tiledata_select_override_to_fill();
-        self.runtime
-            .bg_pipeline_state
-            .apply_startup_scy_tiledata_latch_to_fill();
         self.runtime.bg_pipeline_state.fetcher.fetch_x = push.next_fetch_pixel;
         self.runtime.bg_pipeline_state.fetcher.next_fetch_pixel = push.next_fetch_pixel;
         self.runtime
@@ -209,13 +178,6 @@ impl Ppu {
         if !self.runtime.bg_pipeline_state.fill.pending {
             return;
         }
-
-        self.runtime
-            .bg_pipeline_state
-            .maybe_apply_dmg_lcdc3_startup_continuation_tilemap_select_override_to_fill();
-        self.runtime
-            .bg_pipeline_state
-            .maybe_apply_latched_dmg_lcdc4_startup_tiledata_select_override_to_fill();
         let fill = self.runtime.bg_pipeline_state.fill;
         if fill.startup_dummy_pixels > 0 {
             self.runtime
@@ -231,58 +193,6 @@ impl Ppu {
                 .push_cached_slice_fifo_pixels_with_skip(fill.cached, fill.leading_pixel_skip);
         }
         self.runtime.bg_pipeline_state.fill.reset();
-    }
-
-    pub(in crate::ppu) fn maybe_recompute_pending_background_fill(
-        &mut self,
-        vram: &VramBusView<'_>,
-    ) {
-        if !self.runtime.bg_pipeline_state.fill.pending
-            || !self
-                .runtime
-                .bg_pipeline_state
-                .fill
-                .includes_real_tile_pixels
-        {
-            return;
-        }
-
-        let Some(recomputed) = recompute_live_background_cached_slice(
-            self.runtime.bg_pipeline_state.fill.cached,
-            vram,
-            self.current_mode3_live_background_refetch_context(),
-        ) else {
-            return;
-        };
-
-        self.runtime.bg_pipeline_state.fill.cached = recomputed;
-    }
-
-    pub(in crate::ppu) fn maybe_recompute_pending_background_push(
-        &mut self,
-        vram: &VramBusView<'_>,
-    ) {
-        if !self.runtime.bg_pipeline_state.push.pending {
-            return;
-        }
-
-        let Some(recomputed) = recompute_live_background_cached_slice(
-            self.runtime.bg_pipeline_state.push.cached,
-            vram,
-            self.current_mode3_live_background_refetch_context(),
-        ) else {
-            return;
-        };
-
-        self.runtime.bg_pipeline_state.push.cached = recomputed;
-        self.runtime.bg_pipeline_state.fetcher.tile_map_address = recomputed.tile_map_address;
-        self.runtime.bg_pipeline_state.fetcher.tile_index = recomputed.tile_index;
-        self.runtime.bg_pipeline_state.fetcher.tile_data_address = recomputed.tile_data_address;
-        self.runtime.bg_pipeline_state.fetcher.tile_low_address = recomputed.tile_low_address;
-        self.runtime.bg_pipeline_state.fetcher.tile_high_address = recomputed.tile_high_address;
-        self.runtime.bg_pipeline_state.fetcher.tile_low = recomputed.tile_low;
-        self.runtime.bg_pipeline_state.fetcher.tile_high = recomputed.tile_high;
-        self.runtime.bg_pipeline_state.fetcher.cgb_bg_attrs = recomputed.cgb_bg_attrs;
     }
 }
 

@@ -224,10 +224,6 @@ impl PpuTestRig {
         f(self, &oam, &vram)
     }
 
-    pub(super) fn maybe_recompute_pending_background_fill_with_ppu_vram(&mut self) {
-        self.with_ppu_vram(|ppu, vram| ppu.maybe_recompute_pending_background_fill(vram));
-    }
-
     pub(super) fn advance_mode3_output_phase_with_ppu_vram(&mut self) -> Mode3TransferDot {
         self.with_ppu_vram(|ppu, vram| ppu.advance_mode3_output_phase_with_vram(vram))
     }

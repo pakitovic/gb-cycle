@@ -226,7 +226,7 @@ fn mode3_live_obj_size_shrink_wraps_y_flipped_lower_half_rows_onto_the_base_tile
 }
 
 #[test]
-fn turning_off_lcdc1_during_object_fetch_cancels_sprite_pixels_but_keeps_timing_cost() {
+fn turning_off_lcdc1_during_object_fetch_aborts_the_fetch_on_dmg() {
     fn run_case(disable_obj_during_fetch: bool) -> PpuSnapshot {
         let mut ppu = dmg_obj_render_rig(ObjRenderRigConfig { lcdc: 0x82, ly: 0 });
         ppu.write_oam_entry(0, 16, 8, 0);
@@ -265,7 +265,7 @@ fn turning_off_lcdc1_during_object_fetch_cancels_sprite_pixels_but_keeps_timing_
     let enabled = run_case(false);
     let disabled = run_case(true);
 
-    assert_eq!(disabled.mode0_start_dot, enabled.mode0_start_dot);
+    assert!(disabled.mode0_start_dot < enabled.mode0_start_dot);
     assert_ne!(enabled.current_scanline_pixels[0], 0);
     assert_eq!(&disabled.current_scanline_pixels[..8], &[0; 8]);
 }

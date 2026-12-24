@@ -52,8 +52,8 @@ This file is not a phase-progress ledger. The Phase `4` PPU work is considered c
 
 ### Live writes, startup, and window seams
 
-- Keep `LCDC.3` / `LCDC.4` startup-continuation owner state explicit in the BG pipeline; do not replace it with broad startup realignment, broad tilemap rereads, broad FIFO rewrites, or synthetic repaint windows.
-- Treat the current green Mode `3` live-write seams as narrow DMG hypotheses: `BGP` / `OBP0` panel paths, sprite-coupled `STAT` publication, `SCX` startup carry handling, curated `SkipBoot` boot-trademark seeding for `LCDC.3` / `LCDC.4`, and startup-continuation overrides on `VisibleTile2` / `VisibleTile3`. Do not generalize them into wider rewrite permissions.
+- Live `LCDC.3`, `LCDC.4`, `LCDC.6`, `SCX`, and `SCY` writes are resolved by `BgFetchTimeline` alone, from the dots in which the pixels leave the pipeline. Do not add per-tile, per-row, or per-sprite tables for them; correct the read dots or the write lead instead.
+- Treat the remaining Mode `3` live-write seams as narrow hypotheses: `LCDC.1` and `LCDC.2` sprite tables and sprite-coupled `STAT` publication. Do not generalize them into wider rewrite permissions.
 - Keep sprite-phased live-write hypotheses declarative through observed policy tables, not ad hoc imperative branches.
 - Keep `current_transfer_x`-style ownership explicit for Mode `3` arbitration.
 - Keep the `WY` latch and runtime `WX` trigger distinct.
@@ -76,11 +76,7 @@ This file is not a phase-progress ledger. The Phase `4` PPU work is considered c
 
 - Keep the DMG BG palette-output model split from the raw current-scanline color pipeline.
 - Keep DMG panel live-write owner state explicit for `LCDC.0`, CPU-path `BGP`, and recent panel-dot history.
-- Keep palette-conflict handling as `classify -> plan -> apply`, with panel-history and CPU-commit history owned by the palette-conflict subsystem.
-- Keep the narrow CPU-path `BGP` previous-line boundary repaint seam explicit, panel-only, DMG-only, and fed only by the delayed pipeline-visible write class.
-- A delayed CPU-commit `BGP` write exposes the ORed transient palette for one panel dot at the delayed onset before the committed palette becomes visible; the same transient dot is used when repainting an eligible previous-line boundary.
-- If a scanline already has delayed `BGP` CPU-commit writes, a later write whose recent BG tail is color `0` must not automatically backdate that tail unless the line is one of the explicitly modeled early selected-retroactive seams; this keeps the retained Daid `ppu_scanline_bgp.gb` RealBoot framebuffer expectation aligned without broad tail backdating.
-- Keep `BGP` and `OBP*` conflict handling separate; do not assume shared retroactive spans or conflict windows.
+- Palette writes follow one rule, the four-dot lead over the output in `palette_conflicts/recolor.rs`; the only state is the output dot of the last four pixels.
 - Keep `LCDC.0` repaint rules BG-only. Dots already emitted as forced white are not palette-conflict candidates, and OBJ dots must not be repainted as BG.
 - Do not use fill-only or materialized-slice-only `LCDC.0` overrides as generic fixes; keep onset rules localized per write class and per boundary.
 

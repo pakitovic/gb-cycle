@@ -382,36 +382,6 @@ impl CgbObjAttributes {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) enum PpuMode3LiveBackgroundRegister {
-    Lcdc,
-    Scy,
-    Scx,
-}
-
-impl PpuMode3LiveBackgroundRegister {
-    pub(super) const fn from_register(register: PpuRegister) -> Option<Self> {
-        match register {
-            PpuRegister::Lcdc => Some(Self::Lcdc),
-            PpuRegister::Scy => Some(Self::Scy),
-            PpuRegister::Scx => Some(Self::Scx),
-            PpuRegister::Stat
-            | PpuRegister::Ly
-            | PpuRegister::Lyc
-            | PpuRegister::Bgp
-            | PpuRegister::Obp0
-            | PpuRegister::Obp1
-            | PpuRegister::Wy
-            | PpuRegister::Wx
-            | PpuRegister::Bcps
-            | PpuRegister::Bcpd
-            | PpuRegister::Ocps
-            | PpuRegister::Ocpd
-            | PpuRegister::Opri => None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Mode3TransferDotKind {
     NotServed,
     ServedPreVisibleTransfer,
@@ -734,16 +704,6 @@ impl BgFifo {
         self.entries.iter().map(|pixel| pixel.cached)
     }
 
-    pub(super) fn cached_pixels(&self) -> impl Iterator<Item = BgFifoPixelCached> + '_ {
-        self.cached_slots().flatten()
-    }
-
-    pub(super) fn cached_pixels_mut(&mut self) -> impl Iterator<Item = &mut BgFifoPixelCached> {
-        self.entries
-            .iter_mut()
-            .filter_map(|pixel| pixel.cached.as_mut())
-    }
-
     #[cfg(test)]
     pub(super) fn cached_len(&self) -> usize {
         self.entries.len()
@@ -864,7 +824,6 @@ pub(super) struct BgPipelineState {
     pub(super) transfer_phase: Mode3TransferPhase,
     pub(super) current_transfer_x: u8,
     pub(super) visible_pixels_output: u8,
-    pub(super) saw_right_edge_visible_same_x_cluster_this_line: bool,
     #[serde(default)]
     pub(super) obj_alignment_paid_tile: Option<u16>,
     pub(super) window_wy_latch: bool,
@@ -889,88 +848,142 @@ pub(super) struct BgPipelineState {
     pub(super) window_active_line_counter: u8,
     pub(super) window_start_count_this_line: u8,
     pub(super) wx166_armed_this_line: bool,
-    pub(super) startup_visible_tile3_scx_boundary_next_slice_previous_scx: Option<u8>,
-    pub(super) startup_visible_tile3_scx_boundary_next_slice_old_prefix_pixels: u8,
-    pub(super) startup_scy_tiledata_latch: Option<BgStartupScyTiledataLatch>,
-    pub(super) window_activation_tilemap_select_latch: Option<bool>,
     pub(super) dmg_wx0_window_disable_prefix_state: Option<DmgWx0WindowDisablePrefixState>,
     pub(super) dmg_late_window_enable_override: Option<DmgLateWindowEnableOverride>,
     pub(super) dmg_window_restart: DmgWindowRestartState,
-    pub(super) dmg_mode3_live_lcdc_bg_state: DmgMode3LiveLcdcBgState,
     #[serde(default)]
-    pub(super) cgb_fetch_timeline: CgbFetchTimeline,
+    pub(super) bg_fetch_timeline: BgFetchTimeline,
 }
 
 impl BgPipelineState {
     pub(super) fn dynamic_payload_bytes(&self) -> usize {
         self.fifo
             .dynamic_payload_bytes()
-            .saturating_add(self.cgb_fetch_timeline.dynamic_payload_bytes())
+            .saturating_add(self.bg_fetch_timeline.dynamic_payload_bytes())
     }
 }
 
 /// Register values left by a CPU write, and the line dot that committed it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct CgbFetchRegisters {
+pub(super) struct BgFetchRegisters {
     pub(super) line_dot: u16,
     pub(super) lcdc: u8,
     pub(super) scy: u8,
     pub(super) scx: u8,
 }
 
+impl BgFetchRegisters {
+    /// Whether both register sets fetch the same BG/window tiles.
+    fn fetches_like(self, other: Self) -> bool {
+        const FETCH_LCDC_BITS: u8 =
+            LCDC_BG_TILE_MAP_BIT | LCDC_BG_WINDOW_TILE_DATA_BIT | LCDC_WINDOW_TILE_MAP_BIT;
+        (self.lcdc ^ other.lcdc) & FETCH_LCDC_BITS == 0
+            && (self.scy, self.scx) == (other.scy, other.scx)
+    }
+}
+
+/// Dots from the start of a BG/window slice fetch to the end of its last read.
+pub(super) const BG_SLICE_FETCH_DOTS: u16 = 6;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct CgbObjTileDataRead {
+pub(super) struct ObjTileDataRead {
     pub(super) line_dot: u16,
     pub(super) value: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct CgbFirstWindowSlice {
+pub(super) struct BgFirstWindowSlice {
     pub(super) fetch_x: u16,
     pub(super) fetch_start_dot: u16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct CgbDecodedSlice {
+pub(super) struct BgVisibleSlice {
     pub(super) source: PpuBgFetcherSource,
     pub(super) fetch_x: u16,
+    pub(super) window_tile_map_address: u16,
+    pub(super) fetch_start_dot: u16,
+    /// Pipeline position when the fetch started, or `None` for the first slice of the line, which reads the column of `SCX` alone.
+    pub(super) fetch_transfer_x: Option<u8>,
+    /// `None` while no register write could reach the slice, so the FIFO pixels are right as they are.
+    pub(super) decoded: Option<BgDecodedSlice>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct BgDecodedSlice {
+    pub(super) attributes: Option<CgbBgTileAttributes>,
     pub(super) tile_low: u8,
     pub(super) tile_high: u8,
 }
 
-/// Rebuilds, for CGB hardware running DMG software, the dot of each BG/window VRAM read from the pixels that leave the pipeline.
+impl BgDecodedSlice {
+    pub(super) fn pixel_value(self, pixel_index: u8) -> u8 {
+        bg_tile_pixel_value_with_cgb_attrs(
+            self.tile_low,
+            self.tile_high,
+            pixel_index,
+            self.attributes.unwrap_or_default(),
+        )
+    }
+}
+
+/// Rebuilds the dot of each BG/window VRAM read from the pixels that leave the pipeline.
 ///
-/// The fetch of a slice starts when the previous slice reaches the head of the pipeline and takes six consecutive dots, even if an object fetch stalls the pixels meanwhile. A slice is decoded when its first visible pixel is output, always after its last read, so the register history of the line is enough to know what each read saw.
+/// The fetch of a slice starts when the previous slice reaches the head of the pipeline and takes six consecutive dots, even if an object fetch stalls the pixels meanwhile. A slice is decoded when its first visible pixel is output, after its last read, so the register history of the line is enough to know what each read saw. The exception is a DMG write that lands right after the first window pixel but reached the fetcher before it: it decodes the slice again.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct CgbFetchTimeline {
-    pub(super) register_writes: Vec<CgbFetchRegisters>,
-    pub(super) obj_tile_data_reads: Vec<CgbObjTileDataRead>,
+pub(super) struct BgFetchTimeline {
+    pub(super) register_writes: Vec<BgFetchRegisters>,
+    pub(super) obj_tile_data_reads: Vec<ObjTileDataRead>,
     /// Last tile-data byte read through unsigned addressing, by either the BG/window or the object fetcher.
     pub(super) tile_data_latch: u8,
     pub(super) current_slice_start_dot: u16,
+    /// Pipeline position when the current slice starts its fetch. The tile-map column follows from this position plus the live `SCX`, not from the slice number.
+    pub(super) current_slice_transfer_x: u8,
     pub(super) last_visible_pixel_dot: u16,
-    pub(super) first_window_slice: Option<CgbFirstWindowSlice>,
-    pub(super) visible_slice: Option<CgbDecodedSlice>,
+    pub(super) first_window_slice: Option<BgFirstWindowSlice>,
+    pub(super) visible_slice: Option<BgVisibleSlice>,
+    pub(super) visible_slice_redecode_pending: bool,
 }
 
-impl CgbFetchTimeline {
+impl BgFetchTimeline {
     fn dynamic_payload_bytes(&self) -> usize {
         std::mem::size_of_val(self.register_writes.as_slice())
             .saturating_add(std::mem::size_of_val(self.obj_tile_data_reads.as_slice()))
     }
 
-    pub(super) fn start_line(&mut self, registers: CgbFetchRegisters) {
+    pub(super) fn start_line(&mut self, registers: BgFetchRegisters) {
         self.latch_obj_tile_data_reads_before(u16::MAX);
         self.register_writes.clear();
         self.register_writes.push(registers);
         self.current_slice_start_dot = 0;
+        self.current_slice_transfer_x = 0;
         self.last_visible_pixel_dot = 0;
         self.first_window_slice = None;
         self.visible_slice = None;
+        self.visible_slice_redecode_pending = false;
+    }
+
+    /// Whether any write followed the values that the line started with.
+    pub(super) fn has_register_writes(&self) -> bool {
+        self.register_writes.len() > 1
+    }
+
+    pub(super) fn record_write(&mut self, registers: BgFetchRegisters) {
+        if self
+            .register_writes
+            .last()
+            .is_some_and(|last| last.fetches_like(registers))
+        {
+            return;
+        }
+        self.register_writes.push(registers);
+        self.visible_slice_redecode_pending |= self
+            .visible_slice
+            .is_some_and(|slice| registers.line_dot < slice.fetch_start_dot + BG_SLICE_FETCH_DOTS);
     }
 
     /// Returns the registers after the writes committed up to and including `line_dot`.
-    pub(super) fn registers_at(&self, line_dot: u16) -> CgbFetchRegisters {
+    pub(super) fn registers_at(&self, line_dot: u16) -> BgFetchRegisters {
         self.register_writes
             .iter()
             .rev()
@@ -1363,169 +1376,6 @@ impl DmgWindowRestartState {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct BgStartupScyTiledataLatch {
-    lcdc: u8,
-    tile_data_row: u16,
-    tile_map_row_address: Option<u16>,
-}
-
-impl BgStartupScyTiledataLatch {
-    pub(super) const fn new(
-        lcdc: u8,
-        tile_data_row: u16,
-        tile_map_row_address: Option<u16>,
-    ) -> Self {
-        Self {
-            lcdc,
-            tile_data_row,
-            tile_map_row_address,
-        }
-    }
-
-    pub(super) const fn tile_map_row_address(self) -> Option<u16> {
-        self.tile_map_row_address
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct PerPlane<T> {
-    pub(super) low: T,
-    pub(super) high: T,
-}
-
-impl<T> PerPlane<T> {
-    pub(super) const fn new(low: T, high: T) -> Self {
-        Self { low, high }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) enum BgTileDataSelect {
-    Signed8800,
-    Unsigned8000,
-}
-
-impl BgTileDataSelect {
-    pub(super) const fn apply_to_lcdc(self, lcdc: u8) -> u8 {
-        match self {
-            Self::Signed8800 => lcdc & !LCDC_BG_WINDOW_TILE_DATA_BIT,
-            Self::Unsigned8000 => lcdc | LCDC_BG_WINDOW_TILE_DATA_BIT,
-        }
-    }
-
-    pub(super) const fn opposite(self) -> Self {
-        match self {
-            Self::Signed8800 => Self::Unsigned8000,
-            Self::Unsigned8000 => Self::Signed8800,
-        }
-    }
-}
-
-pub(in crate::ppu) type BgTileDataSelectOverride = PerPlane<Option<BgTileDataSelect>>;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct StartupContinuationSliceOverrides<T> {
-    pub(super) visible_tile2: T,
-    pub(super) visible_tile3: T,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) enum BgVisibleStartupSlice {
-    VisibleTile2,
-    VisibleTile3,
-}
-
-impl<T: Copy> StartupContinuationSliceOverrides<T> {
-    pub(super) fn set_for_slice(&mut self, slice: BgVisibleStartupSlice, value: T) {
-        match slice {
-            BgVisibleStartupSlice::VisibleTile2 => self.visible_tile2 = value,
-            BgVisibleStartupSlice::VisibleTile3 => self.visible_tile3 = value,
-        }
-    }
-
-    pub(super) const fn for_visible_slice(self, slice: BgVisibleStartupSlice) -> T {
-        match slice {
-            BgVisibleStartupSlice::VisibleTile2 => self.visible_tile2,
-            BgVisibleStartupSlice::VisibleTile3 => self.visible_tile3,
-        }
-    }
-}
-
-impl<T: Copy + Default> StartupContinuationSliceOverrides<T> {
-    pub(super) fn for_optional_visible_slice(self, slice: Option<BgVisibleStartupSlice>) -> T {
-        slice.map_or_else(T::default, |slice| self.for_visible_slice(slice))
-    }
-}
-
-type DmgLcdc3StartupTilemapSelectOverrides = StartupContinuationSliceOverrides<Option<bool>>;
-type DmgLcdc4StartupTileDataSelectOverrides =
-    StartupContinuationSliceOverrides<BgTileDataSelectOverride>;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct DmgStartupContinuationOverrides {
-    pub(super) lcdc3_tilemap_select: DmgLcdc3StartupTilemapSelectOverrides,
-    pub(super) lcdc4_tiledata_select: DmgLcdc4StartupTileDataSelectOverrides,
-}
-
-impl DmgStartupContinuationOverrides {
-    pub(super) fn latch_lcdc3_tilemap_select(
-        &mut self,
-        tilemap_select: bool,
-        applies_to_visible_tile2: bool,
-        applies_to_visible_tile3: bool,
-    ) {
-        self.lcdc3_tilemap_select.set_for_slice(
-            BgVisibleStartupSlice::VisibleTile2,
-            applies_to_visible_tile2.then_some(tilemap_select),
-        );
-        self.lcdc3_tilemap_select.set_for_slice(
-            BgVisibleStartupSlice::VisibleTile3,
-            applies_to_visible_tile3.then_some(tilemap_select),
-        );
-    }
-
-    pub(super) fn lcdc3_tilemap_select_for_cached_slice(
-        self,
-        cached: BgCachedSlice,
-    ) -> Option<bool> {
-        if !cached.is_background() {
-            return None;
-        }
-
-        self.lcdc3_tilemap_select
-            .for_optional_visible_slice(cached.visible_startup_continuation_slice())
-    }
-
-    pub(super) fn clear_lcdc3_tilemap_select_for_slice(&mut self, slice: BgVisibleStartupSlice) {
-        self.lcdc3_tilemap_select.set_for_slice(slice, None);
-    }
-
-    pub(super) fn latch_lcdc4_tiledata_select(
-        &mut self,
-        slice: BgVisibleStartupSlice,
-        override_select: BgTileDataSelectOverride,
-    ) {
-        self.lcdc4_tiledata_select
-            .set_for_slice(slice, override_select);
-    }
-
-    pub(super) fn for_cached_slice(self, cached: BgCachedSlice) -> BgTileDataSelectOverride {
-        if !cached.is_background() {
-            return PerPlane::new(None, None);
-        }
-
-        self.lcdc4_tiledata_select
-            .for_optional_visible_slice(cached.visible_startup_continuation_slice())
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct DmgMode3LiveLcdcBgState {
-    pub(super) lcdc3_current_line_bg_tilemap_write_count: u8,
-    pub(super) startup_continuation_overrides: DmgStartupContinuationOverrides,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct DmgLcdc0PanelLiveWriteState {
     pub(super) current_line_bg_enable_write_count: u8,
@@ -1675,103 +1525,20 @@ impl DmgLcdc2ObjSizeLiveWriteState {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct DmgBgpCpuCommitState {
-    pub(super) output_palette_override: Option<u8>,
-    pub(super) output_delay_pixels_remaining: u8,
-    pub(super) output_followup_palette_override: Option<u8>,
-    pub(super) output_followup_pixels_remaining: u8,
-    pub(super) bg_visible_hold_palette_override: Option<u8>,
-    pub(super) bg_visible_hold_bg_pixels_remaining: u8,
-    pub(super) bg_visible_hold_fallback_palette: Option<u8>,
-    pub(super) current_line_start_palette: u8,
-    pub(super) previous_line_start_palette: u8,
-    pub(super) current_line_writes: Vec<PpuDmgBgpCpuCommitWrite>,
-    pub(super) previous_line_writes: Vec<PpuDmgBgpCpuCommitWrite>,
-}
-
-impl DmgBgpCpuCommitState {
-    pub(super) fn dynamic_payload_bytes(&self) -> usize {
-        self.current_line_writes
-            .len()
-            .saturating_add(self.previous_line_writes.len())
-            .saturating_mul(std::mem::size_of::<PpuDmgBgpCpuCommitWrite>())
-    }
-}
-
-impl DmgBgpCpuCommitState {
-    pub(super) fn reset_for_startup(&mut self, bgp: u8) {
-        self.output_palette_override = None;
-        self.output_delay_pixels_remaining = 0;
-        self.output_followup_palette_override = None;
-        self.output_followup_pixels_remaining = 0;
-        self.bg_visible_hold_palette_override = None;
-        self.bg_visible_hold_bg_pixels_remaining = 0;
-        self.bg_visible_hold_fallback_palette = None;
-        self.current_line_start_palette = bgp;
-        self.previous_line_start_palette = bgp;
-        self.current_line_writes.clear();
-        self.previous_line_writes.clear();
-    }
-
-    pub(super) fn reset_for_scanline_start(&mut self, bgp: u8) {
-        self.bg_visible_hold_palette_override = None;
-        self.bg_visible_hold_bg_pixels_remaining = 0;
-        self.bg_visible_hold_fallback_palette = None;
-        self.current_line_start_palette = bgp;
-        self.current_line_writes.clear();
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct DmgPanelLiveWriteState {
     pub(super) lcdc0: DmgLcdc0PanelLiveWriteState,
     pub(super) lcdc1: DmgLcdc1PanelLiveWriteState,
     pub(super) lcdc2: DmgLcdc2ObjSizeLiveWriteState,
-    pub(super) bgp_cpu_commit: DmgBgpCpuCommitState,
-    pub(super) recent_panel_dots: VecDeque<PpuRecentPanelDot>,
-    /// Line dot at which each of the last visible pixels left the pipeline, indexed by `visible_x` modulo the array length. Only the CGB palette-write path reads it.
+    /// Line dot at which each of the last visible pixels left the pipeline, indexed by `visible_x` modulo the array length.
     #[serde(default)]
-    pub(super) recent_visible_pixel_line_dots: [u16; CGB_PALETTE_WRITE_LEAD_DOTS],
+    pub(super) recent_visible_pixel_line_dots: [u16; PALETTE_WRITE_LEAD_DOTS],
 }
 
 impl DmgPanelLiveWriteState {
-    pub(super) fn dynamic_payload_bytes(&self) -> usize {
-        self.bgp_cpu_commit.dynamic_payload_bytes().saturating_add(
-            self.recent_panel_dots
-                .len()
-                .saturating_mul(std::mem::size_of::<PpuRecentPanelDot>()),
-        )
-    }
-}
-
-impl DmgPanelLiveWriteState {
-    pub(super) fn reset_for_startup(&mut self, bgp: u8) {
+    pub(super) fn reset(&mut self) {
         self.lcdc0 = DmgLcdc0PanelLiveWriteState::default();
         self.lcdc1 = DmgLcdc1PanelLiveWriteState::default();
         self.lcdc2 = DmgLcdc2ObjSizeLiveWriteState::default();
-        self.bgp_cpu_commit.reset_for_startup(bgp);
-        self.recent_panel_dots.clear();
-    }
-
-    pub(super) fn reset_for_scanline_start(&mut self, bgp: u8) {
-        self.lcdc0 = DmgLcdc0PanelLiveWriteState::default();
-        self.lcdc1 = DmgLcdc1PanelLiveWriteState::default();
-        self.lcdc2 = DmgLcdc2ObjSizeLiveWriteState::default();
-        self.bgp_cpu_commit.reset_for_scanline_start(bgp);
-        self.recent_panel_dots.clear();
-    }
-}
-
-impl Default for DmgPanelLiveWriteState {
-    fn default() -> Self {
-        Self {
-            lcdc0: DmgLcdc0PanelLiveWriteState::default(),
-            lcdc1: DmgLcdc1PanelLiveWriteState::default(),
-            lcdc2: DmgLcdc2ObjSizeLiveWriteState::default(),
-            bgp_cpu_commit: DmgBgpCpuCommitState::default(),
-            recent_panel_dots: VecDeque::with_capacity(DMG_PALETTE_RETROACTIVE_DOT_HISTORY),
-            recent_visible_pixel_line_dots: [0; CGB_PALETTE_WRITE_LEAD_DOTS],
-        }
     }
 }
 
@@ -1794,7 +1561,6 @@ impl BgPipelineState {
         self.transfer_phase = Mode3TransferPhase::Priming;
         self.current_transfer_x = 0;
         self.visible_pixels_output = 0;
-        self.saw_right_edge_visible_same_x_cluster_this_line = false;
         self.obj_alignment_paid_tile = None;
         self.window_wy_latch = false;
         self.window_wx0_match = None;
@@ -1806,14 +1572,9 @@ impl BgPipelineState {
         self.wx166_armed_this_line = false;
         self.window_pixel_insertion_disabled_this_line = false;
         self.window_activation_transfer_x = None;
-        self.startup_visible_tile3_scx_boundary_next_slice_previous_scx = None;
-        self.startup_visible_tile3_scx_boundary_next_slice_old_prefix_pixels = 0;
-        self.startup_scy_tiledata_latch = None;
-        self.window_activation_tilemap_select_latch = None;
         self.dmg_wx0_window_disable_prefix_state = None;
         self.dmg_late_window_enable_override = None;
         self.dmg_window_restart.clear();
-        self.dmg_mode3_live_lcdc_bg_state = Default::default();
     }
 
     pub(super) fn start_line(&mut self, _scx: u8) {
@@ -1825,9 +1586,6 @@ impl BgPipelineState {
         self.scx_discard_remaining = 0;
         self.fifo.clear();
         self.startup_fetch_seam = BgStartupFetchSeamState::AlignmentSeedPending;
-        self.startup_scy_tiledata_latch = None;
-        self.window_activation_tilemap_select_latch = None;
-        self.dmg_mode3_live_lcdc_bg_state = Default::default();
         self.startup_fifo_placeholders = MODE3_ABSTRACT_SOURCE_WINDOW_DOTS;
         self.startup_source_state = Mode3StartupSourceState::EntryDelay {
             remaining: MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT as u8,
@@ -1835,7 +1593,6 @@ impl BgPipelineState {
         self.startup_pre_visible_transfer_dots_remaining = MODE3_ABSTRACT_PREVISIBLE_TRANSFER_DOTS;
         self.transfer_phase = Mode3TransferPhase::Priming;
         self.current_transfer_x = 0;
-        self.saw_right_edge_visible_same_x_cluster_this_line = false;
         self.obj_alignment_paid_tile = None;
         self.push.reset();
         self.fill.reset();
@@ -1897,10 +1654,6 @@ impl BgPipelineState {
         self.wx166_armed_this_line = false;
         self.window_pixel_insertion_disabled_this_line = false;
         self.window_activation_transfer_x = None;
-        self.startup_visible_tile3_scx_boundary_next_slice_previous_scx = None;
-        self.startup_visible_tile3_scx_boundary_next_slice_old_prefix_pixels = 0;
-        self.startup_scy_tiledata_latch = None;
-        self.window_activation_tilemap_select_latch = None;
         self.dmg_wx0_window_disable_prefix_state = None;
         self.dmg_late_window_enable_override = None;
         self.dmg_window_restart.clear();
@@ -2000,395 +1753,6 @@ impl BgPipelineState {
         }
 
         self.pop_fifo_pixel()
-    }
-
-    pub(super) fn mark_live_lcdc3_write_while_fifo_visible(
-        &mut self,
-        write_context: PpuMode3LiveRegisterWriteContext,
-        current_fetcher: BgFetcherState,
-        window_tile_row: u8,
-    ) {
-        let first_window_pixel_index = self
-            .fifo
-            .cached_pixels()
-            .find(|cached| cached.cached.source == PpuBgFetcherSource::Window)
-            .map(|cached| cached.pixel_index);
-        let allow_current_window_tail_repaint = window_tile_row >= 24;
-        let mut mark_window_entries = current_fetcher.source == PpuBgFetcherSource::Window
-            && current_fetcher.stage == PpuBgFetcherStage::TileIndex;
-        if !mark_window_entries {
-            mark_window_entries = if allow_current_window_tail_repaint {
-                first_window_pixel_index.is_some()
-            } else {
-                first_window_pixel_index == Some(0)
-            };
-        }
-        let preserved_current_window_tail_pixel_index = preserved_window_current_tail_pixel_index(
-            current_fetcher,
-            first_window_pixel_index,
-            window_tile_row,
-        );
-        let mut previous_window_pixel_index = first_window_pixel_index;
-        let mut crossed_window_tile_boundary = false;
-
-        for cached in self.fifo.cached_pixels_mut() {
-            if cached.cached.source == PpuBgFetcherSource::Window {
-                cached
-                    .cached
-                    .latch_window_activation_previous_tilemap_select_if_unset(write_context);
-                if let Some(previous_pixel_index) = previous_window_pixel_index
-                    && cached.pixel_index < previous_pixel_index
-                {
-                    mark_window_entries = true;
-                    crossed_window_tile_boundary = true;
-                }
-                previous_window_pixel_index = Some(cached.pixel_index);
-                if !mark_window_entries {
-                    continue;
-                }
-                if !crossed_window_tile_boundary
-                    && preserved_current_window_tail_pixel_index == Some(cached.pixel_index)
-                {
-                    continue;
-                }
-                cached.cached.needs_live_tilemap_refetch |=
-                    write_context.bgwin_tilemap_select_changed(PpuBgFetcherSource::Window);
-                cached.cached.needs_live_tile_data_refetch |= crossed_window_tile_boundary
-                    && write_context.bg_window_tile_data_select_changed();
-                continue;
-            }
-
-            cached
-                .cached
-                .mark_live_lcdc3_write_while_fifo_visible(write_context);
-        }
-    }
-
-    pub(super) fn latch_window_activation_tilemap_select_if_unset(
-        &mut self,
-        write_context: PpuMode3LiveRegisterWriteContext,
-    ) {
-        if self.window_activation_tilemap_select_latch.is_some()
-            || !write_context.bgwin_tilemap_select_changed(PpuBgFetcherSource::Window)
-        {
-            return;
-        }
-
-        let seam_still_open = self.window_started_this_line
-            && self.fetcher.source == PpuBgFetcherSource::Window
-            && self.fetcher.fetch_x <= BG_TILE_WIDTH as u16 * 2;
-        let fifo_contains_activation_tiles = self.fifo.cached_pixels().any(|cached| {
-            cached.cached.source == PpuBgFetcherSource::Window
-                && cached.cached.fetch_x <= BG_TILE_WIDTH as u16 * 2
-        });
-        let push_contains_activation_tiles = self.push.pending
-            && self.push.cached.source == PpuBgFetcherSource::Window
-            && self.push.cached.fetch_x <= BG_TILE_WIDTH as u16 * 2;
-        let fill_contains_activation_tiles = self.fill.pending
-            && self.fill.cached.source == PpuBgFetcherSource::Window
-            && self.fill.cached.fetch_x <= BG_TILE_WIDTH as u16 * 2;
-
-        if seam_still_open
-            || fifo_contains_activation_tiles
-            || push_contains_activation_tiles
-            || fill_contains_activation_tiles
-        {
-            self.window_activation_tilemap_select_latch =
-                Some(write_context.previous_lcdc() & LCDC_WINDOW_TILE_MAP_BIT != 0);
-        }
-    }
-
-    pub(super) fn apply_window_activation_tilemap_select_latch_to_seam_slices(&mut self) {
-        let Some(previous_tilemap_select) = self.window_activation_tilemap_select_latch else {
-            return;
-        };
-
-        if self.fetcher.source == PpuBgFetcherSource::Window
-            && self.fetcher.fetch_x <= BG_TILE_WIDTH as u16 * 2
-            && self
-                .fetcher
-                .window_activation_first_pixel_previous_tilemap_select
-                .is_none()
-        {
-            self.fetcher
-                .window_activation_first_pixel_previous_tilemap_select =
-                Some(previous_tilemap_select);
-        }
-
-        if self.push.pending {
-            self.push
-                .cached
-                .force_window_activation_previous_tilemap_select(previous_tilemap_select);
-        }
-        if self.fill.pending {
-            self.fill
-                .cached
-                .force_window_activation_previous_tilemap_select(previous_tilemap_select);
-        }
-        for cached in self.fifo.cached_pixels_mut() {
-            cached
-                .cached
-                .force_window_activation_previous_tilemap_select(previous_tilemap_select);
-        }
-    }
-
-    pub(super) fn apply_dmg_lcdc4_output_override_to_window_seam_slices(
-        &mut self,
-        previous_select: BgTileDataSelect,
-    ) {
-        self.apply_dmg_lcdc4_output_override_to_window_seam_slices_up_to(
-            previous_select,
-            BG_TILE_WIDTH as u16 * 2,
-        );
-    }
-
-    pub(super) fn apply_dmg_lcdc4_output_override_to_window_seam_slices_up_to(
-        &mut self,
-        previous_select: BgTileDataSelect,
-        max_fetch_x: u16,
-    ) {
-        if self.fetcher.source == PpuBgFetcherSource::Window
-            && self.fetcher.fetch_x <= max_fetch_x
-            && self
-                .fetcher
-                .dmg_lcdc4_previous_tiledata_select_for_output_override
-                .is_none()
-        {
-            self.fetcher
-                .dmg_lcdc4_previous_tiledata_select_for_output_override = Some(previous_select);
-        }
-
-        self.for_each_mut_cached_slice(|cached| {
-            cached.force_dmg_lcdc4_previous_tiledata_select_for_output_override_up_to(
-                previous_select,
-                max_fetch_x,
-            );
-        });
-    }
-
-    fn for_each_mut_cached_slice(&mut self, mut f: impl FnMut(&mut BgCachedSlice)) {
-        for cached in self.fifo.cached_pixels_mut() {
-            f(&mut cached.cached);
-        }
-        f(&mut self.push.cached);
-        f(&mut self.fill.cached);
-    }
-
-    fn for_each_mut_background_startup_continuation_slice(
-        &mut self,
-        slice: BgVisibleStartupSlice,
-        mut f: impl FnMut(&mut BgCachedSlice),
-    ) {
-        self.for_each_mut_cached_slice(|cached| {
-            if cached.matches_background_startup_continuation_slice(slice) {
-                f(cached);
-            }
-        });
-    }
-
-    pub(super) fn take_next_dmg_lcdc3_current_line_bg_tilemap_write_index(&mut self) -> usize {
-        let write_index = self
-            .dmg_mode3_live_lcdc_bg_state
-            .lcdc3_current_line_bg_tilemap_write_count as usize;
-        self.dmg_mode3_live_lcdc_bg_state
-            .lcdc3_current_line_bg_tilemap_write_count = self
-            .dmg_mode3_live_lcdc_bg_state
-            .lcdc3_current_line_bg_tilemap_write_count
-            .saturating_add(1);
-        write_index
-    }
-
-    pub(super) fn latch_dmg_lcdc3_startup_continuation_tilemap_select_override(
-        &mut self,
-        tilemap_select: bool,
-        applies_to_visible_tile2: bool,
-        applies_to_visible_tile3: bool,
-    ) {
-        self.dmg_mode3_live_lcdc_bg_state
-            .startup_continuation_overrides
-            .latch_lcdc3_tilemap_select(
-                tilemap_select,
-                applies_to_visible_tile2,
-                applies_to_visible_tile3,
-            );
-
-        if applies_to_visible_tile2 {
-            self.for_each_mut_background_startup_continuation_slice(
-                BgVisibleStartupSlice::VisibleTile2,
-                |cached| cached.latch_dmg_lcdc3_tilemap_select_override(tilemap_select),
-            );
-        }
-        if applies_to_visible_tile3 {
-            self.for_each_mut_background_startup_continuation_slice(
-                BgVisibleStartupSlice::VisibleTile3,
-                |cached| cached.latch_dmg_lcdc3_tilemap_select_override(tilemap_select),
-            );
-        }
-    }
-
-    pub(super) fn maybe_apply_dmg_lcdc3_startup_continuation_tilemap_select_override_to_fill(
-        &mut self,
-    ) {
-        let Some(tilemap_select) = self
-            .dmg_mode3_live_lcdc_bg_state
-            .startup_continuation_overrides
-            .lcdc3_tilemap_select_for_cached_slice(self.fill.cached)
-        else {
-            return;
-        };
-
-        self.fill
-            .cached
-            .latch_dmg_lcdc3_tilemap_select_override(tilemap_select);
-    }
-
-    pub(super) fn clear_dmg_lcdc3_startup_visible_tile2_live_refetch(&mut self) {
-        self.dmg_mode3_live_lcdc_bg_state
-            .startup_continuation_overrides
-            .clear_lcdc3_tilemap_select_for_slice(BgVisibleStartupSlice::VisibleTile2);
-        self.for_each_mut_background_startup_continuation_slice(
-            BgVisibleStartupSlice::VisibleTile2,
-            |cached| {
-                cached.needs_live_tilemap_refetch = false;
-                cached.dmg_lcdc3_tilemap_select_override = None;
-            },
-        );
-    }
-
-    pub(super) fn maybe_apply_dmg_lcdc3_startup_continuation_tilemap_select_override_to_push(
-        &mut self,
-    ) {
-        let Some(tilemap_select) = self
-            .dmg_mode3_live_lcdc_bg_state
-            .startup_continuation_overrides
-            .lcdc3_tilemap_select_for_cached_slice(self.push.cached)
-        else {
-            return;
-        };
-
-        self.push
-            .cached
-            .latch_dmg_lcdc3_tilemap_select_override(tilemap_select);
-    }
-
-    pub(super) fn latch_and_apply_dmg_lcdc4_startup_tiledata_select_override(
-        &mut self,
-        slice: BgVisibleStartupSlice,
-        override_select: BgTileDataSelectOverride,
-    ) {
-        self.dmg_mode3_live_lcdc_bg_state
-            .startup_continuation_overrides
-            .latch_lcdc4_tiledata_select(slice, override_select);
-
-        let overrides = self
-            .dmg_mode3_live_lcdc_bg_state
-            .startup_continuation_overrides;
-        self.for_each_mut_cached_slice(|cached| {
-            apply_latched_dmg_lcdc4_startup_tiledata_select_override_to_cached_slice(
-                &mut *cached,
-                overrides,
-            );
-        });
-    }
-
-    pub(super) fn maybe_apply_latched_dmg_lcdc4_startup_tiledata_select_override_to_fill(
-        &mut self,
-    ) {
-        apply_latched_dmg_lcdc4_startup_tiledata_select_override_to_cached_slice(
-            &mut self.fill.cached,
-            self.dmg_mode3_live_lcdc_bg_state
-                .startup_continuation_overrides,
-        );
-    }
-
-    pub(super) fn maybe_apply_latched_dmg_lcdc4_startup_tiledata_select_override_to_push(
-        &mut self,
-    ) {
-        apply_latched_dmg_lcdc4_startup_tiledata_select_override_to_cached_slice(
-            &mut self.push.cached,
-            self.dmg_mode3_live_lcdc_bg_state
-                .startup_continuation_overrides,
-        );
-    }
-
-    pub(super) fn mark_live_scy_write_while_startup_alignment_fifo_visible(
-        &mut self,
-        write_context: PpuMode3LiveRegisterWriteContext,
-        ly: u8,
-        seed_pending_tracks_live_tiledata_row: bool,
-    ) {
-        if !write_context.bg_scy_tile_data_row_changed(ly) {
-            return;
-        }
-
-        if seed_pending_tracks_live_tiledata_row
-            && matches!(
-                self.startup_fetch_seam,
-                BgStartupFetchSeamState::AlignmentSeedPending
-            )
-        {
-            let tile_map_row_address = if write_context.bg_scy_tilemap_row_changed(ly)
-                && matches!(self.fetcher.stage, PpuBgFetcherStage::TileIndex)
-            {
-                Some(write_context.current_bg_tile_index_address(self.fetcher.fetch_x, ly))
-            } else {
-                self.startup_scy_tiledata_latch
-                    .and_then(BgStartupScyTiledataLatch::tile_map_row_address)
-            };
-            self.startup_scy_tiledata_latch = Some(BgStartupScyTiledataLatch::new(
-                write_context.current_lcdc(),
-                write_context.current_scy_tile_data_row(ly),
-                tile_map_row_address,
-            ));
-            return;
-        }
-
-        let has_unlatched_startup_alignment_pixel = self.fifo.cached_pixels().any(|cached| {
-            matches!(
-                cached.cached.origin,
-                BgCachedSliceOrigin::StartupAlignmentFill
-            ) && !cached.cached.needs_live_tile_data_refetch
-        });
-        if !has_unlatched_startup_alignment_pixel {
-            return;
-        }
-
-        self.latch_startup_scy_tiledata_row(write_context, ly);
-        let Some(latch) = self.startup_scy_tiledata_latch else {
-            return;
-        };
-
-        for cached in self.fifo.cached_pixels_mut() {
-            apply_startup_scy_tiledata_latch_to_cached(&mut cached.cached, latch);
-        }
-        apply_startup_scy_tiledata_latch_to_cached(&mut self.push.cached, latch);
-        apply_startup_scy_tiledata_latch_to_cached(&mut self.fill.cached, latch);
-    }
-
-    pub(super) fn latch_startup_scy_tiledata_row(
-        &mut self,
-        write_context: PpuMode3LiveRegisterWriteContext,
-        ly: u8,
-    ) {
-        if self.startup_scy_tiledata_latch.is_some()
-            || matches!(self.startup_fetch_seam, BgStartupFetchSeamState::Inactive)
-            || !write_context.bg_scy_tile_data_row_changed(ly)
-        {
-            return;
-        }
-
-        self.startup_scy_tiledata_latch = Some(BgStartupScyTiledataLatch::new(
-            write_context.current_lcdc(),
-            write_context.current_scy_tile_data_row(ly),
-            None,
-        ));
-    }
-
-    pub(super) fn apply_startup_scy_tiledata_latch_to_fill(&mut self) {
-        let Some(latch) = self.startup_scy_tiledata_latch else {
-            return;
-        };
-        apply_startup_scy_tiledata_latch_to_cached(&mut self.fill.cached, latch);
     }
 
     pub(super) fn push_dummy_fifo_pixels(&mut self, count: u8) {
@@ -2541,74 +1905,6 @@ impl BgPipelineState {
             self.startup_fetch_seam = BgStartupFetchSeamState::Inactive;
         }
     }
-
-    pub(super) fn maybe_attach_startup_visible_tile3_scx_boundary_next_slice_to_fetcher(&mut self) {
-        if self.fetcher.source != PpuBgFetcherSource::Background
-            || self.fetcher.cached_origin != BgCachedSliceOrigin::Ordinary
-        {
-            return;
-        }
-
-        let Some(previous_scx) = self
-            .startup_visible_tile3_scx_boundary_next_slice_previous_scx
-            .take()
-        else {
-            return;
-        };
-        let prefix_pixels = self.startup_visible_tile3_scx_boundary_next_slice_old_prefix_pixels;
-        self.startup_visible_tile3_scx_boundary_next_slice_old_prefix_pixels = 0;
-
-        self.fetcher
-            .arm_startup_visible_tile3_scx_boundary_old_prefix(previous_scx, prefix_pixels);
-    }
-}
-
-fn preserved_window_current_tail_pixel_index(
-    current_fetcher: BgFetcherState,
-    first_window_pixel_index: Option<u8>,
-    window_tile_row: u8,
-) -> Option<u8> {
-    if current_fetcher.source != PpuBgFetcherSource::Window
-        || current_fetcher.stage != PpuBgFetcherStage::TileIndex
-        || !matches!(first_window_pixel_index, Some(1..=7))
-    {
-        return None;
-    }
-
-    match window_tile_row & 0x07 {
-        0 | 7 => None,
-        1 | 6 => Some(1),
-        2..=5 => Some(2),
-        _ => None,
-    }
-}
-
-fn apply_startup_scy_tiledata_latch_to_cached(
-    cached: &mut BgCachedSlice,
-    latch: BgStartupScyTiledataLatch,
-) {
-    if cached.source != PpuBgFetcherSource::Background
-        || !matches!(cached.origin, BgCachedSliceOrigin::StartupAlignmentFill)
-        || cached.needs_live_tile_data_refetch
-    {
-        return;
-    }
-
-    let tile_data_base = bg_tile_data_base(latch.lcdc, cached.tile_index);
-    cached.tile_low_address = tile_data_base + latch.tile_data_row * TILE_ROW_BYTES;
-    cached.tile_high_address = tile_data_base + latch.tile_data_row * TILE_ROW_BYTES + 1;
-    cached.needs_live_tile_data_refetch = true;
-    if let Some(tile_map_row_address) = latch.tile_map_row_address {
-        cached.tile_map_address = tile_map_row_address;
-        cached.needs_live_tilemap_refetch = true;
-    }
-}
-
-fn apply_latched_dmg_lcdc4_startup_tiledata_select_override_to_cached_slice(
-    cached: &mut BgCachedSlice,
-    overrides: DmgStartupContinuationOverrides,
-) {
-    cached.latch_dmg_lcdc4_tiledata_select_override(overrides.for_cached_slice(*cached));
 }
 
 impl Default for BgPipelineState {
@@ -2631,7 +1927,6 @@ impl Default for BgPipelineState {
             transfer_phase: Mode3TransferPhase::Priming,
             current_transfer_x: 0,
             visible_pixels_output: 0,
-            saw_right_edge_visible_same_x_cluster_this_line: false,
             obj_alignment_paid_tile: None,
             window_wy_latch: false,
             window_wx0_match: None,
@@ -2643,15 +1938,10 @@ impl Default for BgPipelineState {
             wx166_armed_this_line: false,
             window_pixel_insertion_disabled_this_line: false,
             window_activation_transfer_x: None,
-            startup_visible_tile3_scx_boundary_next_slice_previous_scx: None,
-            startup_visible_tile3_scx_boundary_next_slice_old_prefix_pixels: 0,
-            startup_scy_tiledata_latch: None,
-            window_activation_tilemap_select_latch: None,
             dmg_wx0_window_disable_prefix_state: None,
             dmg_late_window_enable_override: None,
             dmg_window_restart: DmgWindowRestartState::default(),
-            dmg_mode3_live_lcdc_bg_state: DmgMode3LiveLcdcBgState::default(),
-            cgb_fetch_timeline: CgbFetchTimeline::default(),
+            bg_fetch_timeline: BgFetchTimeline::default(),
         }
     }
 }
@@ -2687,14 +1977,6 @@ impl BgStartupContinuationSlice {
             Self::VisibleTile3 => Self::None,
         }
     }
-
-    pub(super) const fn visible_slice(self) -> Option<BgVisibleStartupSlice> {
-        match self {
-            Self::None => None,
-            Self::VisibleTile2 => Some(BgVisibleStartupSlice::VisibleTile2),
-            Self::VisibleTile3 => Some(BgVisibleStartupSlice::VisibleTile3),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -2703,26 +1985,9 @@ pub(super) struct BgFetcherState {
     pub(super) stage: PpuBgFetcherStage,
     pub(super) stage_dot: u8,
     pub(super) cached_origin: BgCachedSliceOrigin,
-    pub(super) window_activation_first_pixel_previous_tilemap_select: Option<bool>,
-    pub(super) same_cycle_window_tilemap_lcdc_hold: bool,
     /// Line dot in which the current tile-index read became possible.
     pub(super) tile_index_ready_line_dot: u16,
     pub(super) window_tile_waiting_dots: u16,
-    pub(super) background_tile_refetch_pending: bool,
-    pub(super) window_tilemap_select_override: Option<bool>,
-    pub(super) dmg_lcdc4_previous_tiledata_select_on_next_low: Option<BgTileDataSelect>,
-    pub(super) dmg_lcdc4_previous_tiledata_select_for_output_override: Option<BgTileDataSelect>,
-    pub(super) dmg_lcdc4_skip_window_current_low_glitch: bool,
-    pub(super) needs_live_tilemap_refetch_on_push: bool,
-    pub(super) needs_live_tilemap_full_refetch_on_push: bool,
-    pub(super) needs_live_tile_data_refetch_on_push: bool,
-    pub(super) needs_live_tile_data_current_row_refetch_on_push: bool,
-    pub(super) needs_live_tile_low_current_row_refetch_on_push: bool,
-    pub(super) needs_live_tile_high_current_row_refetch_on_push: bool,
-    pub(super) startup_visible_tile3_scx_boundary_full_refetch_next_tile: bool,
-    pub(super) startup_visible_tile3_scx_boundary_previous_scx: Option<u8>,
-    pub(super) startup_visible_tile3_scx_boundary_old_tail_start_pixel: u8,
-    pub(super) startup_visible_tile3_scx_boundary_old_prefix_pixels: u8,
     pub(super) fetch_x: u16,
     pub(super) next_fetch_pixel: u16,
     pub(super) post_alignment_fetch_restart_delay_dots: u8,
@@ -2766,22 +2031,7 @@ impl BgFetcherState {
         self.stage = PpuBgFetcherStage::WindowActivating;
         self.stage_dot = 0;
         self.cached_origin = BgCachedSliceOrigin::Ordinary;
-        self.window_activation_first_pixel_previous_tilemap_select = None;
-        self.same_cycle_window_tilemap_lcdc_hold = false;
-        self.background_tile_refetch_pending = false;
-        self.window_tilemap_select_override = None;
         self.window_tile_waiting_dots = 0;
-        self.dmg_lcdc4_previous_tiledata_select_on_next_low = None;
-        self.dmg_lcdc4_previous_tiledata_select_for_output_override = None;
-        self.dmg_lcdc4_skip_window_current_low_glitch = false;
-        self.needs_live_tilemap_refetch_on_push = false;
-        self.needs_live_tilemap_full_refetch_on_push = false;
-        self.needs_live_tile_data_refetch_on_push = false;
-        self.needs_live_tile_data_current_row_refetch_on_push = false;
-        self.needs_live_tile_low_current_row_refetch_on_push = false;
-        self.needs_live_tile_high_current_row_refetch_on_push = false;
-        self.startup_visible_tile3_scx_boundary_full_refetch_next_tile = false;
-        self.clear_startup_visible_tile3_scx_boundary_old_pixel_window();
         self.fetch_x = aligned_fetch_x;
         self.next_fetch_pixel = aligned_fetch_x;
         self.post_alignment_fetch_restart_delay_dots = 0;
@@ -2804,22 +2054,7 @@ impl BgFetcherState {
         self.stage = PpuBgFetcherStage::TileIndex;
         self.stage_dot = 0;
         self.cached_origin = BgCachedSliceOrigin::Ordinary;
-        self.window_activation_first_pixel_previous_tilemap_select = None;
-        self.same_cycle_window_tilemap_lcdc_hold = false;
-        self.background_tile_refetch_pending = false;
-        self.window_tilemap_select_override = None;
         self.window_tile_waiting_dots = 0;
-        self.dmg_lcdc4_previous_tiledata_select_on_next_low = None;
-        self.dmg_lcdc4_previous_tiledata_select_for_output_override = None;
-        self.dmg_lcdc4_skip_window_current_low_glitch = false;
-        self.needs_live_tilemap_refetch_on_push = false;
-        self.needs_live_tilemap_full_refetch_on_push = false;
-        self.needs_live_tile_data_refetch_on_push = false;
-        self.needs_live_tile_data_current_row_refetch_on_push = false;
-        self.needs_live_tile_low_current_row_refetch_on_push = false;
-        self.needs_live_tile_high_current_row_refetch_on_push = false;
-        self.startup_visible_tile3_scx_boundary_full_refetch_next_tile = false;
-        self.clear_startup_visible_tile3_scx_boundary_old_pixel_window();
         self.fetch_x = 0;
         self.next_fetch_pixel = 0;
         self.post_alignment_fetch_restart_delay_dots = 0;
@@ -2845,22 +2080,7 @@ impl BgFetcherState {
 
         self.source = PpuBgFetcherSource::Background;
         self.cached_origin = BgCachedSliceOrigin::Ordinary;
-        self.window_activation_first_pixel_previous_tilemap_select = None;
-        self.same_cycle_window_tilemap_lcdc_hold = false;
-        self.background_tile_refetch_pending = false;
-        self.window_tilemap_select_override = None;
         self.window_tile_waiting_dots = 0;
-        self.dmg_lcdc4_previous_tiledata_select_on_next_low = None;
-        self.dmg_lcdc4_previous_tiledata_select_for_output_override = None;
-        self.dmg_lcdc4_skip_window_current_low_glitch = false;
-        self.needs_live_tilemap_refetch_on_push = false;
-        self.needs_live_tilemap_full_refetch_on_push = false;
-        self.needs_live_tile_data_refetch_on_push = false;
-        self.needs_live_tile_data_current_row_refetch_on_push = false;
-        self.needs_live_tile_low_current_row_refetch_on_push = false;
-        self.needs_live_tile_high_current_row_refetch_on_push = false;
-        self.startup_visible_tile3_scx_boundary_full_refetch_next_tile = false;
-        self.clear_startup_visible_tile3_scx_boundary_old_pixel_window();
         self.fetch_x = self.bg_resume_fetch_pixel;
         self.next_fetch_pixel = self.bg_resume_fetch_pixel;
         self.post_alignment_fetch_restart_delay_dots = 0;
@@ -2868,98 +2088,6 @@ impl BgFetcherState {
         self.first_window_tile_after_activation = false;
         self.first_window_tile_leading_pixel_skip = 0;
         self.cgb_bg_attrs = None;
-    }
-
-    pub(super) fn mark_live_register_write_for_current_background_fetch(
-        &mut self,
-        register: PpuMode3LiveBackgroundRegister,
-        write_context: PpuMode3LiveRegisterWriteContext,
-        ly: u8,
-        window_tile_row: u8,
-        scy_routing: PpuMode3LiveScyWriteRouting,
-    ) {
-        if self.source == PpuBgFetcherSource::Window
-            && self.first_window_tile_after_activation
-            && matches!(register, PpuMode3LiveBackgroundRegister::Lcdc)
-            && write_context.bgwin_tilemap_select_changed(PpuBgFetcherSource::Window)
-        {
-            self.window_activation_first_pixel_previous_tilemap_select =
-                Some(write_context.previous_lcdc() & LCDC_WINDOW_TILE_MAP_BIT != 0);
-        }
-
-        if self.source == PpuBgFetcherSource::Window
-            && !self.first_window_tile_after_activation
-            && self.stage == PpuBgFetcherStage::TileIndex
-            && self.stage_dot == 0
-            && matches!(register, PpuMode3LiveBackgroundRegister::Lcdc)
-            && write_context.bgwin_tilemap_select_changed(PpuBgFetcherSource::Window)
-        {
-            self.same_cycle_window_tilemap_lcdc_hold = true;
-        }
-
-        if self.source == PpuBgFetcherSource::Window
-            && self.stage == PpuBgFetcherStage::TileIndex
-            && self.stage_dot == 1
-            && matches!(register, PpuMode3LiveBackgroundRegister::Lcdc)
-            && write_context.bg_window_tile_data_select_changed()
-            && window_tile_row >= 24
-            && write_context.previous_lcdc() & LCDC_BG_WINDOW_TILE_DATA_BIT != 0
-        {
-            self.dmg_lcdc4_previous_tiledata_select_on_next_low =
-                Some(BgTileDataSelect::Unsigned8000);
-        }
-
-        if self.source == PpuBgFetcherSource::Window
-            && matches!(register, PpuMode3LiveBackgroundRegister::Lcdc)
-            && write_context.bg_window_tile_data_select_changed()
-            && window_tile_row >= 24
-            && write_context.previous_lcdc() & LCDC_BG_WINDOW_TILE_DATA_BIT != 0
-            && write_context.current_lcdc() & LCDC_BG_WINDOW_TILE_DATA_BIT == 0
-        {
-            self.dmg_lcdc4_previous_tiledata_select_for_output_override =
-                Some(BgTileDataSelect::Unsigned8000);
-        }
-
-        if self.source == PpuBgFetcherSource::Window
-            && self.stage == PpuBgFetcherStage::TileDataLow
-            && self.stage_dot == 1
-            && matches!(register, PpuMode3LiveBackgroundRegister::Lcdc)
-            && write_context.bg_window_tile_data_select_changed()
-            && window_tile_row >= 24
-            && write_context.previous_lcdc() & LCDC_BG_WINDOW_TILE_DATA_BIT != 0
-        {
-            self.dmg_lcdc4_skip_window_current_low_glitch = true;
-        }
-
-        PpuMode3LiveBackgroundWriteEffects::for_current_background_fetch(
-            *self,
-            register,
-            write_context,
-            ly,
-            window_tile_row,
-            scy_routing,
-        )
-        .apply_to_fetcher(self);
-    }
-
-    pub(super) fn clear_startup_visible_tile3_scx_boundary_old_pixel_window(&mut self) {
-        self.startup_visible_tile3_scx_boundary_previous_scx = None;
-        self.startup_visible_tile3_scx_boundary_old_tail_start_pixel = BG_TILE_WIDTH;
-        self.startup_visible_tile3_scx_boundary_old_prefix_pixels = 0;
-    }
-
-    pub(super) fn arm_startup_visible_tile3_scx_boundary_old_prefix(
-        &mut self,
-        previous_scx: u8,
-        prefix_pixels: u8,
-    ) {
-        if prefix_pixels == 0 {
-            return;
-        }
-
-        self.startup_visible_tile3_scx_boundary_previous_scx = Some(previous_scx);
-        self.startup_visible_tile3_scx_boundary_old_tail_start_pixel = BG_TILE_WIDTH;
-        self.startup_visible_tile3_scx_boundary_old_prefix_pixels = prefix_pixels;
     }
 }
 
@@ -3085,19 +2213,6 @@ impl BgCachedSliceOrigin {
             slice => Self::StartupContinuation(slice),
         }
     }
-
-    pub(super) const fn startup_continuation_slice(self) -> BgStartupContinuationSlice {
-        match self {
-            Self::StartupContinuation(slice) => slice,
-            Self::Ordinary | Self::StartupAlignmentSeed | Self::StartupAlignmentFill => {
-                BgStartupContinuationSlice::None
-            }
-        }
-    }
-
-    pub(super) const fn visible_startup_continuation_slice(self) -> Option<BgVisibleStartupSlice> {
-        self.startup_continuation_slice().visible_slice()
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -3105,25 +2220,6 @@ pub(super) struct BgCachedSlice {
     pub(super) source: PpuBgFetcherSource,
     pub(super) origin: BgCachedSliceOrigin,
     pub(super) fetch_x: u16,
-    pub(super) dmg_lcdc3_tilemap_select_override: Option<bool>,
-    pub(super) dmg_lcdc4_tiledata_select_override: BgTileDataSelectOverride,
-    pub(super) dmg_lcdc4_previous_tiledata_select_for_output_override: Option<BgTileDataSelect>,
-    pub(super) window_activation_first_pixel_previous_tilemap_select: Option<bool>,
-    pub(super) same_cycle_live_tilemap_refetch_window_open: bool,
-    pub(super) startup_visible_tile3_scx_boundary_full_refetch_next_tile: bool,
-    pub(super) startup_visible_tile3_scx_boundary_next_tile_output_retarget_scx: Option<u8>,
-    pub(super) startup_visible_tile3_scx_boundary_previous_scx: Option<u8>,
-    pub(super) startup_visible_tile3_scx_boundary_old_tail_start_pixel: u8,
-    pub(super) startup_visible_tile3_scx_boundary_old_prefix_pixels: u8,
-    pub(super) needs_live_tilemap_refetch: bool,
-    pub(super) needs_live_tilemap_full_refetch: bool,
-    pub(super) needs_live_tile_data_refetch: bool,
-    pub(super) needs_live_tile_data_current_row_refetch: bool,
-    pub(super) needs_live_tile_low_current_row_refetch: bool,
-    pub(super) needs_live_tile_high_current_row_refetch: bool,
-    pub(super) needs_live_tile_data_unsigned_reuse: bool,
-    #[serde(default)]
-    pub(super) cgb_lcdc4_same_cycle_tile_high_override: Option<u8>,
     pub(super) tile_map_address: u16,
     pub(super) tile_data_address: u16,
     pub(super) tile_low_address: u16,
@@ -3140,33 +2236,6 @@ impl BgCachedSlice {
             source: fetcher.source,
             origin: fetcher.cached_origin,
             fetch_x: fetcher.fetch_x,
-            dmg_lcdc3_tilemap_select_override: None,
-            dmg_lcdc4_tiledata_select_override: PerPlane::new(None, None),
-            dmg_lcdc4_previous_tiledata_select_for_output_override: fetcher
-                .dmg_lcdc4_previous_tiledata_select_for_output_override,
-            window_activation_first_pixel_previous_tilemap_select: fetcher
-                .window_activation_first_pixel_previous_tilemap_select,
-            same_cycle_live_tilemap_refetch_window_open: false,
-            startup_visible_tile3_scx_boundary_full_refetch_next_tile: fetcher
-                .startup_visible_tile3_scx_boundary_full_refetch_next_tile,
-            startup_visible_tile3_scx_boundary_next_tile_output_retarget_scx: None,
-            startup_visible_tile3_scx_boundary_previous_scx: fetcher
-                .startup_visible_tile3_scx_boundary_previous_scx,
-            startup_visible_tile3_scx_boundary_old_tail_start_pixel: fetcher
-                .startup_visible_tile3_scx_boundary_old_tail_start_pixel,
-            startup_visible_tile3_scx_boundary_old_prefix_pixels: fetcher
-                .startup_visible_tile3_scx_boundary_old_prefix_pixels,
-            needs_live_tilemap_refetch: fetcher.needs_live_tilemap_refetch_on_push,
-            needs_live_tilemap_full_refetch: fetcher.needs_live_tilemap_full_refetch_on_push,
-            needs_live_tile_data_refetch: fetcher.needs_live_tile_data_refetch_on_push,
-            needs_live_tile_data_current_row_refetch: fetcher
-                .needs_live_tile_data_current_row_refetch_on_push,
-            needs_live_tile_low_current_row_refetch: fetcher
-                .needs_live_tile_low_current_row_refetch_on_push,
-            needs_live_tile_high_current_row_refetch: fetcher
-                .needs_live_tile_high_current_row_refetch_on_push,
-            needs_live_tile_data_unsigned_reuse: false,
-            cgb_lcdc4_same_cycle_tile_high_override: None,
             tile_map_address: fetcher.tile_map_address,
             tile_data_address: fetcher.tile_data_address,
             tile_low_address: fetcher.tile_low_address,
@@ -3181,52 +2250,6 @@ impl BgCachedSlice {
     pub(super) fn with_origin(mut self, origin: BgCachedSliceOrigin) -> Self {
         self.origin = origin;
         self
-    }
-
-    pub(super) fn latch_dmg_lcdc3_tilemap_select_override(&mut self, tilemap_select: bool) {
-        self.dmg_lcdc3_tilemap_select_override = Some(tilemap_select);
-        self.needs_live_tilemap_refetch = true;
-    }
-
-    pub(super) fn latch_dmg_lcdc4_tiledata_select_override(
-        &mut self,
-        override_select: BgTileDataSelectOverride,
-    ) {
-        if !matches!(
-            self.origin,
-            BgCachedSliceOrigin::StartupContinuation(
-                BgStartupContinuationSlice::VisibleTile2 | BgStartupContinuationSlice::VisibleTile3
-            )
-        ) || !self.is_background()
-        {
-            return;
-        }
-
-        self.dmg_lcdc4_tiledata_select_override = override_select;
-        if override_select.low.is_some() || override_select.high.is_some() {
-            self.needs_live_tile_data_refetch = true;
-        }
-    }
-
-    pub(super) const fn is_background(self) -> bool {
-        matches!(self.source, PpuBgFetcherSource::Background)
-    }
-
-    pub(super) const fn matches_background_startup_continuation_slice(
-        self,
-        slice: BgVisibleStartupSlice,
-    ) -> bool {
-        self.is_background()
-            && matches!(
-                (self.origin.visible_startup_continuation_slice(), slice),
-                (
-                    Some(BgVisibleStartupSlice::VisibleTile2),
-                    BgVisibleStartupSlice::VisibleTile2,
-                ) | (
-                    Some(BgVisibleStartupSlice::VisibleTile3),
-                    BgVisibleStartupSlice::VisibleTile3,
-                )
-            )
     }
 
     pub(super) const fn is_startup_alignment_seed(self) -> bool {
@@ -3253,165 +2276,6 @@ impl BgCachedSlice {
         match self.origin {
             BgCachedSliceOrigin::StartupAlignmentSeed => BgCachedSliceOrigin::StartupAlignmentFill,
             origin => origin,
-        }
-    }
-
-    pub(super) const fn startup_continuation_slice(self) -> BgStartupContinuationSlice {
-        self.origin.startup_continuation_slice()
-    }
-
-    pub(super) const fn visible_startup_continuation_slice(self) -> Option<BgVisibleStartupSlice> {
-        self.origin.visible_startup_continuation_slice()
-    }
-
-    pub(super) const fn is_second_or_third_visible_post_startup_push(self) -> bool {
-        matches!(
-            (self.startup_continuation_slice(), self.fetch_x),
-            (BgStartupContinuationSlice::VisibleTile2, x) if x == BG_TILE_WIDTH as u16
-        ) || matches!(
-            (self.startup_continuation_slice(), self.fetch_x),
-            (BgStartupContinuationSlice::VisibleTile3, x) if x == BG_TILE_WIDTH as u16 * 2
-        )
-    }
-
-    pub(super) fn mark_live_register_write_while_push_pending(
-        &mut self,
-        register: PpuMode3LiveBackgroundRegister,
-        write_context: PpuMode3LiveRegisterWriteContext,
-        entry_delay_active: bool,
-        ly: u8,
-        scy_routing: PpuMode3LiveScyWriteRouting,
-    ) {
-        if matches!(register, PpuMode3LiveBackgroundRegister::Lcdc) {
-            self.latch_window_activation_previous_tilemap_select_if_unset(write_context);
-        }
-        PpuMode3LiveBackgroundWriteEffects::for_push_pending_slice(
-            *self,
-            register,
-            write_context,
-            entry_delay_active,
-            ly,
-            scy_routing,
-        )
-        .apply_to_cached_slice(self);
-    }
-
-    pub(super) fn mark_live_register_write_while_fill_pending(
-        &mut self,
-        register: PpuMode3LiveBackgroundRegister,
-        write_context: PpuMode3LiveRegisterWriteContext,
-        includes_real_tile_pixels: bool,
-        startup_dummy_pixels: u8,
-        ly: u8,
-        scy_routing: PpuMode3LiveScyWriteRouting,
-    ) {
-        if matches!(register, PpuMode3LiveBackgroundRegister::Lcdc) {
-            self.latch_window_activation_previous_tilemap_select_if_unset(write_context);
-        }
-        PpuMode3LiveBackgroundWriteEffects::for_fill_pending_slice(
-            *self,
-            register,
-            write_context,
-            includes_real_tile_pixels,
-            startup_dummy_pixels,
-            ly,
-            scy_routing,
-        )
-        .apply_to_cached_slice(self);
-    }
-
-    pub(super) fn mark_live_lcdc3_write_while_fifo_visible(
-        &mut self,
-        write_context: PpuMode3LiveRegisterWriteContext,
-    ) {
-        self.latch_window_activation_previous_tilemap_select_if_unset(write_context);
-        PpuMode3LiveBackgroundWriteEffects::for_visible_fifo_slice(*self, write_context)
-            .apply_to_cached_slice(self);
-    }
-
-    fn latch_window_activation_previous_tilemap_select_if_unset(
-        &mut self,
-        write_context: PpuMode3LiveRegisterWriteContext,
-    ) {
-        if self.source != PpuBgFetcherSource::Window
-            || self.fetch_x != 0
-            || self
-                .window_activation_first_pixel_previous_tilemap_select
-                .is_some()
-            || !write_context.bgwin_tilemap_select_changed(PpuBgFetcherSource::Window)
-        {
-            return;
-        }
-
-        self.window_activation_first_pixel_previous_tilemap_select =
-            Some(write_context.previous_lcdc() & LCDC_WINDOW_TILE_MAP_BIT != 0);
-    }
-
-    fn force_window_activation_previous_tilemap_select(&mut self, previous_tilemap_select: bool) {
-        if self.source != PpuBgFetcherSource::Window
-            || self.fetch_x > BG_TILE_WIDTH as u16 * 2
-            || self
-                .window_activation_first_pixel_previous_tilemap_select
-                .is_some()
-        {
-            return;
-        }
-
-        self.window_activation_first_pixel_previous_tilemap_select = Some(previous_tilemap_select);
-    }
-
-    fn force_dmg_lcdc4_previous_tiledata_select_for_output_override_up_to(
-        &mut self,
-        previous_select: BgTileDataSelect,
-        max_fetch_x: u16,
-    ) {
-        if self.source != PpuBgFetcherSource::Window
-            || self.fetch_x > max_fetch_x
-            || self
-                .dmg_lcdc4_previous_tiledata_select_for_output_override
-                .is_some()
-        {
-            return;
-        }
-
-        self.dmg_lcdc4_previous_tiledata_select_for_output_override = Some(previous_select);
-    }
-
-    pub(super) fn arm_startup_visible_tile3_scx_boundary_old_tail(
-        &mut self,
-        previous_scx: u8,
-        current_scx: u8,
-    ) {
-        let tail_pixels = startup_visible_tile3_scx_boundary_old_tail_pixels(current_scx);
-        if tail_pixels == 0 {
-            return;
-        }
-
-        self.startup_visible_tile3_scx_boundary_previous_scx = Some(previous_scx);
-        self.startup_visible_tile3_scx_boundary_old_tail_start_pixel = BG_TILE_WIDTH - tail_pixels;
-        self.startup_visible_tile3_scx_boundary_old_prefix_pixels = 0;
-    }
-
-    pub(super) fn arm_startup_visible_tile3_scx_boundary_next_tile_output_retarget(
-        &mut self,
-        scx: u8,
-    ) {
-        self.startup_visible_tile3_scx_boundary_next_tile_output_retarget_scx = Some(scx);
-    }
-
-    pub(super) fn preserve_old_startup_visible_tile3_scx_boundary_pixel(
-        self,
-        pixel_index: u8,
-    ) -> Option<u8> {
-        let previous_scx = self.startup_visible_tile3_scx_boundary_previous_scx?;
-        let preserve_old_tail =
-            pixel_index >= self.startup_visible_tile3_scx_boundary_old_tail_start_pixel;
-        let preserve_old_prefix =
-            pixel_index < self.startup_visible_tile3_scx_boundary_old_prefix_pixels;
-        if preserve_old_tail || preserve_old_prefix {
-            Some(previous_scx)
-        } else {
-            None
         }
     }
 }
@@ -3466,185 +2330,6 @@ impl BgOutputPixel {
             color,
             cgb_bg_attrs,
         }
-    }
-}
-
-pub(super) fn recompute_live_background_cached_slice(
-    mut cached: BgCachedSlice,
-    vram: &VramBusView<'_>,
-    context: PpuMode3LiveBackgroundRefetchContext,
-) -> Option<BgCachedSlice> {
-    if !cached.needs_live_tilemap_refetch
-        && !cached.needs_live_tilemap_full_refetch
-        && !cached.needs_live_tile_data_refetch
-        && !cached.needs_live_tile_data_current_row_refetch
-        && !cached.needs_live_tile_low_current_row_refetch
-        && !cached.needs_live_tile_high_current_row_refetch
-        && !cached.needs_live_tile_data_unsigned_reuse
-    {
-        return None;
-    }
-
-    let registers = context.registers();
-    let mut tile_map_address = cached.tile_map_address;
-    let mut tile_index = cached.tile_index;
-    let mut cgb_bg_attrs = cached.cgb_bg_attrs;
-    if cached.needs_live_tilemap_refetch {
-        let tilemap_select_override = cached.dmg_lcdc3_tilemap_select_override;
-        let full_refetch_fetch_x =
-            if cached.startup_visible_tile3_scx_boundary_full_refetch_next_tile {
-                cached.fetch_x + BG_TILE_WIDTH as u16
-            } else {
-                cached.fetch_x
-            };
-        tile_map_address = if cached.needs_live_tilemap_full_refetch {
-            match cached.source {
-                PpuBgFetcherSource::Background => PpuMode3BackgroundFetchContext::new(
-                    registers,
-                    registers,
-                    full_refetch_fetch_x,
-                    context.ly(),
-                )
-                .tile_index_address(),
-                PpuBgFetcherSource::Window => {
-                    let tile_map_offset = cached.tile_map_address & 0x03FF;
-                    let tile_map_base = if registers.lcdc & LCDC_WINDOW_TILE_MAP_BIT != 0 {
-                        0x1C00
-                    } else {
-                        0x1800
-                    };
-                    tile_map_base | tile_map_offset
-                }
-            }
-        } else {
-            let tile_map_offset = cached.tile_map_address & 0x03FF;
-            let tile_map_base = match cached.source {
-                PpuBgFetcherSource::Background => {
-                    if tilemap_select_override.unwrap_or(registers.lcdc & LCDC_BG_TILE_MAP_BIT != 0)
-                    {
-                        0x1C00
-                    } else {
-                        0x1800
-                    }
-                }
-                PpuBgFetcherSource::Window => {
-                    if registers.lcdc & LCDC_WINDOW_TILE_MAP_BIT != 0 {
-                        0x1C00
-                    } else {
-                        0x1800
-                    }
-                }
-            };
-            tile_map_base | tile_map_offset
-        };
-        tile_index = vram.read(tile_map_address as usize).unwrap_or(0);
-        if cgb_bg_attrs.is_some() {
-            cgb_bg_attrs = Some(CgbBgTileAttributes::new(
-                vram.read_bank(CGB_BG_ATTR_BANK, tile_map_address as usize)
-                    .unwrap_or(0),
-            ));
-        }
-    }
-
-    let attributes = cgb_bg_attrs.unwrap_or_default();
-    let cached_tile_low_address = cached_tile_low_address(cached);
-    let cached_tile_high_address = cached_tile_high_address(cached);
-    let current_tile_row = match cached.source {
-        PpuBgFetcherSource::Background => context.current_scanline_tile_row(),
-        PpuBgFetcherSource::Window => context.current_window_tile_row(),
-    };
-    let tile_low_row = if cached.needs_live_tile_data_current_row_refetch
-        || cached.needs_live_tile_low_current_row_refetch
-    {
-        cgb_bg_effective_tile_row(current_tile_row, attributes)
-    } else {
-        bg_tile_data_address_row(cached_tile_low_address)
-    };
-    let tile_high_row = if cached.needs_live_tile_data_current_row_refetch
-        || cached.needs_live_tile_high_current_row_refetch
-    {
-        cgb_bg_effective_tile_row(current_tile_row, attributes)
-    } else {
-        bg_tile_data_address_row(cached_tile_high_address)
-    };
-    let tile_low_lcdc = if let Some(select) = cached.dmg_lcdc4_tiledata_select_override.low {
-        select.apply_to_lcdc(registers.lcdc)
-    } else {
-        registers.lcdc
-    };
-    let tile_high_lcdc = if let Some(select) = cached.dmg_lcdc4_tiledata_select_override.high {
-        select.apply_to_lcdc(registers.lcdc)
-    } else {
-        registers.lcdc
-    };
-    let tile_low_address =
-        bg_tile_data_base(tile_low_lcdc, tile_index) + tile_low_row * TILE_ROW_BYTES;
-    let tile_high_address =
-        bg_tile_data_base(tile_high_lcdc, tile_index) + tile_high_row * TILE_ROW_BYTES + 1;
-    let (tile_low, mut tile_high) =
-        if cached.needs_live_tile_data_unsigned_reuse && !cached.needs_live_tilemap_refetch {
-            (
-                context.last_unsigned_tile_data_low_fetch(),
-                context.last_unsigned_tile_data_high_fetch(),
-            )
-        } else {
-            (
-                vram.read_bank(attributes.tile_vram_bank(), tile_low_address as usize)
-                    .unwrap_or(0),
-                vram.read_bank(attributes.tile_vram_bank(), tile_high_address as usize)
-                    .unwrap_or(0),
-            )
-        };
-    if let Some(tile_high_override) = cached.cgb_lcdc4_same_cycle_tile_high_override {
-        tile_high = tile_high_override;
-    }
-
-    cached.tile_map_address = tile_map_address;
-    cached.tile_data_address = tile_high_address;
-    cached.tile_low_address = tile_low_address;
-    cached.tile_high_address = tile_high_address;
-    cached.tile_index = tile_index;
-    cached.cgb_bg_attrs = cgb_bg_attrs;
-    cached.tile_low = tile_low;
-    cached.tile_high = tile_high;
-    cached.startup_visible_tile3_scx_boundary_full_refetch_next_tile = false;
-    cached.needs_live_tilemap_refetch = false;
-    cached.needs_live_tilemap_full_refetch = false;
-    cached.needs_live_tile_data_refetch = false;
-    cached.needs_live_tile_data_current_row_refetch = false;
-    cached.needs_live_tile_low_current_row_refetch = false;
-    cached.needs_live_tile_high_current_row_refetch = false;
-    cached.needs_live_tile_data_unsigned_reuse = false;
-    cached.cgb_lcdc4_same_cycle_tile_high_override = None;
-    cached.dmg_lcdc3_tilemap_select_override = None;
-    cached.dmg_lcdc4_tiledata_select_override = PerPlane::new(None, None);
-    Some(cached)
-}
-
-const fn bg_tile_data_address_row(address: u16) -> u16 {
-    (address & (TILE_BYTES - 1)) / TILE_ROW_BYTES
-}
-
-const fn cached_tile_low_address(cached: BgCachedSlice) -> u16 {
-    if cached.tile_low_address == 0 && cached.tile_data_address != 0 {
-        cached.tile_data_address & !1
-    } else {
-        cached.tile_low_address
-    }
-}
-
-const fn cached_tile_high_address(cached: BgCachedSlice) -> u16 {
-    if cached.tile_high_address == 0 && cached.tile_data_address != 0 {
-        cached.tile_data_address | 1
-    } else {
-        cached.tile_high_address
-    }
-}
-
-const fn startup_visible_tile3_scx_boundary_old_tail_pixels(scx: u8) -> u8 {
-    match scx & 0x07 {
-        0 => 0,
-        low_bits => low_bits.saturating_sub(1),
     }
 }
 
@@ -3781,8 +2466,6 @@ pub(super) struct StatState {
     #[serde(default)]
     pub(super) dot0_lyc_stat_irq_edge_pending: bool,
     #[serde(default)]
-    pub(super) dmg_stat_write_quirk_blocks_line153_lyc0: bool,
-    #[serde(default)]
     pub(super) lyc_compare_latch: bool,
 }
 
@@ -3840,8 +2523,6 @@ impl ObjPipelineState {
         self.fetch.latched_obj_height = latched_obj_height;
         self.fetch.resolved_tile_index = None;
         self.fetch.resolved_tile_row = None;
-        self.fetch.cancelled = false;
-        self.fetch.count_terminal_push_dot = false;
         self.fetch.tile_low = 0;
         self.fetch.tile_high = 0;
     }
@@ -3935,8 +2616,6 @@ pub(super) struct ObjFetchState {
     pub(super) latched_obj_height: u8,
     pub(super) resolved_tile_index: Option<u8>,
     pub(super) resolved_tile_row: Option<u8>,
-    pub(super) cancelled: bool,
-    pub(super) count_terminal_push_dot: bool,
     pub(super) tile_low: u8,
     pub(super) tile_high: u8,
 }

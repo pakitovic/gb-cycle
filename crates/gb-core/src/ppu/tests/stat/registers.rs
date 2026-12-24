@@ -440,10 +440,11 @@ fn dmg_lcd_restart_nonzero_stat_write_does_not_spuriously_request_before_lyc1() 
     );
 }
 
+/// The daid `ppu_scanline_bgp` ROM writes `STAT` once in VBlank and then needs the line `153` interrupt on every frame.
 #[test]
-fn dmg_vblank_stat_write_quirk_blocks_the_repeated_line153_lyc0_source() {
-    let mut blocked = PpuTestRig::dmg();
-    blocked.apply_startup_state(PpuStartupState {
+fn dmg_vblank_stat_write_quirk_keeps_the_line153_lyc0_source() {
+    let mut ppu = PpuTestRig::dmg();
+    ppu.apply_startup_state(PpuStartupState {
         lcdc: 0x80,
         stat: 0x00,
         scy: 0x00,
@@ -455,47 +456,24 @@ fn dmg_vblank_stat_write_quirk_blocks_the_repeated_line153_lyc0_source() {
         wx: 0x00,
         obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
     });
-    blocked.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
-    blocked.blank_frame_active = false;
-    blocked.startup_mode_latch = None;
-    blocked.line_dot = 8;
-    blocked.write_register(0xFF41, STAT_LYC_INTERRUPT_ENABLE_BIT);
+    ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
+    ppu.blank_frame_active = false;
+    ppu.startup_mode_latch = None;
+    ppu.line_dot = 8;
+    ppu.write_register(0xFF41, STAT_LYC_INTERRUPT_ENABLE_BIT);
     assert_eq!(
-        drain_ppu_interrupts(&mut blocked),
+        drain_ppu_interrupts(&mut ppu),
         vec![InterruptSource::LcdStat]
     );
 
-    blocked.stat_state.irq_line = false;
-    blocked.ly = TOTAL_SCANLINES - 1;
-    blocked.line_dot = LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT;
-    blocked.refresh_stat_irq_line(false);
+    ppu.stat_state.irq_line = false;
+    ppu.ly = TOTAL_SCANLINES - 1;
+    ppu.line_dot = LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT;
+    ppu.refresh_stat_irq_line(false);
 
-    assert!(!blocked.snapshot().stat_irq_line);
-    assert!(drain_ppu_interrupts(&mut blocked).is_empty());
-
-    let mut ordinary = PpuTestRig::dmg();
-    ordinary.apply_startup_state(PpuStartupState {
-        lcdc: 0x80,
-        stat: STAT_LYC_INTERRUPT_ENABLE_BIT,
-        scy: 0x00,
-        scx: 0x00,
-        ly: TOTAL_SCANLINES - 1,
-        lyc: 0x00,
-        bgp: 0x00,
-        wy: 0x00,
-        wx: 0x00,
-        obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
-    });
-    ordinary.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
-    ordinary.blank_frame_active = false;
-    ordinary.startup_mode_latch = None;
-    ordinary.stat_state.irq_line = false;
-    ordinary.line_dot = LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT;
-    ordinary.refresh_stat_irq_line(false);
-
-    assert!(ordinary.snapshot().stat_irq_line);
+    assert!(ppu.snapshot().stat_irq_line);
     assert_eq!(
-        drain_ppu_interrupts(&mut ordinary),
+        drain_ppu_interrupts(&mut ppu),
         vec![InterruptSource::LcdStat]
     );
 }
@@ -535,6 +513,36 @@ fn dmg_lcd_restart_line1_cpu_stat_read_delays_lyc_coincidence_publication() {
         ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x04,
         0x04
     );
+}
+
+/// Gambatte `lyc0_late_m2enable_lycdisable_2` and `_3`.
+#[test]
+fn dmg_stat_write_from_lyc_to_mode2_requests_only_on_the_first_dot_of_line0() {
+    for (line_dot, expected) in [(0, vec![InterruptSource::LcdStat]), (4, vec![])] {
+        let mut ppu = PpuTestRig::dmg();
+        ppu.apply_startup_state(PpuStartupState {
+            lcdc: 0x80,
+            stat: STAT_LYC_INTERRUPT_ENABLE_BIT,
+            scy: 0x00,
+            scx: 0x00,
+            ly: 0,
+            lyc: 0x00,
+            bgp: 0x00,
+            wy: 0x00,
+            wx: 0x00,
+            obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
+        });
+        ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
+        ppu.blank_frame_active = false;
+        ppu.startup_mode_latch = None;
+        ppu.line_dot = line_dot;
+        ppu.stat_state.irq_line = true;
+        drain_ppu_interrupts(&mut ppu);
+
+        ppu.write_register(0xFF41, STAT_MODE2_INTERRUPT_ENABLE_BIT);
+
+        assert_eq!(drain_ppu_interrupts(&mut ppu), expected, "dot {line_dot}");
+    }
 }
 
 #[test]

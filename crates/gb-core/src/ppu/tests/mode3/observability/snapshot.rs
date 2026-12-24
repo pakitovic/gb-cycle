@@ -16,7 +16,6 @@ fn visible_fifo_sideband_keeps_full_cached_slice_metadata_for_future_closure_wor
             tile_index: 3,
             tile_low: 0x12,
             tile_high: 0x34,
-            same_cycle_live_tilemap_refetch_window_open: true,
             ..BgCachedSlice::default()
         });
 
@@ -34,7 +33,6 @@ fn visible_fifo_sideband_keeps_full_cached_slice_metadata_for_future_closure_wor
     assert_eq!(cached.cached.tile_map_address, 0x1802);
     assert_eq!(cached.cached.tile_data_address, 0x0001);
     assert_eq!(cached.cached.tile_index, 3);
-    assert!(cached.cached.same_cycle_live_tilemap_refetch_window_open);
     assert_eq!(cached.pixel_index, 3);
 }
 
@@ -55,8 +53,6 @@ fn snapshot_exports_visible_fifo_cached_slice_metadata() {
                 tile_map_address: 0x1802,
                 tile_data_address: 0x0001,
                 tile_index: 3,
-                same_cycle_live_tilemap_refetch_window_open: true,
-                needs_live_tilemap_refetch: true,
                 tile_low: 0x12,
                 tile_high: 0x34,
                 ..BgCachedSlice::default()
@@ -75,8 +71,6 @@ fn snapshot_exports_visible_fifo_cached_slice_metadata() {
     );
     assert_eq!(cached.fetch_x, BG_TILE_WIDTH as u16 * 2);
     assert_eq!(cached.pixel_index, 5);
-    assert!(cached.same_cycle_live_tilemap_refetch_window_open);
-    assert!(cached.needs_live_tilemap_refetch);
     assert_eq!(cached.tile_map_address, 0x1802);
     assert_eq!(cached.tile_data_address, 0x0001);
     assert_eq!(cached.tile_index, 3);

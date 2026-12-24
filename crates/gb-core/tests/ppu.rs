@@ -567,7 +567,7 @@ fn live_machine_obj_fetch_stretches_mode3_and_keeps_vram_blocked_until_hblank() 
 }
 
 #[test]
-fn disabling_lcdc1_during_live_object_fetch_keeps_the_timing_cost_but_drops_pixels() {
+fn disabling_lcdc1_during_live_object_fetch_aborts_the_fetch_and_drops_pixels() {
     fn run_case(disable_obj_during_fetch: bool) -> PpuSnapshot {
         let mut machine = Machine::new(
             MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
@@ -612,7 +612,7 @@ fn disabling_lcdc1_during_live_object_fetch_keeps_the_timing_cost_but_drops_pixe
     let enabled = run_case(false);
     let disabled = run_case(true);
 
-    assert_eq!(disabled.mode0_start_dot, enabled.mode0_start_dot);
+    assert!(disabled.mode0_start_dot < enabled.mode0_start_dot);
     assert_ne!(enabled.current_scanline_pixels[0], 0);
     assert_eq!(&disabled.current_scanline_pixels[..8], &[0; 8]);
 }

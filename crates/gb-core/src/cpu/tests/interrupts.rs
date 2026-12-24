@@ -683,7 +683,7 @@ fn chained_ei_still_accepts_a_pending_interrupt_after_the_second_instruction() {
 }
 
 #[test]
-fn interrupt_rerequest_from_the_same_source_remains_pending_after_service() {
+fn interrupt_rerequest_from_the_same_source_is_lost_during_the_dispatch_and_kept_after_it() {
     let mut cpu = CpuCore::new(ConsoleModel::GameBoy);
     let mut bus = Bus::new(ConsoleModel::GameBoy);
     let mut cartridge = build_test_cartridge(&[]);
@@ -707,11 +707,15 @@ fn interrupt_rerequest_from_the_same_source_remains_pending_after_service() {
     tick_cpu_n_with_interrupts(&mut cpu, &mut bus, &mut cartridge, &mut interrupts, 8);
 
     assert_eq!(cpu.registers().pc, 0x0050);
-    assert_eq!(interrupts.read_if(), 0xE4);
+    assert_eq!(interrupts.read_if(), 0xE0);
     assert_eq!(
         cpu.execution_state(),
         CpuExecutionState::FetchOpcode { t_cycle: 0 }
     );
+
+    interrupts.request(InterruptSource::Timer);
+    tick_cpu_n_with_interrupts(&mut cpu, &mut bus, &mut cartridge, &mut interrupts, 4);
+    assert_eq!(interrupts.read_if(), 0xE4);
 }
 
 #[test]

@@ -49,17 +49,6 @@ impl PpuMode3RegisterLatches {
         }
     }
 
-    pub(in crate::ppu) const fn window_fetch_registers(
-        self,
-        use_pipeline_snapshot: bool,
-    ) -> PpuVisibleRegisters {
-        if use_pipeline_snapshot {
-            self.pipeline
-        } else {
-            self.visible
-        }
-    }
-
     pub(in crate::ppu) const fn mode3_start_scx(self) -> u8 {
         self.visible.scx
     }
@@ -78,26 +67,6 @@ impl PpuMode3RegisterLatches {
         } else {
             self.pipeline.lcdc
         }
-    }
-
-    pub(in crate::ppu) const fn pixel_pipeline_bgp(
-        self,
-        console_model: ConsoleModel,
-        output_override: Option<u8>,
-        bg_visible_hold_override: Option<u8>,
-    ) -> u8 {
-        if !console_model.is_dmg_family() {
-            return self.visible.bgp;
-        }
-
-        if let Some(override_palette) = output_override {
-            return override_palette;
-        }
-        if let Some(override_palette) = bg_visible_hold_override {
-            return override_palette;
-        }
-
-        self.visible.bgp | self.pipeline.bgp
     }
 
     pub(in crate::ppu) const fn pixel_transfer_bg_enabled(
@@ -143,109 +112,12 @@ impl PpuMode3LiveRegisterWriteContext {
         (self.previous.lcdc ^ self.current.lcdc) & mask != 0
     }
 
-    pub(in crate::ppu) const fn bg_tilemap_select_changed(self) -> bool {
-        self.lcdc_changed(LCDC_BG_TILE_MAP_BIT)
-    }
-
-    pub(in crate::ppu) const fn bgwin_tilemap_select_changed(
-        self,
-        source: PpuBgFetcherSource,
-    ) -> bool {
-        self.lcdc_changed(match source {
-            PpuBgFetcherSource::Background => LCDC_BG_TILE_MAP_BIT,
-            PpuBgFetcherSource::Window => LCDC_WINDOW_TILE_MAP_BIT,
-        })
-    }
-
-    pub(in crate::ppu) const fn bg_window_tile_data_select_changed(self) -> bool {
-        self.lcdc_changed(LCDC_BG_WINDOW_TILE_DATA_BIT)
-    }
-
-    pub(in crate::ppu) const fn bg_scx_tilemap_column_changed(self) -> bool {
-        (self.previous.scx >> 3) != (self.current.scx >> 3)
-    }
-
-    pub(in crate::ppu) const fn bg_scy_tilemap_row_changed(self, ly: u8) -> bool {
-        (self.previous.scy.wrapping_add(ly) >> 3) != (self.current.scy.wrapping_add(ly) >> 3)
-    }
-
-    pub(in crate::ppu) const fn bg_scy_tile_data_row_changed(self, ly: u8) -> bool {
-        (self.previous.scy.wrapping_add(ly) & (BG_TILE_WIDTH - 1))
-            != (self.current.scy.wrapping_add(ly) & (BG_TILE_WIDTH - 1))
-    }
-
-    pub(in crate::ppu) const fn without_window_tilemap_change(mut self) -> Self {
-        self.previous.lcdc = (self.previous.lcdc & !LCDC_WINDOW_TILE_MAP_BIT)
-            | (self.current.lcdc & LCDC_WINDOW_TILE_MAP_BIT);
-        self
-    }
-
     pub(in crate::ppu) const fn current_lcdc(self) -> u8 {
         self.current.lcdc
     }
 
     pub(in crate::ppu) const fn previous_lcdc(self) -> u8 {
         self.previous.lcdc
-    }
-
-    pub(in crate::ppu) const fn current_scy_tile_data_row(self, ly: u8) -> u16 {
-        (self.current.scy.wrapping_add(ly) % BG_TILE_WIDTH) as u16
-    }
-
-    pub(in crate::ppu) const fn current_bg_tile_index_address(self, fetch_x: u16, ly: u8) -> u16 {
-        PpuMode3BackgroundFetchContext::new(self.current, self.current, fetch_x, ly)
-            .tile_index_address()
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub(in crate::ppu) struct PpuMode3LiveBackgroundRefetchContext {
-    registers: PpuVisibleRegisters,
-    ly: u8,
-    window_line_counter: u8,
-    last_unsigned_tile_data_low_fetch: u8,
-    last_unsigned_tile_data_high_fetch: u8,
-}
-
-impl PpuMode3LiveBackgroundRefetchContext {
-    pub(in crate::ppu) const fn new(
-        registers: PpuVisibleRegisters,
-        ly: u8,
-        window_line_counter: u8,
-        last_unsigned_tile_data_low_fetch: u8,
-        last_unsigned_tile_data_high_fetch: u8,
-    ) -> Self {
-        Self {
-            registers,
-            ly,
-            window_line_counter,
-            last_unsigned_tile_data_low_fetch,
-            last_unsigned_tile_data_high_fetch,
-        }
-    }
-
-    pub(in crate::ppu) const fn registers(self) -> PpuVisibleRegisters {
-        self.registers
-    }
-
-    pub(in crate::ppu) const fn ly(self) -> u8 {
-        self.ly
-    }
-
-    pub(in crate::ppu) const fn current_scanline_tile_row(self) -> u16 {
-        (self.registers.scy.wrapping_add(self.ly) % BG_TILE_WIDTH) as u16
-    }
-
-    pub(in crate::ppu) const fn current_window_tile_row(self) -> u16 {
-        (self.window_line_counter % BG_TILE_WIDTH) as u16
-    }
-
-    pub(in crate::ppu) const fn last_unsigned_tile_data_low_fetch(self) -> u8 {
-        self.last_unsigned_tile_data_low_fetch
-    }
-
-    pub(in crate::ppu) const fn last_unsigned_tile_data_high_fetch(self) -> u8 {
-        self.last_unsigned_tile_data_high_fetch
     }
 }
 
@@ -306,10 +178,6 @@ impl PpuMode3BackgroundFetchContext {
         let tile_data_base = bg_tile_data_base(self.tiledata_registers.lcdc, tile_index);
         tile_data_base + tile_row * TILE_ROW_BYTES + plane
     }
-
-    pub(in crate::ppu) const fn uses_unsigned_tile_data(self) -> bool {
-        self.tiledata_registers.lcdc & LCDC_BG_WINDOW_TILE_DATA_BIT != 0
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -360,10 +228,6 @@ impl PpuMode3WindowFetchContext {
     ) -> u16 {
         let tile_data_base = bg_tile_data_base(self.registers.lcdc, tile_index);
         tile_data_base + tile_row * TILE_ROW_BYTES + plane
-    }
-
-    pub(in crate::ppu) const fn uses_unsigned_tile_data(self) -> bool {
-        self.registers.lcdc & LCDC_BG_WINDOW_TILE_DATA_BIT != 0
     }
 }
 

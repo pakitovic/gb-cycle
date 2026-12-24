@@ -2,31 +2,7 @@ use super::*;
 
 impl Ppu {
     pub(in crate::ppu) fn pixel_pipeline_bgp(&self) -> u8 {
-        let latches = self.mode3_register_latches();
-        if self.console_model.is_cgb_family() || !self.uses_dmg_palette_live_write_model() {
-            return latches.visible().bgp;
-        }
-
-        if let Some(override_palette) = self
-            .runtime
-            .panel
-            .dmg_panel_live_write_state
-            .bgp_cpu_commit
-            .output_palette_override
-        {
-            return override_palette;
-        }
-        if let Some(override_palette) = self
-            .runtime
-            .panel
-            .dmg_panel_live_write_state
-            .bgp_cpu_commit
-            .bg_visible_hold_palette_override
-        {
-            return override_palette;
-        }
-
-        latches.visible().bgp | latches.pipeline().bgp
+        self.mode3_register_latches().visible().bgp
     }
 
     pub(in crate::ppu) fn pixel_transfer_bg_enabled(&self) -> bool {
@@ -54,139 +30,6 @@ impl Ppu {
                 .unwrap_or(bg_enabled)
         } else {
             bg_enabled
-        }
-    }
-
-    pub(in crate::ppu) fn apply_dmg_lcdc3_live_bg_tilemap_write(
-        &mut self,
-        write_context: PpuMode3LiveRegisterWriteContext,
-    ) {
-        if !self.console_model.is_dmg_family() || !write_context.lcdc_changed(LCDC_BG_TILE_MAP_BIT)
-        {
-            return;
-        }
-
-        let write_index = self
-            .runtime
-            .bg_pipeline_state
-            .take_next_dmg_lcdc3_current_line_bg_tilemap_write_index();
-
-        let Some(policy) = self.dmg_single_selected_sprite_phase_policy() else {
-            return;
-        };
-
-        let current_bg_tilemap_select = write_context.current_lcdc() & LCDC_BG_TILE_MAP_BIT != 0;
-        let phase_table = policy.observed_lcdc3_phase_table();
-        let Some(decision) =
-            phase_table.live_write_decision(write_index, current_bg_tilemap_select)
-        else {
-            return;
-        };
-        if decision.clear_visible_tile2_live_refetch {
-            self.runtime
-                .bg_pipeline_state
-                .clear_dmg_lcdc3_startup_visible_tile2_live_refetch();
-        }
-
-        if let Some(tilemap_override) = decision.tilemap_override {
-            self.runtime
-                .bg_pipeline_state
-                .latch_dmg_lcdc3_startup_continuation_tilemap_select_override(
-                    tilemap_override.tilemap_select,
-                    tilemap_override.applies_to_visible_tile2,
-                    tilemap_override.applies_to_visible_tile3,
-                );
-        }
-    }
-
-    pub(in crate::ppu) fn apply_dmg_lcdc4_live_bg_tiledata_write(
-        &mut self,
-        write_context: PpuMode3LiveRegisterWriteContext,
-    ) {
-        if !self.console_model.is_dmg_family()
-            || !write_context.lcdc_changed(LCDC_BG_WINDOW_TILE_DATA_BIT)
-        {
-            return;
-        }
-
-        if write_context.previous_lcdc() & LCDC_BG_WINDOW_TILE_DATA_BIT != 0
-            && write_context.current_lcdc() & LCDC_BG_WINDOW_TILE_DATA_BIT == 0
-            && self.current_window_line_counter() >= 24
-        {
-            self.runtime
-                .bg_pipeline_state
-                .apply_dmg_lcdc4_output_override_to_window_seam_slices(
-                    BgTileDataSelect::Unsigned8000,
-                );
-            self.runtime.panel.pending_dmg_window_lcdc4_output_repaint =
-                Some(BgTileDataSelect::Unsigned8000);
-        }
-
-        let Some(policy) = self.dmg_single_selected_sprite_phase_policy() else {
-            return;
-        };
-
-        let target_select = if write_context.current_lcdc() & LCDC_BG_WINDOW_TILE_DATA_BIT != 0 {
-            BgTileDataSelect::Unsigned8000
-        } else {
-            BgTileDataSelect::Signed8800
-        };
-
-        let phase_table = policy.observed_lcdc4_phase_table();
-        let Some(override_decision) = phase_table.startup_override_for_target_select(target_select)
-        else {
-            return;
-        };
-
-        self.runtime
-            .bg_pipeline_state
-            .latch_and_apply_dmg_lcdc4_startup_tiledata_select_override(
-                override_decision.slice,
-                override_decision.override_select,
-            );
-    }
-
-    /// Models the coarse CGB-C-era `LCDC.4` same-T-cycle tile-data glitch.
-    ///
-    /// When the tile-data selector changes on the same T-cycle as a BG/window
-    /// bitplane read, hardware research reports revision-specific CGB behavior
-    /// that can substitute stale or non-VRAM data for the bitplane byte. The
-    /// current product-level `GameBoyColor` model keeps the `cgb-acid-hell`
-    /// closure seam explicit and model-gated by substituting the current tile
-    /// index until revision-specific CGB models split the set/reset cases.
-    pub(in crate::ppu) fn apply_cgb_lcdc4_same_cycle_tiledata_glitch(
-        &mut self,
-        write_context: PpuMode3LiveRegisterWriteContext,
-    ) {
-        if !self.is_cgb_native_mode() || !write_context.lcdc_changed(LCDC_BG_WINDOW_TILE_DATA_BIT) {
-            return;
-        }
-
-        match (
-            self.bg_pipeline_state.fetcher.stage,
-            self.bg_pipeline_state.fetcher.stage_dot,
-        ) {
-            (PpuBgFetcherStage::TileDataLow, 1) => {
-                let tile_index = self.bg_pipeline_state.fetcher.tile_index;
-                self.bg_pipeline_state.fetcher.tile_low = tile_index;
-            }
-            (PpuBgFetcherStage::TileDataHigh, 1) | (PpuBgFetcherStage::Push, 0) => {
-                let tile_index = self.bg_pipeline_state.fetcher.tile_index;
-                self.bg_pipeline_state.fetcher.tile_high = tile_index;
-
-                if self.bg_pipeline_state.push.pending
-                    && self.bg_pipeline_state.push.cached.source
-                        == self.bg_pipeline_state.fetcher.source
-                    && self.bg_pipeline_state.push.cached.fetch_x
-                        == self.bg_pipeline_state.fetcher.fetch_x
-                    && self.bg_pipeline_state.push.cached.tile_index == tile_index
-                {
-                    let cached = &mut self.bg_pipeline_state.push.cached;
-                    cached.tile_high = tile_index;
-                    cached.cgb_lcdc4_same_cycle_tile_high_override = Some(tile_index);
-                }
-            }
-            _ => {}
         }
     }
 
@@ -405,14 +248,13 @@ impl Ppu {
     }
 
     fn repaint_dmg_panel_range(&mut self, start_x: u8, end_x: u8, repaint: DmgPanelRangeRepaint) {
-        let context = self.dmg_panel_repaint_context(repaint);
+        let context = self.dmg_panel_repaint_context();
         let bg_enabled = match repaint {
             DmgPanelRangeRepaint::Lcdc0BgEnable { bg_enabled } => bg_enabled,
             DmgPanelRangeRepaint::Lcdc1ObjDisable => self.pixel_transfer_bg_enabled(),
         };
         let dmg_bg_forced_white = context.visible_output_driving && !bg_enabled;
         let visible_range = usize::from(start_x)..usize::from(end_x);
-        let current_scanline_bg_pixels = self.runtime.panel.current_scanline_bg_pixels;
 
         for x in visible_range.clone() {
             match repaint {
@@ -436,56 +278,15 @@ impl Ppu {
                 }
             }
         }
-
-        for dot in &mut self
-            .runtime
-            .panel
-            .dmg_panel_live_write_state
-            .recent_panel_dots
-        {
-            let visible_x = dot.visible_x as usize;
-            if !visible_range.contains(&visible_x) {
-                continue;
-            }
-
-            match repaint {
-                DmgPanelRangeRepaint::Lcdc0BgEnable { .. } => {
-                    dot.dmg_bg_forced_white = dmg_bg_forced_white
-                        && matches!(dot.pixel.source, MixedPixelSource::Background);
-                }
-                DmgPanelRangeRepaint::Lcdc1ObjDisable => {
-                    dot.pixel = MixedPixel::background(current_scanline_bg_pixels[visible_x]);
-                    dot.dmg_bg_forced_white = dmg_bg_forced_white;
-                }
-            }
-        }
     }
 
-    fn dmg_panel_repaint_context(&self, repaint: DmgPanelRangeRepaint) -> DmgPanelRepaintContext {
+    fn dmg_panel_repaint_context(&self) -> DmgPanelRepaintContext {
         DmgPanelRepaintContext {
             visible_output_driving: self.runtime.panel.visible_output
                 == PpuVisibleOutputState::Driving,
             row_start: self.ly as usize * SCREEN_WIDTH,
-            historical_bgp: self.dmg_panel_repaint_historical_bgp(repaint),
+            historical_bgp: self.pixel_pipeline_bgp(),
         }
-    }
-
-    fn dmg_panel_repaint_historical_bgp(&self, repaint: DmgPanelRangeRepaint) -> u8 {
-        if self.console_model.is_cgb_family()
-            && self.operating_mode.uses_dmg_software_contract()
-            && matches!(repaint, DmgPanelRangeRepaint::Lcdc1ObjDisable)
-            && let Some(override_palette) = self
-                .runtime
-                .panel
-                .dmg_panel_live_write_state
-                .bgp_cpu_commit
-                .bg_visible_hold_palette_override
-        {
-            return override_palette;
-        }
-
-        self.mode3_register_latches()
-            .pixel_pipeline_bgp(self.console_model, None, None)
     }
 
     fn repaint_dmg_panel_output_pixel(

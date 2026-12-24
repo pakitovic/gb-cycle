@@ -52,59 +52,6 @@ fn sprite_coupled_line10_tile_sel_replay_matches_trace_signature() {
     );
 }
 
-#[test]
-fn sprite_coupled_line10_startup_tail_renders_correctly_once_panel_blank_is_lifted() {
-    let mut ppu = new_dmg_lcdc_tile_sel_replay_ppu(1);
-
-    for row in 0..BG_TILE_WIDTH {
-        ppu.write_bg_tile_row(0, row, 0x00, 0x00);
-        let signed_tile_row = 0x1000 + row as usize * TILE_ROW_BYTES as usize;
-        ppu.vram_bytes[signed_tile_row] = 0xFF;
-        ppu.vram_bytes[signed_tile_row + 1] = 0xFF;
-    }
-
-    ppu.advance_until_tile_sel_replay_position(10, 85);
-    ppu.blank_frame_active = false;
-    ppu.refresh_visible_output();
-    assert_eq!(ppu.visible_output, PpuVisibleOutputState::Driving);
-    ppu.advance_until_tile_sel_replay_position(10, 101);
-    let front_cached = ppu.bg_pipeline_state.fifo.cached_slot(0).expect("BG FIFO cached slot must exist").expect(
-        "the first visible startup-tail pixel should already be materialized before line_dot 102",
-    );
-    assert_eq!(
-        front_cached.cached.origin,
-        BgCachedSliceOrigin::StartupAlignmentFill
-    );
-    assert_eq!(ppu.bg_pipeline_state.fifo[0], 3);
-    assert!(!front_cached.cached.needs_live_tilemap_refetch);
-    assert!(!front_cached.cached.needs_live_tile_data_refetch);
-    assert!(!front_cached.cached.needs_live_tile_data_current_row_refetch);
-    assert!(!front_cached.cached.needs_live_tile_data_unsigned_reuse);
-    assert_eq!(
-        front_cached.cached.tile_low, 0xFF,
-        "tile_high={:#04X} tile_data_address={:#06X}",
-        front_cached.cached.tile_high, front_cached.cached.tile_data_address,
-    );
-    assert_eq!(front_cached.cached.tile_high, 0xFF);
-    while !(ppu.snapshot().ly == 10 && ppu.snapshot().visible_pixels_output == 1) {
-        apply_tile_sel_line_write_replay(&mut ppu);
-        assert!(ppu.t_cycle < 11_000);
-        ppu.tick();
-    }
-
-    let first_visible = ppu.snapshot();
-    assert_eq!(
-        first_visible.current_scanline_pixels[0],
-        3,
-        "line_dot={} visible_lcdc={:#04X} pipeline_lcdc={:#04X} visible_output={:?} current_transfer_x={}",
-        first_visible.line_dot,
-        first_visible.visible_lcdc,
-        first_visible.pipeline_lcdc,
-        first_visible.visible_output,
-        first_visible.bg_current_transfer_x,
-    );
-}
-
 fn dmg_tile_sel_replay_background_row(sprite_x: u8) -> [u8; 24] {
     let mut ppu = new_dmg_lcdc_tile_sel_replay_ppu(sprite_x);
 

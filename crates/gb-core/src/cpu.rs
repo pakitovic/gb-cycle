@@ -49,8 +49,16 @@ pub(crate) enum CpuExternalOperation {
     InterruptEnableMask,
     StopWakeLineAsserted,
     CgbSpeedSwitchPrepared,
-    AcknowledgeInterrupt { source: InterruptSource },
-    RequestInterrupt { source: InterruptSource },
+    AcknowledgeInterrupt {
+        source: InterruptSource,
+    },
+    /// The final acknowledge of a dispatch. Unlike `AcknowledgeInterrupt`, it also beats the line `153` `LYC=0` STAT edge of this same T-cycle.
+    CompleteInterruptAcknowledge {
+        source: InterruptSource,
+    },
+    RequestInterrupt {
+        source: InterruptSource,
+    },
 }
 
 type CpuExternalCallback<'a> = dyn FnMut(CpuExternalOperation) -> Option<u8> + 'a;
