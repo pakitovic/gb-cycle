@@ -36,7 +36,7 @@ oracle = { target_participant = "slave" }
 [[case]]
 id = "docboy-serial-two-players-02-serial-serial-two-players-basic-transfer-slave-sc-00-master-framebuffer"
 disabled = true
-comment = "Known failing investigation row: the legacy linked runner also timed out with the same state. The slave_sc_00 ROM leaves the slave in external-clock mode but not transfer-armed (SC.7 = 0), so the current documented DMG-04 model does not deliver master clocks to it. Re-enable only after hardware evidence clarifies whether an unarmed external-clock slave should shift passively."
+comment = "The slave_sc_00 ROM expects a slave to shift with SC.7 = 0, but the DMG-CPU B netlist gates the shift clock with SC.7, and SameBoy ignores the clock too. DocBoy models the link without a second Game Boy to test on (see the TODO notes in its serial.cpp), so this row is not hardware evidence. Details in docs/hardware/SERIAL.md."
 oracle = { target_participant = "master" }
 
   [[case.participant]]
@@ -52,7 +52,7 @@ oracle = { target_participant = "master" }
 [[case]]
 id = "docboy-serial-two-players-02-serial-serial-two-players-basic-transfer-slave-sc-00-slave-framebuffer"
 disabled = true
-comment = "Known failing investigation row: the legacy linked runner also timed out with the same state. The slave_sc_00 ROM leaves the slave in external-clock mode but not transfer-armed (SC.7 = 0), so the current documented DMG-04 model does not deliver master clocks to it. Re-enable only after hardware evidence clarifies whether an unarmed external-clock slave should shift passively."
+comment = "The slave_sc_00 ROM expects a slave to shift with SC.7 = 0, but the DMG-CPU B netlist gates the shift clock with SC.7, and SameBoy ignores the clock too. DocBoy models the link without a second Game Boy to test on (see the TODO notes in its serial.cpp), so this row is not hardware evidence. Details in docs/hardware/SERIAL.md."
 oracle = { target_participant = "slave" }
 
   [[case.participant]]

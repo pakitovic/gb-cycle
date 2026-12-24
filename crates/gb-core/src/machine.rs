@@ -167,13 +167,14 @@ impl Default for PendingExternalEvents {
     }
 }
 
+/// What one console puts on the `DMG-04` cable, and what it needs to know about the clock that arrives there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub(crate) struct Dmg04EndpointState {
     pub attached: bool,
-    pub active_transfer: bool,
-    pub staged_outgoing_byte: u8,
+    pub output_line: bool,
+    pub drives_clock_low: bool,
     pub waiting_for_external_clock: bool,
-    pub internal_clock_edge_pending: bool,
+    pub external_clock_low: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -181,7 +182,6 @@ pub(crate) struct Dmg07EndpointState {
     pub attached: bool,
     pub port: Option<Dmg07Port>,
     pub active_transfer: bool,
-    pub staged_outgoing_byte: u8,
     pub waiting_for_external_clock: bool,
     pub using_internal_clock: bool,
 }
@@ -502,6 +502,7 @@ impl<S: TraceSink> Machine<S> {
             crate::external_port::ExternalPortAttachmentKind::None
         };
         self.external_port.set_attachment_kind(attachment_kind);
+        self.serial.release_external_clock();
         self.sync_serial_peer_from_external_port();
     }
 
@@ -840,31 +841,35 @@ impl<S: TraceSink> Machine<S> {
     }
 
     pub(crate) fn dmg04_endpoint_state(&self) -> Dmg04EndpointState {
-        let attached =
-            self.external_port.attachment_kind() == ExternalPortAttachmentKind::GameLinkDmg04;
-        let transfer_requested = matches!(
-            self.serial.transfer_state(),
-            SerialTransferState::TransferRequested { .. }
-        );
-        let active_transfer = attached && transfer_requested && !self.cpu_stop_active();
+        // STOP freezes the divider, so the serial clock holds its level.
+        let next_divider = if self.cpu_stop_active() {
+            self.timer.system_counter()
+        } else {
+            self.timer.next_system_counter()
+        };
 
         Dmg04EndpointState {
-            attached,
-            active_transfer,
-            staged_outgoing_byte: self.serial.endpoint_outgoing_byte(),
-            waiting_for_external_clock: active_transfer
-                && self.serial.clock_mode() == SerialClockMode::External,
-            internal_clock_edge_pending: active_transfer
-                && self.serial.clock_mode() == SerialClockMode::Internal
-                && self
-                    .serial
-                    .internal_clock_edge_pending(self.timer.next_system_counter()),
+            attached: self.external_port.attachment_kind()
+                == ExternalPortAttachmentKind::GameLinkDmg04,
+            output_line: self.serial.output_line(),
+            drives_clock_low: self.serial.drives_clock_low(next_divider),
+            waiting_for_external_clock: self.serial.waits_for_external_clock()
+                && !self.cpu_stop_active(),
+            external_clock_low: self.serial.external_clock_low(),
         }
     }
 
-    pub(crate) fn set_dmg04_incoming_byte(&mut self, incoming_byte: Option<u8>) {
-        self.external_port.set_dmg04_incoming_byte(incoming_byte);
+    pub(crate) fn set_dmg04_incoming_line(&mut self, incoming_line: Option<bool>) {
+        self.external_port.set_dmg04_incoming_line(incoming_line);
         self.sync_serial_peer_from_external_port();
+    }
+
+    pub(crate) fn pull_external_serial_clock_low(&mut self) {
+        self.serial.pull_external_clock_low();
+    }
+
+    pub(crate) fn release_external_serial_clock(&mut self) {
+        self.serial.release_external_clock();
     }
 
     pub(crate) fn set_dmg07_attachment(&mut self, port: Dmg07Port) {
@@ -885,7 +890,6 @@ impl<S: TraceSink> Machine<S> {
             attached,
             port,
             active_transfer,
-            staged_outgoing_byte: self.serial.endpoint_outgoing_byte(),
             waiting_for_external_clock: active_transfer
                 && self.serial.clock_mode() == SerialClockMode::External,
             using_internal_clock: active_transfer

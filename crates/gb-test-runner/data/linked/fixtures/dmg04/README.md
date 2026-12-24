@@ -18,7 +18,7 @@ Every `.gb` file in this directory is generated from the same minimal template:
 
 This matches the helper shape used by the linked-session runner tests.
 
-The `.snapshot` files in this directory are retained session-level and participant-level expected outputs for deterministic two-console `DMG-04` cable exchanges; keep them next to the ROM programs because they validate the linked-session harness and participant-scoped oracles alongside the synthetic binaries.
+The `.snapshot` files in this directory hold the serial lines of the expected session or participant snapshot for deterministic two-console `DMG-04` cable exchanges. Their cases set `subsystem = "serial"`, so a timing change in the PPU or any other subsystem cannot make them fail.
 
 ## Fixture programs
 
@@ -56,10 +56,10 @@ Meaning:
   - `SB = 0x3C`
   - `SC = 0x80` (start + external clock)
 
-### `stale-left.gb`
+### `no-reload-left.gb`
 
 Purpose:
-- prove stale-byte reuse on the master side
+- prove that `SB` is the only shift register on the master side
 - perform two transfers without rewriting `SB`
 
 Bytes at `0x0100`:
@@ -75,12 +75,12 @@ Meaning:
 - do **not** rewrite `SB` before the second transfer
 
 Expected contract:
-- emitted serial hex from left participant: `A5A5`
+- emitted serial hex from left participant: `A53C`, because the second transfer sends the byte received in the first
 
-### `stale-right.gb`
+### `no-reload-right.gb`
 
 Purpose:
-- pair with `stale-left.gb`
+- pair with `no-reload-left.gb`
 - rewrite `SB` before the second slave transfer
 
 Bytes at `0x0100`:
@@ -101,7 +101,7 @@ Expected contract:
 ### `double-master-left.gb`
 
 Purpose:
-- exercise current DMG-focused unsupported double-master baseline
+- select the internal clock on both consoles
 
 Bytes at `0x0100`:
 
@@ -127,9 +127,9 @@ Meaning:
 - same shape as `basic-right.gb`, except `SC = 0x81`
 
 Expected contract:
-- both participants receive open-line `0xFF` under the current baseline
+- each console shifts on its own clock and samples the output line of the other, so aligned clocks exchange both bytes: left receives `0x3C` and right receives `0xA5`
 
-### `open-line-right.gb`
+### `idle-right.gb`
 
 Purpose:
 - leave the far end idle while the left participant performs one transfer
@@ -145,7 +145,7 @@ Meaning:
 - infinite idle loop; never writes `SB` or `SC`
 
 Expected contract:
-- active master still completes and receives `0xFF`
+- active master still completes and receives `0x00`, because the idle console drives its output line low since reset
 
 ## Audit rule
 

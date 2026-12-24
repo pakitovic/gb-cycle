@@ -166,6 +166,41 @@ fn snapshot_target_participant_compares_participant_snapshot_fixture() {
 }
 
 #[test]
+fn snapshot_subsystem_ignores_every_other_line() {
+    let temp_dir = temp_dir("subsystem");
+    write_fixture(
+        &temp_dir,
+        "fixtures/session.snapshot",
+        "== participant left snapshot ==\nserial.sb=0x3C\n",
+    );
+    let mut oracle = Oracle::from_manifest_with_fixture_root(
+        &parse_oracle_config(
+            "oracle = { type = \"snapshot\", subsystem = \"serial\", fixture = \"fixtures/session.snapshot\" }",
+        ),
+        &temp_dir,
+    )
+    .expect("subsystem snapshot oracle should parse");
+
+    let session = "== participant left snapshot ==\nppu.ly=10\nserial.sb=0x3C\nserialized=1\n";
+    assert_eq!(
+        oracle
+            .finish(observations(Some(session), &[]))
+            .expect("subsystem snapshot oracle should finish"),
+        OracleOutcome::Passed
+    );
+
+    let session = "== participant left snapshot ==\nppu.ly=10\nserial.sb=0xFF\n";
+    assert!(matches!(
+        oracle
+            .finish(observations(Some(session), &[]))
+            .expect("subsystem snapshot oracle should finish"),
+        OracleOutcome::Failed(message) if message.contains("serial.sb=0xFF")
+    ));
+
+    fs::remove_dir_all(temp_dir).expect("temp dir should be removable");
+}
+
+#[test]
 fn snapshot_rejects_missing_fixture_and_unknown_parameters() {
     assert!(
         Oracle::from_manifest(&parse_oracle_config("oracle = { type = \"snapshot\" }"))

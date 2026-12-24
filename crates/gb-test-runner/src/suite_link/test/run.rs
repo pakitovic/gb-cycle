@@ -2,7 +2,8 @@ use std::fs;
 
 use super::super::cli::run_suite_link_command_with_workspace_for_test;
 use super::common::{
-    copy_dmg04_basic_fixtures, unique_temp_dir, write_dmg04_manifest, write_reports,
+    copy_committed_dmg04_suites, copy_dmg04_basic_fixtures, unique_temp_dir, write_dmg04_manifest,
+    write_reports,
 };
 
 #[test]
@@ -28,6 +29,26 @@ fn command_runs_selected_link_suite_and_writes_status() {
         .expect("status should be written");
     assert!(status.contains("\"suite_name\": \"dmg04\""));
     assert!(status.contains("\"status\": \"PASS\""));
+}
+
+#[test]
+fn committed_dmg04_suites_pass() {
+    let workspace = unique_temp_dir("committed-dmg04");
+    write_reports(&workspace);
+    copy_committed_dmg04_suites(&workspace);
+    let mut output = Vec::new();
+
+    let result = run_suite_link_command_with_workspace_for_test(
+        ["linked", "--threads", "2"],
+        &workspace,
+        &mut output,
+    );
+
+    let output = String::from_utf8(output).expect("output should be utf-8");
+    assert_eq!(result, Ok(()), "{output}");
+    assert!(output.contains("suite dmg04: 1/1 passed"));
+    assert!(output.contains("suite dmg04-contracts: 8/8 passed"));
+    fs::remove_dir_all(workspace).expect("temp dir should be removable");
 }
 
 #[test]

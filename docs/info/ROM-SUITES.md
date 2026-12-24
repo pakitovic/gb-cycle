@@ -121,7 +121,7 @@ oracle = { type = "fibonacci-result", legacy = true }
 oracle = { type = "fibonacci-result", fail_on_terminal_non_pass = true }
 oracle = { type = "memory-byte-equals", address = 65520, value = 1, fail_value = 2 }
 oracle = { type = "framebuffer", mode = "until-match", source = "cgb", fixture = "ppu/example.png" }
-oracle = { type = "snapshot", target_participant = "left", fixture = "fixtures/dmg04/left.snapshot" }
+oracle = { type = "snapshot", target_participant = "left", subsystem = "serial", fixture = "fixtures/dmg04/left.snapshot" }
 oracle = { type = "serial-hex-exact", target_participant = "receiver", expected = "B2" }
 oracle = { type = "gambatte-hex", source = "cgb", expected = "90" }
 oracle = { type = "audio-activity", active = true }
@@ -136,7 +136,7 @@ Framebuffer defaults are `mode = "final"`, `source = "dmg"`, `projection = "pale
 
 `audio-activity` samples the APU mixer on every T-cycle of the last frame of `timeout_frames` and checks whether the value ever changes. A constant non-zero level counts as silence, as in Gambatte, so the oracle samples before the high-pass filter, whose decay would look like activity.
 
-Framebuffer `fixture = "..."` and `fixture = ["...", "..."]` are both valid. Fetched framebuffer fixtures are relative to the selected source family target root. Committed framebuffer fixtures use `local = true`, resolve under `crates/gb-test-runner/data/<report>/`, and must stay relative without `..`. Snapshot fixtures use a single `fixture = "..."` path resolved from the report asset root.
+Framebuffer `fixture = "..."` and `fixture = ["...", "..."]` are both valid. Fetched framebuffer fixtures are relative to the selected source family target root. Committed framebuffer fixtures use `local = true`, resolve under `crates/gb-test-runner/data/<report>/`, and must stay relative without `..`. Snapshot fixtures use a single `fixture = "..."` path resolved from the report asset root. Set `subsystem = "serial"`, or another line prefix, to compare only the lines of that subsystem plus the participant headers; without it the fixture pins the whole machine and any timing change fails the case.
 
 ## Running suites
 

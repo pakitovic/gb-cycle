@@ -17,20 +17,31 @@ impl Dmg04Cable {
         }
     }
 
+    /// Presents both ends of the cable to each console before its serial port advances.
+    ///
+    /// The clock levels are the ones that the masters reach on this T-cycle, so both consoles shift together. The data levels were latched when the clock fell, at least four T-cycles before the shift. A master that writes `SC` in the low half releases the clock after this point, and the other console sees that edge on the next T-cycle.
     pub(crate) fn prepare_phase<S: TraceSink>(
         &self,
         phase: SchedulerPhase,
         machines: &mut [Machine<S>],
     ) {
-        match phase {
-            SchedulerPhase::ExternalEventIngress => {
-                self.prepare_external_event_ingress(machines);
-            }
-            SchedulerPhase::AutonomousPeripheralTicks => {
-                self.prepare_autonomous_peripheral_ticks(machines);
-            }
-            _ => {}
+        if phase != SchedulerPhase::ExternalEventIngress {
+            return;
         }
+
+        let (left, right) =
+            indexed_pair_mut(machines, self.left_machine_index, self.right_machine_index);
+        let left_state = left.dmg04_endpoint_state();
+        let right_state = right.dmg04_endpoint_state();
+        let connected = left_state.attached && right_state.attached;
+        drive_clock(left, left_state, connected && right_state.drives_clock_low);
+        drive_clock(right, right_state, connected && left_state.drives_clock_low);
+
+        // A falling clock has just put a new bit on the line of the console that receives it.
+        let left_line = left.dmg04_endpoint_state().output_line;
+        let right_line = right.dmg04_endpoint_state().output_line;
+        left.set_dmg04_incoming_line(connected.then_some(right_line));
+        right.set_dmg04_incoming_line(connected.then_some(left_line));
     }
 
     pub(crate) fn detach<S: TraceSink>(&self, machines: &mut [Machine<S>]) {
@@ -39,68 +50,19 @@ impl Dmg04Cable {
         left.set_external_port_attachment(ExternalPortAttachmentKind::None);
         right.set_external_port_attachment(ExternalPortAttachmentKind::None);
     }
-
-    fn prepare_external_event_ingress<S: TraceSink>(&self, machines: &mut [Machine<S>]) {
-        let (left, right) =
-            indexed_pair_mut(machines, self.left_machine_index, self.right_machine_index);
-        let left_state = left.dmg04_endpoint_state();
-        let right_state = right.dmg04_endpoint_state();
-
-        if left_state.internal_clock_edge_pending && right_state.waiting_for_external_clock {
-            right.queue_external_serial_clock();
-        }
-        if right_state.internal_clock_edge_pending && left_state.waiting_for_external_clock {
-            left.queue_external_serial_clock();
-        }
-    }
-
-    fn prepare_autonomous_peripheral_ticks<S: TraceSink>(&self, machines: &mut [Machine<S>]) {
-        let (left, right) =
-            indexed_pair_mut(machines, self.left_machine_index, self.right_machine_index);
-        let left_state = left.dmg04_endpoint_state();
-        let right_state = right.dmg04_endpoint_state();
-
-        match resolve_dmg04_exchange(left_state, right_state) {
-            Some(Dmg04Exchange {
-                left_incoming_byte,
-                right_incoming_byte,
-            }) => {
-                left.set_dmg04_incoming_byte(Some(left_incoming_byte));
-                right.set_dmg04_incoming_byte(Some(right_incoming_byte));
-            }
-            None => {
-                left.set_dmg04_incoming_byte(None);
-                right.set_dmg04_incoming_byte(None);
-            }
-        }
-    }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct Dmg04Exchange {
-    left_incoming_byte: u8,
-    right_incoming_byte: u8,
-}
-
-fn resolve_dmg04_exchange(
-    left: Dmg04EndpointState,
-    right: Dmg04EndpointState,
-) -> Option<Dmg04Exchange> {
-    if left.internal_clock_edge_pending && right.waiting_for_external_clock {
-        return Some(Dmg04Exchange {
-            left_incoming_byte: right.staged_outgoing_byte,
-            right_incoming_byte: left.staged_outgoing_byte,
-        });
+fn drive_clock<S: TraceSink>(machine: &mut Machine<S>, state: Dmg04EndpointState, clock_low: bool) {
+    if clock_low == state.external_clock_low {
+        return;
     }
-
-    if right.internal_clock_edge_pending && left.waiting_for_external_clock {
-        return Some(Dmg04Exchange {
-            left_incoming_byte: right.staged_outgoing_byte,
-            right_incoming_byte: left.staged_outgoing_byte,
-        });
+    if clock_low {
+        machine.pull_external_serial_clock_low();
+    } else if state.waiting_for_external_clock {
+        machine.queue_external_serial_clock();
+    } else {
+        machine.release_external_serial_clock();
     }
-
-    None
 }
 
 fn indexed_pair_mut<T>(slice: &mut [T], left_index: usize, right_index: usize) -> (&mut T, &mut T) {

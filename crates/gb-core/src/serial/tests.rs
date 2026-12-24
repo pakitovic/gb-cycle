@@ -338,10 +338,12 @@ fn internal_clock_follows_the_divider_phase_and_shifts_on_the_second_edge_after_
     serial.write_sc(0x81);
 
     for _ in 0..(4 + 255) {
-        assert!(!serial.internal_clock_edge_pending(serial.divider.wrapping_add(1)));
+        let drives_clock_low = serial.drives_clock_low(serial.divider.wrapping_add(1));
         assert_eq!(tick(&mut serial, &mut context).shift_edges, 0);
+        assert_eq!(serial.internal_clock, drives_clock_low);
     }
-    assert!(serial.internal_clock_edge_pending(serial.divider.wrapping_add(1)));
+    assert!(serial.internal_clock);
+    assert!(!serial.drives_clock_low(serial.divider.wrapping_add(1)));
     assert_eq!(tick(&mut serial, &mut context).shift_edges, 1);
 
     assert_eq!(serial.divider, 0x0300);
@@ -508,28 +510,82 @@ fn completed_byte_is_reported_for_one_tick_and_then_cleared_without_losing_histo
 }
 
 #[test]
-fn transfer_reuses_the_last_staged_outgoing_byte_until_sb_is_rewritten() {
+fn a_transfer_without_a_new_sb_write_sends_the_byte_received_before() {
+    let mut serial = Serial::new(ConsoleModel::GameBoy);
+    let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
+    serial.write_sb(0xA5);
+
+    for (incoming, outgoing) in [(0x12, 0xA5), (0x34, 0x12)] {
+        serial.set_peer(SerialPeer::StagedIncomingByte { byte: incoming });
+        serial.write_sc(0x81);
+
+        for _ in 0..(8 * 512) {
+            tick(&mut serial, &mut context);
+        }
+
+        assert_eq!(serial.read_sb(), incoming);
+        assert_eq!(serial.take_completed_output_bytes(), vec![outgoing]);
+    }
+}
+
+#[test]
+fn the_output_line_samples_sb_when_the_clock_goes_low_and_holds_it_when_idle() {
     let mut serial = Serial::new(ConsoleModel::GameBoy);
     let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
 
-    serial.set_peer(SerialPeer::StagedIncomingByte { byte: 0x12 });
-    serial.write_sb(0xA5);
+    serial.write_sb(0x80);
+    assert!(!serial.output_line());
     serial.write_sc(0x81);
-
-    for _ in 0..(8 * 512) {
+    for _ in 0..255 {
         tick(&mut serial, &mut context);
     }
+    assert!(!serial.output_line());
+    tick(&mut serial, &mut context);
+    assert!(serial.output_line());
 
-    assert_eq!(serial.read_sb(), 0x12);
-    assert_eq!(serial.take_completed_output_bytes(), vec![0xA5]);
-
-    serial.set_peer(SerialPeer::StagedIncomingByte { byte: 0x34 });
-    serial.write_sc(0x81);
-
-    for _ in 0..(8 * 512) {
+    serial.write_sb(0x01);
+    assert!(serial.output_line());
+    for _ in 256..(8 * 512) {
         tick(&mut serial, &mut context);
     }
+    assert_eq!(serial.transfer_state(), SerialTransferState::Idle);
+    assert_eq!(serial.take_completed_output_bytes(), vec![0x81]);
+    assert!(serial.output_line());
 
-    assert_eq!(serial.read_sb(), 0x34);
-    assert_eq!(serial.take_completed_output_bytes(), vec![0xA5]);
+    serial.write_sb(0x00);
+    for _ in 0..1024 {
+        tick(&mut serial, &mut context);
+    }
+    assert!(serial.output_line());
+}
+
+#[test]
+fn arming_a_slave_in_the_low_half_of_the_clock_puts_its_first_bit_on_the_line() {
+    let mut serial = Serial::new(ConsoleModel::GameBoy);
+    let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
+
+    serial.write_sb(0x80);
+    serial.pull_external_clock_low();
+    assert!(!serial.output_line());
+    serial.write_sc(0x80);
+    assert!(serial.output_line());
+
+    assert!(serial.queue_external_clock_pulse());
+    assert_eq!(tick(&mut serial, &mut context).shift_edges, 1);
+    assert_eq!(serial.read_sb(), 0x01);
+    assert!(!serial.external_clock_low());
+}
+
+#[test]
+fn an_sc_write_in_the_low_half_of_an_external_clock_shifts_sb_only_if_it_stops_the_slave() {
+    for (sc, expected_sb) in [(0x80, 0x00), (0x00, 0x01), (0x01, 0x01), (0x81, 0x01)] {
+        let mut serial = Serial::new(ConsoleModel::GameBoy);
+        serial.write_sb(0x00);
+        serial.write_sc(0x80);
+        serial.pull_external_clock_low();
+
+        serial.write_sc(sc);
+
+        assert_eq!(serial.read_sb(), expected_sb, "{sc:#04X}");
+    }
 }

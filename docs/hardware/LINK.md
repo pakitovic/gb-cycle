@@ -17,11 +17,10 @@ Own passive and active external-port topologies that span more than one console,
 ## `DMG-04` baseline
 
 - Treat `DMG-04` as a passive cable, not as a packet protocol or active device.
-- Route one console's `SOUT` byte staging toward the other console's `SIN` boundary.
-- Preserve the serial-side "reuse the last staged outgoing byte until `SB` is rewritten" rule; the cable must not infer the next outgoing byte from the post-transfer received contents of visible `SB`.
-- Route one console's internal serial clock edges toward the other console's external-clock ingress on the same shared T-cycle.
-- If the far end is detached or not transfer-armed, treat incoming data as open-line high for the current DMG-focused scope, so the active master tends toward receiving `0xFF`.
-- Pan Docs defines one side as the internal-clock master and the other as the external-clock slave. Current project policy treats simultaneous internal-clock transfers on both ends as unsupported / undefined: the cable does not route a valid exchange, and each console falls back to open-line input while its own internal clock continues locally.
+- Route levels, not bytes: each console's `SIN` is the other console's `SOUT`, and each console's `SCK` input is low while the other one drives its clock low. [`SERIAL.md`](SERIAL.md) owns what each port puts on those lines.
+- Route both edges of the clock on the same shared T-cycle on which the master reaches them. The exception is the edge of an `SC` write that ends the low half: the CPU commits it after the cable has been sampled, so the other console sees it one T-cycle later.
+- If the far end is detached, the pull-up keeps `SIN` high and the active master receives `0xFF`. A connected console that is not transfer-armed still drives its line, so the master receives the last bit that the far end sent, eight times: `0x00` after reset.
+- Pan Docs defines one side as the internal-clock master and the other as the external-clock slave. When both ends select the internal clock, neither one listens to `SCK`: each console shifts on its own clock and samples whatever the other one has on `SOUT`. That exchanges both bytes only if the clocks happen to be aligned, so software cannot rely on it.
 - Keep shared timing authoritative: both consoles must advance on the same scheduler-phase timeline before any frontend or harness presentation concerns.
 
 ## `DMG-07` adapter model
@@ -101,7 +100,7 @@ Own passive and active external-port topologies that span more than one console,
 
 Concrete cases live in link unit/integration tests plus the `gb-test-runner` linked-session manifests and fixtures. Keep this handbook focused on the verification boundaries:
 
-- `DMG-04` topology validation, attach/detach behavior, bidirectional byte exchange, open-line/disconnected input, stale outgoing-byte reuse, simultaneous-internal-clock fallback policy, and at least one retained deterministic chronology fixture
+- `DMG-04` topology validation, attach/detach behavior, bidirectional byte exchange, idle-console and disconnected input, transfers without an `SB` reload, simultaneous internal clocks, aborted transfers, and at least one retained deterministic chronology fixture
 - `DMG-07` physical port identity, `P1` anchor behavior, sparse occupancy, ping acknowledgement / status-byte sampling, `RATE` / `SIZE` capture, transition-marker handling, restart handling, and protocol phase transitions
 - `DMG-07` transmission timing, packet length, high-/low-nibble `RATE` effects, one-packet delayed double-buffer behavior, first stale packet, zero-filled absent-port slots, and deterministic 2-, 3-, and 4-console linked sessions
 - `CGB IR` pair validation, exact two-participant attach behavior, native-CGB-only `RP` participation, peer emitter sampling, self-emitter visibility, sensor warmup/fade/recovery, warmed-sensor short-pulse visibility, and one retained internal linked-session smoke suite using synthetic CGB ROMs

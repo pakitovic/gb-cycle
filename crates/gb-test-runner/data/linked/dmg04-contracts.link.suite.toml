@@ -34,7 +34,7 @@ oracle = { type = "serial-hex-exact", target_participant = "right", expected = "
 
 [[case]]
 id = "dmg04-left-snapshot"
-oracle = { type = "snapshot", target_participant = "left", fixture = "fixtures/dmg04/basic-left.snapshot" }
+oracle = { type = "snapshot", subsystem = "serial", target_participant = "left", fixture = "fixtures/dmg04/basic-left.snapshot" }
 
   [[case.participant]]
   id = "left"
@@ -47,38 +47,38 @@ oracle = { type = "snapshot", target_participant = "left", fixture = "fixtures/d
   model = "dmg"
 
 [[case]]
-id = "dmg04-stale-left-serial-hex"
+id = "dmg04-no-reload-left-serial-hex"
 timeout_tcycles = 10000
-oracle = { type = "serial-hex-exact", target_participant = "left", expected = "A5A5" }
+oracle = { type = "serial-hex-exact", target_participant = "left", expected = "A53C" }
 
   [[case.participant]]
   id = "left"
-  rom = "fixtures/dmg04/stale-left.gb"
+  rom = "fixtures/dmg04/no-reload-left.gb"
   model = "dmg"
 
   [[case.participant]]
   id = "right"
-  rom = "fixtures/dmg04/stale-right.gb"
+  rom = "fixtures/dmg04/no-reload-right.gb"
   model = "dmg"
 
 [[case]]
-id = "dmg04-stale-right-serial-hex"
+id = "dmg04-no-reload-right-serial-hex"
 timeout_tcycles = 10000
 oracle = { type = "serial-hex-exact", target_participant = "right", expected = "3CF0" }
 
   [[case.participant]]
   id = "left"
-  rom = "fixtures/dmg04/stale-left.gb"
+  rom = "fixtures/dmg04/no-reload-left.gb"
   model = "dmg"
 
   [[case.participant]]
   id = "right"
-  rom = "fixtures/dmg04/stale-right.gb"
+  rom = "fixtures/dmg04/no-reload-right.gb"
   model = "dmg"
 
 [[case]]
 id = "dmg04-double-master-left-snapshot"
-oracle = { type = "snapshot", target_participant = "left", fixture = "fixtures/dmg04/double-master-left.snapshot" }
+oracle = { type = "snapshot", subsystem = "serial", target_participant = "left", fixture = "fixtures/dmg04/double-master-left.snapshot" }
 
   [[case.participant]]
   id = "left"
@@ -92,7 +92,7 @@ oracle = { type = "snapshot", target_participant = "left", fixture = "fixtures/d
 
 [[case]]
 id = "dmg04-double-master-right-snapshot"
-oracle = { type = "snapshot", target_participant = "right", fixture = "fixtures/dmg04/double-master-right.snapshot" }
+oracle = { type = "snapshot", subsystem = "serial", target_participant = "right", fixture = "fixtures/dmg04/double-master-right.snapshot" }
 
   [[case.participant]]
   id = "left"
@@ -105,8 +105,8 @@ oracle = { type = "snapshot", target_participant = "right", fixture = "fixtures/
   model = "dmg"
 
 [[case]]
-id = "dmg04-open-line-left-snapshot"
-oracle = { type = "snapshot", target_participant = "left", fixture = "fixtures/dmg04/open-line-left.snapshot" }
+id = "dmg04-idle-left-snapshot"
+oracle = { type = "snapshot", subsystem = "serial", target_participant = "left", fixture = "fixtures/dmg04/idle-left.snapshot" }
 
   [[case.participant]]
   id = "left"
@@ -115,5 +115,5 @@ oracle = { type = "snapshot", target_participant = "left", fixture = "fixtures/d
 
   [[case.participant]]
   id = "right"
-  rom = "fixtures/dmg04/open-line-right.gb"
+  rom = "fixtures/dmg04/idle-right.gb"
   model = "dmg"
