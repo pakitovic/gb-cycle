@@ -602,9 +602,14 @@ impl OamDmaClockGate {
         hold
     }
 
+    /// Whether the current M-cycle repeats because the CPU is halted.
+    const fn holds_m_cycle_for_halt(&self) -> bool {
+        self.halted_m_cycles[0] && self.halted_m_cycles[1]
+    }
+
     /// Called on the last T-cycle of an M-cycle. When it returns `true`, the M-cycle moves no byte and repeats.
     const fn hold_m_cycle_for_halt(&mut self, halted: bool) -> bool {
-        let hold = self.halted_m_cycles[0] && self.halted_m_cycles[1];
+        let hold = self.holds_m_cycle_for_halt();
         self.halted_m_cycles = [halted, self.halted_m_cycles[0]];
         hold
     }
@@ -952,10 +957,21 @@ impl DmaController {
     }
 
     fn tick_oam_transfer(&mut self, cpu_clock: DmaCpuClock) -> Option<DmaTransferWork> {
-        if self.hold_oam_transfer(cpu_clock) {
-            return None;
-        }
+        let held_work = self.oam_work_held_by_halt();
+        let work = if self.hold_oam_transfer(cpu_clock) {
+            None
+        } else {
+            self.advance_oam_transfer()
+        };
 
+        match (held_work, self.oam_work_held_by_halt()) {
+            (_, Some(_)) => None,
+            (Some(resumed_work), None) => Some(resumed_work),
+            (None, None) => work,
+        }
+    }
+
+    fn advance_oam_transfer(&mut self) -> Option<DmaTransferWork> {
         if let Some(pending_restart) = self.pending_restart {
             let advanced_restart = pending_restart.advance_one_t_cycle();
 
@@ -1030,6 +1046,31 @@ impl DmaController {
                 .with_progress(progress.rewind_oam_m_cycle());
         }
         true
+    }
+
+    /// The byte that `HALT` caught in the middle of its copy. OAM keeps the old byte until the transfer resumes, and the PPU reads both at once.
+    ///
+    /// Only the CPU of the MGB is known to do this, and the Game Boy Light has the same one. The other models finish the copy first.
+    pub(crate) fn oam_work_held_by_halt(&self) -> Option<DmaTransferWork> {
+        (matches!(
+            self.console_model,
+            ConsoleModel::GameBoyPocket | ConsoleModel::GameBoyLight
+        ) && self.oam_clock_gate.holds_m_cycle_for_halt())
+        .then(|| self.last_oam_work())
+        .flatten()
+    }
+
+    /// The byte that the running transfer moved last.
+    fn last_oam_work(&self) -> Option<DmaTransferWork> {
+        let progress = self.transfer_state.oam_progress()?;
+        let byte_index = progress.completed_bytes().checked_sub(1)?;
+        Some(DmaTransferWork::new(
+            progress.transfer(),
+            byte_index,
+            progress
+                .transfer()
+                .oam_source_is_undriven(self.console_model),
+        ))
     }
 
     fn transfer_work_for_current_t_cycle(

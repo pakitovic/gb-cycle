@@ -364,6 +364,70 @@ fn halt_keeps_a_held_oam_dma_on_its_bus_and_a_single_idle_m_cycle_holds_nothing(
 }
 
 #[test]
+fn halt_catches_an_mgb_oam_dma_byte_in_the_middle_of_its_copy() {
+    for (model, holds_byte) in [
+        (ConsoleModel::GameBoy, false),
+        (ConsoleModel::GameBoyPocket, true),
+        (ConsoleModel::GameBoyLight, true),
+        (ConsoleModel::GameBoyColor, false),
+    ] {
+        let mut dma = DmaController::new(model);
+        dma.write_ff46(0xC1);
+        for _ in 0..4 {
+            tick_halted(&mut dma, false);
+        }
+        let mut moved = Vec::new();
+        let mut held = Vec::new();
+        for cpu_halted in [true, true, true, true, false, false, false] {
+            let cpu_clock = if cpu_halted {
+                DmaCpuClock::Halted
+            } else {
+                DmaCpuClock::Running
+            };
+            moved.push(
+                (0..4)
+                    .filter_map(|_| dma.tick_t_cycle_with_cpu_clock(cpu_clock).oam)
+                    .map(|work| work.byte_index())
+                    .collect::<Vec<_>>(),
+            );
+            held.push(dma.oam_work_held_by_halt().map(|work| work.byte_index()));
+        }
+
+        // The copy of the byte ends one M-cycle after the wake, and the total length does not change.
+        let (caught, resumed) = if holds_byte {
+            (vec![], vec![4])
+        } else {
+            (vec![4], vec![])
+        };
+        assert_eq!(
+            moved,
+            [vec![3], caught, vec![], vec![], resumed, vec![5], vec![6]],
+            "{model:?}"
+        );
+        let held_byte = holds_byte.then_some(4);
+        assert_eq!(
+            held,
+            [None, held_byte, held_byte, held_byte, None, None, None],
+            "{model:?}"
+        );
+    }
+}
+
+#[test]
+fn an_mgb_oam_dma_finishes_a_last_byte_that_halt_caught() {
+    let mut dma = DmaController::new(ConsoleModel::GameBoyPocket);
+    dma.write_ff46(0xC1);
+    let before_halt: u16 = (0..159).map(|_| tick_halted(&mut dma, false)).sum();
+    let halted: Vec<_> = (0..4).map(|_| tick_halted(&mut dma, true)).collect();
+    let resumed: Vec<_> = (0..3).map(|_| tick_halted(&mut dma, false)).collect();
+
+    assert_eq!(before_halt, 158);
+    assert_eq!(halted, [1, 0, 0, 0]);
+    assert_eq!(resumed, [1, 0, 0]);
+    assert!(!dma.has_in_flight_transfer());
+}
+
+#[test]
 fn halt_also_holds_a_pending_oam_dma_restart() {
     let mut dma = DmaController::new(ConsoleModel::GameBoy);
     dma.write_ff46(0xC1);

@@ -670,7 +670,7 @@ impl Ppu {
                 records_ppu_regions,
                 PpuStepRegion::Mode2Scan,
                 || {
-                    self.advance_mode2_scan(&oam, dma_oam_active);
+                    self.advance_mode2_scan(&oam, dma_oam_active, dma_oam_conflict);
                 },
             );
         }

@@ -272,6 +272,7 @@ A CPU write can land on the dot on which a source starts or ends. The order of t
 - The selected-sprite list for the line should preserve OAM discovery order for later priority and timing work.
 - [hardware fact] OAM DMA hides OAM from Mode `2` on every model, from the T-cycle that moves its first byte until the last byte's M-cycle ends. Gambatte `oamdma/late_sp*` pins both edges for sprites `0`, `1`, `2`, and `39` at normal and double speed.
 - During active OAM DMA, blocked Mode `2` OAM reads should reuse the last word the PPU read from OAM instead of inventing fresh scan-time coordinates or force-clearing selection. `ashiepaws/strikethrough` depends on that reuse.
+- While `HALT` holds an OAM DMA on the MGB, Mode `2` and Mode `3` read the held word instead; see `docs/hardware/DMA.md`.
 - [inference] A Mode `3` tile/attribute read replaces that retained word. Gambatte `oamdma/late_sp39y_2` and `late_sp39y_ds_2` start the transfer after sprite `39` was scanned and expect the blocked lines to select nothing, which only holds when the later fetch of that sprite, or the DMA byte it sees, overwrites its `Y/X`.
 
 ## DMG OBJ priority baseline

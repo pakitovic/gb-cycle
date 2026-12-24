@@ -357,6 +357,7 @@ struct DmaStep {
     bus_state: DmaBusState,
     oam_active: bool,
     oam_write: Option<(u16, u8)>,
+    oam_held: Option<(u16, u8)>,
     oam_arbitration_state: BusArbitrationState,
     vram_write: Option<(u16, u8)>,
     vram_arbitration_state: BusArbitrationState,
@@ -515,6 +516,8 @@ impl MachinePhaseRunner<'_> {
             let dma_oam_write = dma_step.as_ref().and_then(|step| step.oam_write);
             let dma_oam_conflict = if let Some((address, _)) = dma_oam_write {
                 Some(PpuDmaOamConflict::new(address))
+            } else if let Some((address, byte)) = dma_step.as_ref().and_then(|step| step.oam_held) {
+                Some(PpuDmaOamConflict::held(address, byte))
             } else if dma_oam_active {
                 self.last_dma_oam_conflict()
             } else {
@@ -635,16 +638,31 @@ impl MachinePhaseRunner<'_> {
             };
             address_hits_cpu_oam_window(address).then_some((address, value))
         });
+        let oam_held = self.held_dma_oam_byte(context, &oam_arbitration_state);
 
         DmaStep {
             bus_state: self.dma.bus_state(),
             oam_active: oam_bus_state.active_region() == Some(DmaMemoryRegionImpact::Oam),
             oam_write,
+            oam_held,
             oam_arbitration_state,
             vram_write: vram_byte
                 .map(|(vram_work, value)| (vram_work.destination_address(), value)),
             vram_arbitration_state,
         }
+    }
+
+    /// The OAM address and the byte that a transfer stopped by `HALT` keeps on the OAM bus.
+    fn held_dma_oam_byte(
+        &mut self,
+        context: &CycleContext,
+        arbitration_state: &BusArbitrationState,
+    ) -> Option<(u16, u8)> {
+        let work = self.dma.oam_work_held_by_halt()?;
+        let value = work.source_read_value_override().unwrap_or_else(|| {
+            self.read_dma_source(context, work.source_address(), arbitration_state)
+        });
+        Some((work.destination_address(), value))
     }
 
     fn read_dma_source(

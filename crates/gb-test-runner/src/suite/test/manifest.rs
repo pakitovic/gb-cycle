@@ -1763,7 +1763,7 @@ fn real_standalone_extra_report_manifests_load_new_runner_oracles() {
             &[
                 ("mooneye-acceptance", 75, "mooneye", "mooneye"),
                 ("mooneye-emulator-only", 28, "mooneye", "mooneye"),
-                ("mooneye-madness", 0, "mooneye", "mooneye"),
+                ("mooneye-madness", 1, "mooneye", "mooneye"),
                 ("mooneye-manual", 2, "mooneye", "mooneye"),
                 ("mooneye-misc", 8, "mooneye", "mooneye"),
             ][..],
