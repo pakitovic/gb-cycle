@@ -616,13 +616,10 @@ impl OamCorruptionController {
 
     /// Row `0` takes the last three words of the row that the CPU wrote, and its first word mixes with that row's first word and the written word.
     pub(super) fn apply_row0_accepted_write_corruption(self, address: u16, oam_bytes: &mut [u8]) {
-        let offset = usize::from(address & 0x00FF);
-        if offset >= oam_bytes.len() {
+        let Some((written_row, written_word)) = oam_row_and_word(address, oam_bytes) else {
             return;
-        }
+        };
 
-        let written_row = (offset / OAM_CORRUPTION_ROW_BYTES) as u8;
-        let written_word = (offset % OAM_CORRUPTION_ROW_BYTES) / 2;
         let row0_first = read_oam_word(oam_bytes, 0, 0);
         let written_row_first = read_oam_word(oam_bytes, written_row, 0);
         let written = read_oam_word(oam_bytes, written_row, written_word);
@@ -632,6 +629,81 @@ impl OamCorruptionController {
         row[..2].copy_from_slice(&read_oam_row(oam_bytes, 0)[..2]);
         write_oam_row(oam_bytes, 0, row);
         write_oam_word(oam_bytes, 0, 0, corrupted_first);
+    }
+
+    /// While the scan drives row `0`, a read mixes it with the row that the CPU addresses, and both rows end up equal.
+    pub(super) fn apply_row0_read_corruption(self, address: u16, oam_bytes: &mut [u8]) {
+        let Some((addressed_row, addressed_word)) = oam_row_and_word(address, oam_bytes) else {
+            return;
+        };
+
+        let row0_first = read_oam_word(oam_bytes, 0, 0);
+        let first = read_oam_word(oam_bytes, addressed_row, 0);
+        let addressed = read_oam_word(oam_bytes, addressed_row, addressed_word);
+        write_oam_word(
+            oam_bytes,
+            addressed_row,
+            0,
+            first | (row0_first & addressed),
+        );
+
+        let row = read_oam_row(oam_bytes, addressed_row);
+        write_oam_row(oam_bytes, 0, row);
+    }
+
+    /// Once the scan ends, a read mixes the last row, whose third word the PPU read last, with the row that the CPU addresses, and both rows end up equal.
+    pub(super) fn apply_scan_end_read_corruption(self, address: u16, oam_bytes: &mut [u8]) {
+        let Some((addressed_row, addressed_word)) = oam_row_and_word(address, oam_bytes) else {
+            return;
+        };
+
+        let last_scanned = read_oam_word(oam_bytes, OAM_LAST_ROW, OAM_LAST_SCANNED_WORD);
+        let last_row_word = read_oam_word(oam_bytes, OAM_LAST_ROW, addressed_word);
+        let corrupted = if addressed_word == OAM_CORRUPTION_ROW_WORDS - 1 {
+            last_row_word | (last_scanned & read_oam_word(oam_bytes, addressed_row, 0))
+        } else {
+            bitwise_majority(
+                read_oam_word(oam_bytes, addressed_row, addressed_word),
+                last_row_word,
+                last_scanned,
+            )
+        };
+        write_oam_word(oam_bytes, OAM_LAST_ROW, addressed_word, corrupted);
+
+        let row = read_oam_row(oam_bytes, OAM_LAST_ROW);
+        write_oam_row(oam_bytes, addressed_row, row);
+    }
+
+    /// Once the scan ends, OAM accepts writes again, but the row that the CPU writes also takes the last row.
+    ///
+    /// The written byte is already in OAM and keeps its value. The other byte of its word mixes the old byte with the last row.
+    pub(super) fn apply_scan_end_write_corruption(self, address: u16, oam_bytes: &mut [u8]) {
+        let Some((written_row, written_word)) = oam_row_and_word(address, oam_bytes) else {
+            return;
+        };
+
+        let written_byte = oam_bytes[usize::from(address & 0x00FF)];
+        let last_scanned = read_oam_word(oam_bytes, OAM_LAST_ROW, OAM_LAST_SCANNED_WORD);
+        let last_row_word = read_oam_word(oam_bytes, OAM_LAST_ROW, written_word);
+        let corrupted = bitwise_majority(
+            read_oam_word(oam_bytes, written_row, written_word),
+            last_row_word,
+            last_scanned,
+        );
+        let third = read_oam_word(oam_bytes, written_row, OAM_LAST_SCANNED_WORD);
+
+        let row = read_oam_row(oam_bytes, OAM_LAST_ROW);
+        write_oam_row(oam_bytes, written_row, row);
+        write_oam_word(oam_bytes, written_row, written_word, corrupted);
+        if written_word == OAM_CORRUPTION_ROW_WORDS - 1 {
+            write_oam_word(
+                oam_bytes,
+                written_row,
+                OAM_LAST_SCANNED_WORD,
+                last_scanned & (third | last_row_word),
+            );
+        }
+        oam_bytes[usize::from(address & 0x00FF)] = written_byte;
     }
 
     /// A read drives several OAM rows at once, and which rows depends on the scanned row's position in its group of four.
@@ -664,6 +736,23 @@ impl OamCorruptionController {
             write_oam_row(oam_bytes, 0, row);
         }
     }
+}
+
+const OAM_LAST_ROW: u8 = OAM_CORRUPTION_ROW_COUNT - 1;
+/// The last OAM entry starts at the third word of its row, and the scan only reads the `Y/X` word of each entry.
+const OAM_LAST_SCANNED_WORD: usize = 2;
+
+/// Row and word of an OAM address, or `None` for `FEA0-FEFF`, which has no storage.
+fn oam_row_and_word(address: u16, oam_bytes: &[u8]) -> Option<(u8, usize)> {
+    let offset = usize::from(address & 0x00FF);
+    (offset < oam_bytes.len()).then_some((
+        (offset / OAM_CORRUPTION_ROW_BYTES) as u8,
+        (offset % OAM_CORRUPTION_ROW_BYTES) / 2,
+    ))
+}
+
+const fn bitwise_majority(a: u16, b: u16, c: u16) -> u16 {
+    (a & b) | (a & c) | (b & c)
 }
 
 /// Which OAM rows a read mixes while the scan drives a given row.

@@ -449,7 +449,8 @@ A CPU write can land on the dot on which a source starts or ends. The order of t
 - Future `CGB`, `AGB`, `AGS`, and `GBP` support must not inherit this DMG-family bug automatically, even when running monochrome software.
 - During Mode `2`, the PPU should expose the currently scanned OAM row as explicit state. That row is an `8`-byte slice, and Mode `2` should advance through the `20` rows at one row per `4` dots (`1` M-cycle as a descriptive grouping only).
 - OAM corruption logic must therefore consume both the current live PPU mode and the current Mode `2` row instead of relying only on a coarse "OAM blocked" flag.
-- The first OAM row, `FE00-FE07` (objects `0` and `1`), should remain immune to the ordinary patterns when it is the currently scanned row; reads on rows `1`, `2`, `4`, and `16` and the accepted-write pattern below still change it as a side effect.
+- The first OAM row, `FE00-FE07` (objects `0` and `1`), should remain immune to the ordinary patterns when it is the currently scanned row, because it has no previous row. Reads on rows `1`, `2`, `4`, and `16`, and the two row-`0` patterns below that use the CPU address, still change it.
+- The scan still drives row `19` during its last four dots, although the bus already reports Mode `3`. Plain reads and writes corrupt that row like any other (DocBoy `oam_bug_ld_a_hl_round22` and `oam_bug_ld_hl_a_round22`).
 
 ## OAM corruption trigger baseline
 
@@ -458,7 +459,7 @@ A CPU write can land on the dot on which a source starts or ends. The order of t
   - `16`-bit increment/decrement activity whose address output lies in `FE00-FEFF`, because the IDU drives that value onto the address bus even without an ordinary memory read or write
 - Do not model the bug as a fixed list of affected opcodes. The trigger source is the microarchitectural event: read, write, read plus `inc/dec`, or write plus `inc/dec`.
 - The event model must be rich enough to cover ordinary OAM accesses, `inc rr` / `dec rr`, `[hli]` / `[hld]`, `push` / `pop`, `call` / `ret` / `rst`, interrupt service, and `PC` increments while executing from OAM.
-- The pattern must not depend on the exact byte address touched inside OAM, nor on the data value written by the CPU; it depends on the current Mode `2` row and the trigger class.
+- On rows `1` to `19`, the pattern must not depend on the exact byte address touched inside OAM, nor on the data value written by the CPU; it depends on the current Mode `2` row and the trigger class. The address matters only at the two ends of the scan: on row `0`, and in the four dots after the scan.
 
 ## OAM corruption pattern baseline
 
@@ -474,6 +475,12 @@ A CPU write can land on the dot on which a source starts or ends. The order of t
   - Row `4`: `(p & (c | p2 | t | f)) | (c & p2 & t & f)`. Row `8`: `(p & (f | t | (!p1 & t1) | p2 | c)) | (p2 & t & f)`. Row `12`: `(p & (c | p2 | t | f)) | (p2 & t & f)`. Row `16`: `p | (c & p2 & t & f)`. The result is also copied two and four rows back, and row `16` copies it into row `0` too.
 - [inference] The formulas for the even rows come from SameBoy, which warns that the multiples of four depend on the console revision and even on the individual unit. DocBoy `oam_bug_ld_a_hl*` and `oam_bug_ld_a_hli*` agree with them on rows `2`, `4`, `6`, `10`, `12`, `14`, and `18`, and disagree on rows `8` and `16` (`round11` and `round19`). The whole DMG family uses the DMG formulas here; there is no MGB, SGB, or SGB2 capture to check against.
 - [inference] OAM still accepts a CPU write on the first dot of a visible line while the scan already drives row `0`. That write lands and also corrupts row `0`: its last three words become the last three words of the written row, and its first word becomes `((a ^ c) & (b ^ c)) ^ c`, where `a` is row `0`'s first word, `b` is the written row's first word, and `c` is the written word after the write. AGE `oam-write-dmgC` and DocBoy `oam_bug_push_round1`/`round2` and `oam_bug_ld_hl*_a_round3*` agree on it.
+- [inference] A read while the scan drives row `0` mixes it with the row that the CPU addresses. The first word of the addressed row becomes `t | (z & w)`, where `t` is that word, `z` is row `0`'s first word, and `w` is the addressed word; then the whole addressed row is copied over row `0`. The formula comes from SameBoy. DocBoy `oam_bug_ld_a_hl*_round3`, `oam_bug_pop_round2`, and `oam_bug_pop_round3` pin the copy, but they only address first words, where the formula changes nothing.
+- [inference] In the four dots after the scan, OAM still holds the last word that the PPU read, the third word of row `19`, while the CPU address selects another row. An access to `FE00-FE9F` there copies row `19` over the addressed row, with one word changed. In the formulas below, `i` is the position of the addressed word in its row, `n` is row `19`, `t` is the addressed row, and `maj` is the bitwise majority of three words:
+  - Read: word `i` becomes `maj(t[i], n[i], n[2])`, or `n[3] | (n[2] & t[0])` when `i` is `3`, in both rows. SameBoy and DocBoy agree on this for `i` = `0`, `1`, and `3`. For `i` = `2` SameBoy leaves `n` intact, as the majority does, and DocBoy changes the first word instead; no ROM separates them.
+  - Write: OAM accepts it. The written byte keeps the CPU value, the other byte of word `i` becomes `maj(t[i], n[i], n[2])`, and row `19` does not change. When `i` is `3`, the third word also becomes `n[2] & (t[2] | n[3])`, which only DocBoy `oam_bug_ld_hl*_a_round23_fe46` and `_fe47` show.
+  - `16`-bit increments and decrements without an access do nothing there (DocBoy `oam_bug_inc_round23`).
+- SameBoy marks some of the scan-end read formulas as probably dependent on the individual unit, and uses `n[i] | (n[2] & t[0])` for `i` = `0` outside the DMG. The whole DMG family uses the DMG formulas here too.
 - `write + inc/dec` in the same effective CPU step should behave as one effective write corruption, not as two stacked write corruptions.
 - [inference] `read + inc/dec` in the same effective CPU step behaves as one read corruption. Pan Docs describes a separate pattern for it on rows `4` to `18`; its formula is the one above for rows `2`, `6`, `10`, `14`, and `18`, and the DocBoy `LD A,(HL+)` and `POP` rows show that the other rows follow the plain-read formulas instead.
 
@@ -483,7 +490,8 @@ A CPU write can land on the dot on which a source starts or ends. The order of t
 - That controller should consume at least:
   - active console model
   - whether the PPU is in Mode `2`
-  - the current Mode `2` OAM row
+  - the current Mode `2` OAM row, or that the scan has just ended
+  - the CPU address, for the patterns at the two ends of the scan
   - an event kind such as `read`, `write`, `read_plus_incdec`, or `write_plus_incdec`
   - access to the underlying OAM storage in a word-oriented view
 - The PPU should own the current-row source of truth, the bus should detect address-based triggers, and the CPU should expose the micro-operation events needed to classify IDU-driven cases.

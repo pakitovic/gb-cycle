@@ -15,7 +15,9 @@ impl Bus {
         }
 
         if let Some(address) = self.accepted_oam_write_address(event, state, ppu) {
-            ppu.apply_oam_row0_write_corruption(address, self.oam.bytes_mut());
+            ppu.apply_accepted_oam_write_corruption(address, self.oam.bytes_mut());
+        } else if let Some(address) = self.ppu_blocked_oam_read_address(event, state) {
+            ppu.apply_addressed_oam_read_corruption(address, self.oam.bytes_mut());
         }
 
         let Some(kind) = self.classify_oam_corruption_event(event, state) else {
@@ -46,6 +48,32 @@ impl Bus {
 
         (resolution.target().region() == BusRegion::Oam
             && resolution.disposition().blocked_reason().is_none())
+        .then_some(address)
+    }
+
+    /// The address of a read that the PPU keeps out of OAM. OAM DMA hides OAM first, so its reads do not count.
+    fn ppu_blocked_oam_read_address(
+        &self,
+        event: CpuAddressEvent,
+        state: &BusArbitrationState,
+    ) -> Option<u16> {
+        if !matches!(
+            event.kind,
+            CpuAddressEventKind::Read | CpuAddressEventKind::ReadWithIncDec
+        ) {
+            return None;
+        }
+
+        let address = event
+            .access_address
+            .filter(|address| address_may_hit_oam_corruption(*address))?;
+        let resolution = self.resolve_access(BusAccessKind::Read, address, state, None);
+
+        (resolution.target().region() == BusRegion::Oam
+            && resolution
+                .disposition()
+                .blocked_reason()
+                .is_some_and(ppu_scan_blocks_oam))
         .then_some(address)
     }
 
@@ -84,8 +112,10 @@ impl Bus {
 
                     match resolution.target().region() {
                         BusRegion::Oam
-                            if resolution.disposition().blocked_reason()
-                                == Some(BusBlockReason::PpuOamBlockedDuringMode2) =>
+                            if resolution
+                                .disposition()
+                                .blocked_reason()
+                                .is_some_and(ppu_scan_blocks_oam) =>
                         {
                             true
                         }
@@ -130,6 +160,14 @@ impl Bus {
         let _ = state;
         self.console_model.is_dmg_family() && address_may_hit_oam_corruption(address)
     }
+}
+
+/// The bus already reports Mode `3` while the scan drives the last row, so both reasons can belong to the scan. The PPU decides from its own dot whether a row is still driven.
+fn ppu_scan_blocks_oam(reason: BusBlockReason) -> bool {
+    matches!(
+        reason,
+        BusBlockReason::PpuOamBlockedDuringMode2 | BusBlockReason::PpuOamBlockedDuringMode3
+    )
 }
 
 fn access_kind_for_cpu_address_event(kind: CpuAddressEventKind) -> BusAccessKind {
