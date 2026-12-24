@@ -74,6 +74,9 @@ impl FramebufferOracle {
                     .to_string(),
             );
         }
+        if projection == FramebufferProjection::Rgb555 && source != FramebufferSource::Cgb {
+            return Err("framebuffer projection \"rgb555\" requires source \"cgb\"".to_string());
+        }
         if compare == FramebufferCompare::Exact && tolerance.is_some() {
             return Err(
                 "framebuffer tolerance requires compare \"grayscale-tolerance\"".to_string(),
@@ -133,6 +136,19 @@ impl FramebufferOracle {
                         .map(|path| {
                             Ok(FramebufferRgbFixture {
                                 framebuffer: read_rgb_fixture(&path)?,
+                                path,
+                            })
+                        })
+                        .collect::<Result<Vec<_>, String>>()?,
+                },
+                FramebufferProjection::Rgb555 => FramebufferComparison::Rgb555 {
+                    fixtures: fixture_paths
+                        .into_iter()
+                        .map(|path| {
+                            Ok(FramebufferRgb555Fixture {
+                                framebuffer: rgb888_to_rgb555_framebuffer(&read_rgb_fixture(
+                                    &path,
+                                )?),
                                 path,
                             })
                         })
@@ -286,6 +302,14 @@ impl FramebufferOracle {
                 };
                 Ok(fixtures.iter().any(|fixture| fixture.framebuffer == actual))
             }
+            FramebufferComparison::Rgb555 { fixtures } => {
+                let actual = rgb555_framebuffer(
+                    framebuffer
+                        .cgb_rgb555
+                        .ok_or_else(|| "CGB RGB555 framebuffer is not available".to_string())?,
+                )?;
+                Ok(fixtures.iter().any(|fixture| fixture.framebuffer == actual))
+            }
         }
     }
 
@@ -342,6 +366,10 @@ impl FramebufferOracle {
                 "framebuffer did not match exact RGB fixture {}",
                 fixture_list(fixtures.iter().map(|fixture| &fixture.path))
             ),
+            FramebufferComparison::Rgb555 { fixtures } => format!(
+                "framebuffer did not match exact RGB555 fixture {}",
+                fixture_list(fixtures.iter().map(|fixture| &fixture.path))
+            ),
         }
     }
 
@@ -372,6 +400,15 @@ impl FramebufferOracle {
             ),
             FramebufferComparison::Rgb { fixtures } => (
                 "rgb",
+                "exact",
+                None,
+                fixtures
+                    .iter()
+                    .map(|fixture| fixture.path.clone())
+                    .collect::<Vec<_>>(),
+            ),
+            FramebufferComparison::Rgb555 { fixtures } => (
+                "rgb555",
                 "exact",
                 None,
                 fixtures
@@ -457,6 +494,7 @@ enum FramebufferProjection {
     PaletteRank,
     Grayscale,
     Rgb,
+    Rgb555,
 }
 
 impl FramebufferProjection {
@@ -465,6 +503,7 @@ impl FramebufferProjection {
             "palette-rank" => Ok(Self::PaletteRank),
             "grayscale" => Ok(Self::Grayscale),
             "rgb" => Ok(Self::Rgb),
+            "rgb555" => Ok(Self::Rgb555),
             other => Err(format!("unsupported framebuffer projection {other:?}")),
         }
     }
@@ -533,6 +572,9 @@ enum FramebufferComparison {
     Rgb {
         fixtures: Vec<FramebufferRgbFixture>,
     },
+    Rgb555 {
+        fixtures: Vec<FramebufferRgb555Fixture>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -554,6 +596,12 @@ struct FramebufferRgbFixture {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+struct FramebufferRgb555Fixture {
+    path: PathBuf,
+    framebuffer: Rgb555Framebuffer,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct PaletteRankFramebuffer {
     width: usize,
     height: usize,
@@ -569,6 +617,13 @@ struct GrayscaleFramebuffer {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct RgbFramebuffer {
+    width: usize,
+    height: usize,
+    pixels: Vec<[u8; 3]>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Rgb555Framebuffer {
     width: usize,
     height: usize,
     pixels: Vec<[u8; 3]>,
@@ -1006,6 +1061,33 @@ fn rgb555_rgb_framebuffer(pixels: &[u16]) -> Result<RgbFramebuffer, String> {
         height: FRAMEBUFFER_HEIGHT,
         pixels: rgb555_colors(pixels)?,
     })
+}
+
+fn rgb555_framebuffer(pixels: &[u16]) -> Result<Rgb555Framebuffer, String> {
+    Ok(rgb888_to_rgb555_framebuffer(&rgb555_rgb_framebuffer(
+        pixels,
+    )?))
+}
+
+/// Recovers the five-bit channels from an RGB888 image.
+///
+/// Emulators expand five bits to eight in different ways, some of them through RGB565, so the same
+/// CGB color can differ by a few units between two fixtures. Those expansions stay closer to the
+/// original level than to its neighbors, so rounding to the nearest level undoes any of them.
+fn rgb888_to_rgb555_framebuffer(framebuffer: &RgbFramebuffer) -> Rgb555Framebuffer {
+    Rgb555Framebuffer {
+        width: framebuffer.width,
+        height: framebuffer.height,
+        pixels: framebuffer
+            .pixels
+            .iter()
+            .map(|color| color.map(nearest_five_bit_level))
+            .collect(),
+    }
+}
+
+fn nearest_five_bit_level(channel: u8) -> u8 {
+    ((u16::from(channel) * 31 + 127) / 255) as u8
 }
 
 fn rgb555_colors(pixels: &[u16]) -> Result<Vec<[u8; 3]>, String> {

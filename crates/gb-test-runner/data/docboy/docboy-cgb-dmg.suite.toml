@@ -2,8 +2,9 @@ family = "docboy-cgb-dmg"
 suite_name = "docboy-cgb-dmg"
 report = "docboy"
 model = "cgb"
+revision = "cpu-cgb-d"
 timeout_frames = 72
-oracle = { type = "framebuffer", mode = "until-match" }
+oracle = { type = "framebuffer", mode = "until-match", source = "cgb", projection = "rgb555" }
 
 [[case]]
 id = "docboy-cgb-dmg-apu-pcm12-ch1-read"

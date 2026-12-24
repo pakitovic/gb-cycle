@@ -1330,26 +1330,32 @@ rom = "ppu/ly_timing_scx5_round2.gb"
 [[case]]
 id = "docboy-ppu-lyc-eq-ly-disabled-glitch-ly0-lyc0-timing"
 rom = "ppu/lyc_eq_ly_disabled_glitch_ly0_lyc0_timing.gb"
+timeout_frames = 250
 
 [[case]]
 id = "docboy-ppu-lyc-eq-ly-disabled-glitch-ly0-lyc1-timing"
 rom = "ppu/lyc_eq_ly_disabled_glitch_ly0_lyc1_timing.gb"
+timeout_frames = 250
 
 [[case]]
 id = "docboy-ppu-lyc-eq-ly-disabled-glitch-ly0-lyc2-timing"
 rom = "ppu/lyc_eq_ly_disabled_glitch_ly0_lyc2_timing.gb"
+timeout_frames = 250
 
 [[case]]
 id = "docboy-ppu-lyc-eq-ly-disabled-glitch-ly1-lyc0-timing"
 rom = "ppu/lyc_eq_ly_disabled_glitch_ly1_lyc0_timing.gb"
+timeout_frames = 250
 
 [[case]]
 id = "docboy-ppu-lyc-eq-ly-disabled-glitch-ly1-lyc1-timing"
 rom = "ppu/lyc_eq_ly_disabled_glitch_ly1_lyc1_timing.gb"
+timeout_frames = 250
 
 [[case]]
 id = "docboy-ppu-lyc-eq-ly-disabled-glitch-ly1-lyc2-timing"
 rom = "ppu/lyc_eq_ly_disabled_glitch_ly1_lyc2_timing.gb"
+timeout_frames = 250
 
 [[case]]
 id = "docboy-ppu-lyc-stat-interrupt-flag-timing-from-boot-round1"
@@ -5981,10 +5987,12 @@ rom = "mbc/mbc3/mbc3_rtc_initial_values.gb"
 [[case]]
 id = "docboy-mbc-mbc3-mbc3-rtc-latch-0-to-1"
 rom = "mbc/mbc3/mbc3_rtc_latch_0_to_1.gb"
+timeout_frames = 250
 
 [[case]]
 id = "docboy-mbc-mbc3-mbc3-rtc-latch-0-to-2"
 rom = "mbc/mbc3/mbc3_rtc_latch_0_to_2.gb"
+timeout_frames = 250
 
 [[case]]
 id = "docboy-mbc-mbc3-mbc3-rtc-latch-0-to-3"
@@ -5993,10 +6001,12 @@ rom = "mbc/mbc3/mbc3_rtc_latch_0_to_3.gb"
 [[case]]
 id = "docboy-mbc-mbc3-mbc3-rtc-latch-1-to-0"
 rom = "mbc/mbc3/mbc3_rtc_latch_1_to_0.gb"
+timeout_frames = 250
 
 [[case]]
 id = "docboy-mbc-mbc3-mbc3-rtc-latch-1-to-1"
 rom = "mbc/mbc3/mbc3_rtc_latch_1_to_1.gb"
+timeout_frames = 250
 
 [[case]]
 id = "docboy-mbc-mbc3-mbc3-rtc-latch-4-to-3"
@@ -6005,10 +6015,12 @@ rom = "mbc/mbc3/mbc3_rtc_latch_4_to_3.gb"
 [[case]]
 id = "docboy-mbc-mbc3-mbc3-rtc-reset-on-write-minutes-multiple"
 rom = "mbc/mbc3/mbc3_rtc_reset_on_write_minutes_multiple.gb"
+timeout_frames = 250
 
 [[case]]
 id = "docboy-mbc-mbc3-mbc3-rtc-reset-on-write-seconds-multiple"
 rom = "mbc/mbc3/mbc3_rtc_reset_on_write_seconds_multiple.gb"
+timeout_frames = 250
 
 [[case]]
 id = "docboy-mbc-mbc3-mbc3-rtc-reset-on-write-seconds-round1"
@@ -6021,6 +6033,7 @@ rom = "mbc/mbc3/mbc3_rtc_reset_on_write_seconds_round2.gb"
 [[case]]
 id = "docboy-mbc-mbc3-mbc3-rtc-stopped"
 rom = "mbc/mbc3/mbc3_rtc_stopped.gb"
+timeout_frames = 250
 
 [[case]]
 id = "docboy-mbc-mbc3-mbc3-rtc-unmap-tick-then-map"

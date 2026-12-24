@@ -400,6 +400,60 @@ fn framebuffer_cgb_rgb_projection_compares_exact_color() {
 }
 
 #[test]
+fn framebuffer_cgb_rgb555_projection_undoes_the_fixture_channel_expansion() {
+    let temp_dir = temp_dir("cgb-rgb555");
+    fs::create_dir_all(&temp_dir).expect("temp dir should be creatable");
+    let levels: Vec<u16> = (0..PIXELS).map(|index| (index % 32) as u16).collect();
+    let rgb555: Vec<u16> = levels
+        .iter()
+        .map(|level| level | (level << 5) | (level << 10))
+        .collect();
+    let through_rgb565: Vec<[u8; 3]> = levels
+        .iter()
+        .map(|level| {
+            let five_bit = (level * 255 / 31) as u8;
+            let six_bit = (((level << 1) | (level >> 4)) * 255 / 63) as u8;
+            [five_bit, six_bit, five_bit]
+        })
+        .collect();
+    let mut one_level_off = through_rgb565.clone();
+    one_level_off[8] = through_rgb565[9];
+
+    for (name, pixels, expected_pass) in [
+        ("same", &through_rgb565, true),
+        ("off", &one_level_off, false),
+    ] {
+        let fixture = temp_dir.join(format!("{name}.png"));
+        write_rgb_png(&fixture, pixels);
+        let mut oracle = Oracle::from_manifest(&parse_oracle_config(&format!(
+            "oracle = {{ type = \"framebuffer\", source = \"cgb\", projection = \"rgb555\", fixture = {:?} }}",
+            fixture.to_string_lossy()
+        )))
+        .expect("RGB555 framebuffer oracle should parse");
+        assert_eq!(
+            oracle
+                .framebuffer_artifact_descriptor()
+                .expect("RGB555 framebuffer oracle should expose artifacts")
+                .projection,
+            "rgb555"
+        );
+        let outcome = oracle
+            .finish(observations(1, None, Some(&rgb555), true))
+            .expect("oracle should finish");
+        if expected_pass {
+            assert_eq!(outcome, OracleOutcome::Passed);
+        } else {
+            assert!(matches!(
+                outcome,
+                OracleOutcome::Failed(message) if message.contains("exact RGB555")
+            ));
+        }
+    }
+
+    fs::remove_dir_all(temp_dir).expect("temp dir should be removable");
+}
+
+#[test]
 fn framebuffer_reports_mismatch_as_failed_outcome() {
     let temp_dir = temp_dir("mismatch");
     fs::create_dir_all(&temp_dir).expect("temp dir should be creatable");
@@ -531,6 +585,13 @@ fn framebuffer_rejects_invalid_parameter_combinations() {
         ))
         .expect_err("tolerance compare needs grayscale projection")
         .contains("requires projection")
+    );
+    assert!(
+        Oracle::from_manifest(&parse_oracle_config(
+            "oracle = { type = \"framebuffer\", projection = \"rgb555\", fixture = \"missing.png\" }"
+        ))
+        .expect_err("RGB555 projection needs the CGB framebuffer")
+        .contains("requires source")
     );
     assert!(
         Oracle::from_manifest(&parse_oracle_config(
