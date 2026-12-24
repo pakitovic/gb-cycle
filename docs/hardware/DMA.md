@@ -104,6 +104,9 @@ Unless another source is named, Gambatte's `dma/*` ROMs, measured on a CPU CGB C
 - [hardware fact] A GDMA write or an HBlank only *requests* a transfer. The CPU gives up the bus when it ends the first M-cycle of an instruction or of an interrupt dispatch. The opcode of that M-cycle has already been read, so the CPU executes it after the transfer. An interrupt that arrives meanwhile discards that read. [`CPU.md`](CPU.md) owns the latch.
 - [hardware fact] A block takes `32` T-cycles at normal speed and `64` at double speed, about `8` µs in both. Each GDMA burst or HDMA block also stops the CPU for one more M-cycle. The counters and `HDMA5` change when the CPU gets the bus back.
 - [hardware fact] Each HBlank of lines `0-143` requests one block. With the LCD off, enabling HDMA requests one block and no more follow until the LCD is on again.
+- [hardware fact] Mode `0` of a disabled LCD does not end when the LCD is enabled. It lasts until the first mode `3` of line `0`, so enabling HDMA in that stretch also requests one block at once, and the HBlank at the end of the line requests the next one. DocBoy `hdma/hdma_remaining_length_ly0_*` measures both.
+- [hardware fact] Disabling the LCD inside an HBlank only extends that HBlank and requests nothing. DocBoy `hdma/hdma_ppu_on_turn_off_during_ly0_hblank` shows it. Disabling it in any other mode starts mode `0`, which requests one block.
+- [inference] Enabling the LCD requests nothing by itself, because mode `0` goes on without an edge.
 - [hardware fact] Enabling HDMA inside an HBlank requests a block at once. The check sees the HBlank as it is one M-cycle after the write.
 - [inference] The DMA sees the HBlank from `3` dots after the start of mode `0` (`2` at double speed) to the end of the line, and at normal speed also on dot `0` of the next one. These dots are the values that pass the most Gambatte `dma` ROMs; they are not a direct measurement.
 - [hardware fact] An HBlank that starts while a transfer is still copying requests nothing.
@@ -235,7 +238,7 @@ Unless another source is named, Gambatte's `dma/*` ROMs, measured on a CPU CGB C
 - focused OAM-blocking tests
 - DMG timing-window tests that keep the documented `160`-M-cycle burst body visible while also locking the current post-`FF46` CPU-visible start/end seam
 - CGB OAM DMA normal-speed versus double-speed tests that keep the `160` CPU M-cycle body stable, show the LCD-domain dot duration difference, keep HRAM accessible during the CGB source-bus restriction, preserve restart speed-profile latching, and prove LCD/APU domains do not inherit OAM-DMA speed handling while VRAM DMA remains separately speed-aware in the LCD/real-time domain
-- CGB GDMA/HDMA tests covering blocking SameSuite framebuffer fixtures, cancel readback, live source ROM/SRAM bank and destination `VBK` mapping between HDMA blocks, visible-HBlank line gating, LCD-off one-block gating, HBlank exit/seam behavior, double-speed block timing, the bus grant at the end of an opcode fetch, `HALT` and speed-switch holds, destination wrap and overflow, and undriven sources
+- CGB GDMA/HDMA tests covering blocking SameSuite framebuffer fixtures, cancel readback, live source ROM/SRAM bank and destination `VBK` mapping between HDMA blocks, visible-HBlank line gating, LCD-off one-block gating, mode `0` across an LCD disable and enable, HBlank exit/seam behavior, double-speed block timing, the bus grant at the end of an opcode fetch, `HALT` and speed-switch holds, destination wrap and overflow, and undriven sources
 - source-bus-aware CPU-access tests during active DMG OAM DMA
 - transfer-progress and completion-order tests
 - tests that DMA-visible blocking for a T-cycle matches the DMA state produced by that same cycle's scheduler step

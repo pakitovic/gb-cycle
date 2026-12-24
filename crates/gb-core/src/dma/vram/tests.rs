@@ -170,7 +170,7 @@ fn the_window_follows_mode_0_into_the_first_dot_of_the_next_line_only_at_normal_
     let hblank = PpuBusState::lcd_enabled(PpuAccessMode::HBlank);
     let oam_scan = PpuBusState::lcd_enabled(PpuAccessMode::OamScan);
     let at_dot = |ppu, ly, line_dot, speed_mode| {
-        VramDmaHBlankWindow::at_dot(ppu, ly, line_dot, 256, speed_mode)
+        VramDmaHBlankWindow::at_dot(ppu, ly, line_dot, 256, speed_mode, false)
     };
 
     for (speed_mode, open_dot, next_line_start) in [
@@ -197,6 +197,41 @@ fn the_window_follows_mode_0_into_the_first_dot_of_the_next_line_only_at_normal_
         at_dot(PpuBusState::lcd_disabled(), 0, 0, CgbSpeedMode::Normal),
         VramDmaHBlankWindow::LcdDisabled
     );
+}
+
+#[test]
+fn the_window_of_a_disabled_lcd_lasts_until_the_first_mode_3() {
+    let hblank = PpuBusState::lcd_enabled(PpuAccessMode::HBlank);
+    let drawing = PpuBusState::lcd_enabled(PpuAccessMode::Drawing);
+
+    for (speed_mode, open_dot) in [(CgbSpeedMode::Normal, 259), (CgbSpeedMode::Double, 258)] {
+        let at_dot =
+            |ppu, line_dot| VramDmaHBlankWindow::at_dot(ppu, 0, line_dot, 256, speed_mode, true);
+
+        assert_eq!(at_dot(hblank, 0), VramDmaHBlankWindow::LcdDisabled);
+        assert_eq!(at_dot(hblank, 76), VramDmaHBlankWindow::LcdDisabled);
+        assert_eq!(at_dot(drawing, 80), VramDmaHBlankWindow::None);
+        assert_eq!(at_dot(drawing, 255), VramDmaHBlankWindow::None);
+        // The real HBlank of the line keeps its opening delay.
+        assert_eq!(at_dot(hblank, 256), VramDmaHBlankWindow::None);
+        assert_eq!(at_dot(hblank, open_dot - 1), VramDmaHBlankWindow::None);
+        assert_eq!(at_dot(hblank, open_dot), HBLANK_LINE_0);
+    }
+}
+
+#[test]
+fn disabling_the_lcd_requests_a_block_only_outside_an_hblank() {
+    for (previous, requested) in [(VramDmaHBlankWindow::None, true), (HBLANK_LINE_0, false)] {
+        let mut dma = vram_dma(0xC120, 0x0800);
+        dma.write_hdma5(0x83);
+        observe(&mut dma, HBLANK_LINE_0, 4);
+        run_requested_burst(&mut dma);
+        observe(&mut dma, previous, 1);
+
+        observe(&mut dma, VramDmaHBlankWindow::LcdDisabled, 1);
+
+        assert_eq!(dma.vram_dma_requested(), requested, "after {previous:?}");
+    }
 }
 
 #[test]
