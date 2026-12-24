@@ -12,7 +12,7 @@ use crate::model::{ConsoleModel, HardwareRevision};
 use crate::scheduler::{CycleContext, DerivedEdge};
 use crate::speed::CgbSpeedMode;
 
-use self::channels::{ApuChannels, ChannelOutputState};
+use self::channels::{ApuChannels, Channel1Context, ChannelOutputState};
 #[cfg(test)]
 use self::channels::{Channel3State, Channel4State};
 use self::common::*;
@@ -466,10 +466,9 @@ impl Apu {
                 self.apu_clock = (self.apu_clock + 1) & 0x03;
             }
             self.channels.tick_fast_timers(
-                self.console_model,
+                self.channel_1_context(speed_mode),
                 clock_generation_timers,
                 self.apu_clock,
-                t_cycle_phase,
             );
         } else if clock_generation_timers {
             self.channels.tick_powered_off_timebase();
@@ -493,7 +492,7 @@ impl Apu {
         if self.late_frame_edge_countdown > 0 {
             self.late_frame_edge_countdown -= 1;
             if self.late_frame_edge_countdown == 0 {
-                self.advance_frame_sequencer();
+                self.advance_frame_sequencer(speed_mode);
             }
         }
 
@@ -502,7 +501,7 @@ impl Apu {
                 if speed_mode == CgbSpeedMode::Double && self.double_speed_frame_edge_late {
                     self.late_frame_edge_countdown = LATE_FRAME_EDGE_T_CYCLES;
                 } else {
-                    self.advance_frame_sequencer();
+                    self.advance_frame_sequencer(speed_mode);
                 }
             }
         }
@@ -510,8 +509,8 @@ impl Apu {
         self.tick_output_path();
     }
 
-    pub(crate) fn on_div_apu_edge(&mut self) {
-        self.advance_frame_sequencer();
+    pub(crate) fn on_div_apu_edge(&mut self, speed_mode: CgbSpeedMode) {
+        self.advance_frame_sequencer(speed_mode);
     }
 
     /// Every switch to double speed moves the APU clock by half a period against the divider, so a powered APU sees the `DIV-APU` edges one M-cycle late after an odd number of them.
@@ -656,6 +655,15 @@ impl Apu {
         )
     }
 
+    fn channel_1_context(&self, speed_mode: CgbSpeedMode) -> Channel1Context {
+        Channel1Context {
+            console_model: self.console_model,
+            revision: self.revision,
+            speed_mode,
+            t_cycle_phase: self.t_cycle_phase,
+        }
+    }
+
     fn channel_output_state(&self) -> ChannelOutputState {
         let mut output = self.channels.output_state();
         let startup_silent_channel_mask = self.startup_silent_channel_mask & CHANNEL_ACTIVE_MASK;
@@ -688,7 +696,7 @@ impl Apu {
             .tick(&self.master, output_resolution.channel_output);
     }
 
-    fn advance_frame_sequencer(&mut self) {
+    fn advance_frame_sequencer(&mut self, speed_mode: CgbSpeedMode) {
         if self.skip_next_frame_sequencer_edge {
             self.skip_next_frame_sequencer_edge = false;
             self.preview_output_path();
@@ -705,7 +713,8 @@ impl Apu {
             self.channels.clock_length_all();
         }
         if clocks.sweep {
-            self.channels.clock_sweep_ch1(self.console_model);
+            self.channels
+                .clock_sweep_ch1(self.channel_1_context(speed_mode));
         }
         if !clocks.length && self.console_model.is_cgb_family() {
             self.channels

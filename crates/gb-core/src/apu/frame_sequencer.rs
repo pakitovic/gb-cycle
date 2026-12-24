@@ -1,10 +1,7 @@
-use crate::model::ConsoleModel;
 use crate::speed::CgbSpeedMode;
 
 const FRAME_SEQUENCER_STEP_MASK: u8 = 0x07;
 const ENVELOPE_TRIGGER_DELAY_APU_CLOCKS: u16 = 4;
-const DMG_SWEEP_TRIGGER_DELAY_APU_CLOCKS: u16 = 4;
-const CGB_SWEEP_TRIGGER_DELAY_APU_CLOCKS: u16 = 8;
 
 /// An `NR52` power-on takes effect one M-cycle after the write, so it already sees a `DIV-APU` signal that rises inside that M-cycle.
 ///
@@ -64,19 +61,6 @@ impl FrameSequencerPhase {
         frame_sequencer_step_clocks_envelope(self.next_step)
             || self.apu_clocks_to_edge <= ENVELOPE_TRIGGER_DELAY_APU_CLOCKS
                 && frame_sequencer_step_clocks_envelope(self.next_step + 1)
-    }
-
-    /// Whether the next edge clocks the sweep before a trigger written now has reached it.
-    ///
-    /// The delay is one M-cycle on DMG and two on CGB. Gambatte `ch1_init_reset_sweep_counter_timing_4` (DMG) and `_10` (CGB) pin it.
-    pub(super) const fn sweep_clock_precedes_trigger(self, console_model: ConsoleModel) -> bool {
-        let trigger_delay = if console_model.is_cgb_family() {
-            CGB_SWEEP_TRIGGER_DELAY_APU_CLOCKS
-        } else {
-            DMG_SWEEP_TRIGGER_DELAY_APU_CLOCKS
-        };
-        self.apu_clocks_to_edge <= trigger_delay
-            && frame_sequencer_step_clocks_sweep(self.next_step)
     }
 }
 

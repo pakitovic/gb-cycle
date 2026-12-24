@@ -212,7 +212,8 @@ fn finalize_cpu_micro_operation(
     let stop_div_reset = cpu.take_stop_div_reset_request();
 
     if cpu.take_cgb_speed_switch_request() {
-        let selected_speed = speed.current_speed().toggled();
+        let previous_speed = speed.current_speed();
+        let selected_speed = previous_speed.toggled();
         let pauses_cpu = cpu.speed_switch_pause_active();
         if pauses_cpu {
             let _ = speed.begin_prepared_speed_switch();
@@ -222,7 +223,7 @@ fn finalize_cpu_micro_operation(
 
         let effects = timer.switch_speed_with_effects(selected_speed, apu.revision(), pauses_cpu);
         if effects.apu_frame_sequencer_edge {
-            apu.on_div_apu_edge();
+            apu.on_div_apu_edge(previous_speed);
         }
 
         apu.on_speed_switch(selected_speed);
@@ -310,7 +311,7 @@ pub(super) fn commit_pending_ppu_mmio_write(
 fn apply_stop_div_reset(apu: &mut Apu, timer: &mut Timer, speed_mode: CgbSpeedMode) {
     let effects = timer.stop_reset_divider_with_effects_for_speed(speed_mode);
     if effects.apu_frame_sequencer_edge {
-        apu.on_div_apu_edge();
+        apu.on_div_apu_edge(speed_mode);
     }
 }
 

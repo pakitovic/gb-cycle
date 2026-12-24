@@ -13,7 +13,7 @@ use super::common::{
 };
 use super::control::ApuStartupState;
 
-pub(super) use ch1::Channel1State;
+pub(super) use ch1::{Channel1Context, Channel1State};
 pub(super) use ch2::Channel2State;
 pub(super) use ch3::Channel3State;
 pub(super) use ch4::Channel4State;
@@ -46,16 +46,14 @@ impl ApuChannels {
 
     pub(super) fn tick_fast_timers(
         &mut self,
-        console_model: ConsoleModel,
+        channel_1_context: Channel1Context,
         clock_generation_timers: bool,
         apu_clock: u8,
-        t_cycle_phase: u8,
     ) {
         self.channel_1.tick_fast_timer_with_clock_gate(
-            console_model,
+            channel_1_context,
             clock_generation_timers,
             apu_clock,
-            t_cycle_phase,
         );
         self.channel_2
             .tick_fast_timer_with_clock_gate(clock_generation_timers);
@@ -91,8 +89,8 @@ impl ApuChannels {
             .clock_cgb_live_write_pending_even_envelope_tick();
     }
 
-    pub(super) fn clock_sweep_ch1(&mut self, console_model: ConsoleModel) {
-        self.channel_1.clock_sweep(console_model);
+    pub(super) fn clock_sweep_ch1(&mut self, context: Channel1Context) {
+        self.channel_1.clock_sweep(context);
     }
 
     pub(super) fn apply_startup(

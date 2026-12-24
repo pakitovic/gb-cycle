@@ -170,14 +170,10 @@ impl Apu {
     ) {
         if self.master.powered {
             let phase = self.frame_sequencer_phase(speed_mode, div_apu_signal);
-            self.channels.channel_1.write_register(
-                register,
-                value,
-                self.console_model,
-                self.revision,
-                speed_mode,
-                phase,
-            );
+            let context = self.channel_1_context(speed_mode);
+            self.channels
+                .channel_1
+                .write_register(register, value, context, phase);
         } else {
             self.channels
                 .channel_1

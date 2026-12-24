@@ -334,26 +334,67 @@ fn trigger_just_before_a_div_apu_edge_reaches_the_envelope_after_it() {
 
 #[test]
 fn trigger_just_before_a_sweep_clock_misses_it() {
-    for (console_model, t_cycles_to_edge, misses) in [
-        (ConsoleModel::GameBoy, 4, true),
-        (ConsoleModel::GameBoy, 8, false),
-        (ConsoleModel::GameBoyColor, 8, true),
-        (ConsoleModel::GameBoyColor, 12, false),
+    for (console_model, revision, t_cycles_to_edge, misses) in [
+        (ConsoleModel::GameBoy, HardwareRevision::DmgCpuB, 4, true),
+        (ConsoleModel::GameBoy, HardwareRevision::DmgCpuB, 8, false),
+        (
+            ConsoleModel::GameBoyColor,
+            HardwareRevision::CpuCgbC,
+            8,
+            true,
+        ),
+        (
+            ConsoleModel::GameBoyColor,
+            HardwareRevision::CpuCgbC,
+            12,
+            false,
+        ),
+        (
+            ConsoleModel::GameBoyColor,
+            HardwareRevision::CpuCgbD,
+            4,
+            true,
+        ),
+        (
+            ConsoleModel::GameBoyColor,
+            HardwareRevision::CpuCgbD,
+            8,
+            false,
+        ),
+        (
+            ConsoleModel::GameBoyColor,
+            HardwareRevision::CpuCgbE,
+            8,
+            true,
+        ),
+        (
+            ConsoleModel::GameBoyColor,
+            HardwareRevision::CpuCgbE,
+            12,
+            false,
+        ),
     ] {
-        let mut apu = Apu::new(console_model);
+        let mut apu = Apu::new_with_revision(console_model, revision);
         apu.write_register(0xFF26, 0x80);
         apu.frame_sequencer.step = 2;
         apu.write_register(0xFF10, 0x20);
         apu.write_register(0xFF12, 0xF0);
-        write_before_edge(&mut apu, 0xFF14, 0x80, t_cycles_to_edge);
+        apu.write_register(0xFF14, 0x80);
         let timer = apu.channels.channel_1.sweep.timer;
 
-        tick_apu_with_edges(&mut apu, 0, &[DerivedEdge::ApuFrameSequencerEdge]);
+        for t_cycle in 1..t_cycles_to_edge {
+            tick_apu_with_edges(&mut apu, t_cycle, &[]);
+        }
+        tick_apu_with_edges(
+            &mut apu,
+            t_cycles_to_edge,
+            &[DerivedEdge::ApuFrameSequencerEdge],
+        );
 
         assert_eq!(
             apu.channels.channel_1.sweep.timer == timer,
             misses,
-            "{console_model:?}, {t_cycles_to_edge} T-cycles before the edge"
+            "{revision:?}, {t_cycles_to_edge} T-cycles before the edge"
         );
     }
 }
