@@ -207,6 +207,8 @@ fn finalize_cpu_micro_operation(
         bus.route_cpu_address_event(event, arbitration_state, ppu);
     }
 
+    apu.complete_wave_fetch_from_cpu_bus(cpu.registers().pc);
+
     let stop_div_reset = cpu.take_stop_div_reset_request();
 
     if cpu.take_cgb_speed_switch_request() {
