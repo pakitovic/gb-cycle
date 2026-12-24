@@ -64,7 +64,8 @@ pub enum ExternalPortAttachmentSnapshot {
     Loopback,
     Printer(PrinterSnapshot),
     GameLinkDmg04 {
-        incoming_byte: Option<u8>,
+        /// Level of the other console's `SOUT`, or `None` when nothing drives the line.
+        incoming_line: Option<bool>,
     },
     FourPlayerAdapterDmg07 {
         port: Dmg07Port,
@@ -105,7 +106,8 @@ struct LoopbackAttachmentState;
     Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
 )]
 struct Dmg04AttachmentState {
-    incoming_byte: Option<u8>,
+    #[serde(default)]
+    incoming_line: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -202,9 +204,9 @@ impl ExternalPort {
         }
     }
 
-    pub(crate) fn set_dmg04_incoming_byte(&mut self, incoming_byte: Option<u8>) {
+    pub(crate) fn set_dmg04_incoming_line(&mut self, incoming_line: Option<bool>) {
         if let ExternalPortAttachment::GameLinkDmg04(endpoint) = &mut self.attachment {
-            endpoint.incoming_byte = incoming_byte;
+            endpoint.incoming_line = incoming_line;
         }
     }
 
@@ -297,7 +299,7 @@ impl ExternalPortAttachment {
             Self::Loopback(_) => ExternalPortAttachmentSnapshot::Loopback,
             Self::Printer(printer) => ExternalPortAttachmentSnapshot::Printer(printer.snapshot()),
             Self::GameLinkDmg04(endpoint) => ExternalPortAttachmentSnapshot::GameLinkDmg04 {
-                incoming_byte: endpoint.incoming_byte,
+                incoming_line: endpoint.incoming_line,
             },
             Self::FourPlayerAdapterDmg07(endpoint) => {
                 ExternalPortAttachmentSnapshot::FourPlayerAdapterDmg07 {
@@ -311,8 +313,8 @@ impl ExternalPortAttachment {
 
 impl Dmg04AttachmentState {
     const fn serial_peer(&self) -> SerialPeer {
-        match self.incoming_byte {
-            Some(byte) => SerialPeer::StagedIncomingByte { byte },
+        match self.incoming_line {
+            Some(high) => SerialPeer::IncomingLine { high },
             None => SerialPeer::Disconnected,
         }
     }
@@ -405,20 +407,20 @@ mod tests {
         assert_eq!(
             external_port.snapshot().attachment,
             ExternalPortAttachmentSnapshot::GameLinkDmg04 {
-                incoming_byte: None
+                incoming_line: None
             }
         );
 
-        external_port.set_dmg04_incoming_byte(Some(0x3C));
+        external_port.set_dmg04_incoming_line(Some(false));
 
         assert_eq!(
             external_port.serial_peer(),
-            SerialPeer::StagedIncomingByte { byte: 0x3C }
+            SerialPeer::IncomingLine { high: false }
         );
         assert_eq!(
             external_port.snapshot().attachment,
             ExternalPortAttachmentSnapshot::GameLinkDmg04 {
-                incoming_byte: Some(0x3C)
+                incoming_line: Some(false)
             }
         );
     }
@@ -427,7 +429,7 @@ mod tests {
     fn startup_reset_preserves_the_attachment_kind() {
         let mut external_port = ExternalPort::new();
         external_port.set_attachment_kind(ExternalPortAttachmentKind::GameLinkDmg04);
-        external_port.set_dmg04_incoming_byte(Some(0xA5));
+        external_port.set_dmg04_incoming_line(Some(true));
 
         external_port.apply_startup_reset();
 
@@ -439,7 +441,7 @@ mod tests {
         assert_eq!(
             external_port.snapshot().attachment,
             ExternalPortAttachmentSnapshot::GameLinkDmg04 {
-                incoming_byte: None
+                incoming_line: None
             }
         );
     }

@@ -1,0 +1,1 @@
+serial.console_model=GameBoy serial.status=Ready serial.sb=0x00 serial.clock_mode=Internal serial.transfer_state=Idle

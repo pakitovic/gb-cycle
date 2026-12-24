@@ -6,7 +6,7 @@ timeout_tcycles = 5000
 
 [[case]]
 id = "dmg04-basic-exchange"
-oracle = { type = "snapshot", fixture = "fixtures/dmg04/basic-exchange.snapshot" }
+oracle = { type = "snapshot", subsystem = "serial", fixture = "fixtures/dmg04/basic-exchange.snapshot" }
 
   [[case.participant]]
   id = "left"

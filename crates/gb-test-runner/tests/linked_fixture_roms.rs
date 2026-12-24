@@ -86,7 +86,7 @@ fn basic_right_fixture_matches_its_documented_program() {
 #[test]
 fn stale_left_fixture_matches_its_documented_program() {
     assert_fixture_rom_matches_program(
-        "data/linked/fixtures/dmg04/stale-left.gb",
+        "data/linked/fixtures/dmg04/no-reload-left.gb",
         &[
             0x3E, 0xA5, 0xE0, 0x01, 0x3E, 0x81, 0xE0, 0x02, 0x06, 0xFF, 0x05, 0x20, 0xFD, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x3E, 0x81, 0xE0, 0x02, 0xC3, 0x16, 0x01,
@@ -97,7 +97,7 @@ fn stale_left_fixture_matches_its_documented_program() {
 #[test]
 fn stale_right_fixture_matches_its_documented_program() {
     assert_fixture_rom_matches_program(
-        "data/linked/fixtures/dmg04/stale-right.gb",
+        "data/linked/fixtures/dmg04/no-reload-right.gb",
         &[
             0x3E, 0x3C, 0xE0, 0x01, 0x3E, 0x80, 0xE0, 0x02, 0x06, 0xFF, 0x05, 0x20, 0xFD, 0x3E,
             0xF0, 0xE0, 0x01, 0x3E, 0x80, 0xE0, 0x02, 0xC3, 0x15, 0x01,
@@ -128,7 +128,7 @@ fn double_master_right_fixture_matches_its_documented_program() {
 #[test]
 fn open_line_right_fixture_matches_its_documented_program() {
     assert_fixture_rom_matches_program(
-        "data/linked/fixtures/dmg04/open-line-right.gb",
+        "data/linked/fixtures/dmg04/idle-right.gb",
         &[0xC3, 0x00, 0x01],
     );
 }

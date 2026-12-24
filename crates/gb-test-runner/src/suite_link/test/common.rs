@@ -53,6 +53,24 @@ pub(super) fn copy_dmg04_basic_fixtures(workspace: &Path) {
     }
 }
 
+/// Copies the `DMG-04` suites of the repository, which no CI workflow runs on their own.
+pub(super) fn copy_committed_dmg04_suites(workspace: &Path) {
+    let source_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/linked");
+    let target_root = workspace.join("crates/gb-test-runner/data/linked");
+    for directory in ["", "fixtures/dmg04"] {
+        let target = target_root.join(directory);
+        fs::create_dir_all(&target).expect("linked dir should be created");
+        for entry in fs::read_dir(source_root.join(directory)).expect("linked dir should be read") {
+            let path = entry.expect("linked entry should be read").path();
+            let name = path.file_name().expect("linked entry should have a name");
+            let selected = !directory.is_empty() || name.to_string_lossy().starts_with("dmg04");
+            if path.is_file() && selected {
+                fs::copy(&path, target.join(name)).expect("linked file should be copied");
+            }
+        }
+    }
+}
+
 pub(super) fn write_dmg04_manifest(workspace: &Path, expected: &str) {
     let linked_dir = workspace.join("crates/gb-test-runner/data/linked");
     fs::create_dir_all(&linked_dir).expect("linked dir should be created");

@@ -10,6 +10,8 @@ pub(crate) struct SnapshotOracle {
     fixture_path: PathBuf,
     expected: String,
     target_participant: Option<String>,
+    /// Compares only the lines of this subsystem, so that a change elsewhere in the machine cannot fail the case.
+    subsystem: Option<String>,
 }
 
 impl SnapshotOracle {
@@ -17,7 +19,7 @@ impl SnapshotOracle {
         config: &OracleConfig,
         fixture_roots: OracleFixtureRoots<'_>,
     ) -> Result<Self, String> {
-        config.reject_unknown_parameters(&["fixture", "target_participant"])?;
+        config.reject_unknown_parameters(&["fixture", "target_participant", "subsystem"])?;
         let fixture_path = resolve_fixture_path(fixture_roots, &config.required_string("fixture")?);
         let expected = std::fs::read_to_string(&fixture_path).map_err(|error| {
             format!(
@@ -29,6 +31,7 @@ impl SnapshotOracle {
             fixture_path,
             expected,
             target_participant: config.optional_string("target_participant")?,
+            subsystem: config.optional_string("subsystem")?,
         })
     }
 
@@ -40,12 +43,25 @@ impl SnapshotOracle {
         &self,
         observations: OracleObservations<'_>,
     ) -> Result<OracleOutcome, String> {
-        let actual = self.target_snapshot(observations)?;
-        if actual == self.expected {
-            Ok(OracleOutcome::Passed)
+        let snapshot = self.target_snapshot(observations)?;
+        let Some(subsystem) = &self.subsystem else {
+            return Ok(if snapshot == self.expected {
+                OracleOutcome::Passed
+            } else {
+                OracleOutcome::Failed(self.failure_message())
+            });
+        };
+
+        let actual = subsystem_lines(snapshot, subsystem);
+        Ok(if actual == self.expected {
+            OracleOutcome::Passed
         } else {
-            Ok(OracleOutcome::Failed(self.failure_message()))
-        }
+            OracleOutcome::Failed(format!(
+                "{}: expected {:?}, actual {actual:?}",
+                self.failure_message(),
+                self.expected
+            ))
+        })
     }
 
     fn target_snapshot<'a>(&self, observations: OracleObservations<'a>) -> Result<&'a str, String> {
@@ -78,6 +94,20 @@ impl SnapshotOracle {
             ),
         }
     }
+}
+
+/// Keeps the lines that start with `<subsystem>.`, and the headers that separate participants in a session snapshot.
+fn subsystem_lines(snapshot: &str, subsystem: &str) -> String {
+    snapshot
+        .lines()
+        .filter(|line| {
+            line.starts_with("== ")
+                || line
+                    .strip_prefix(subsystem)
+                    .is_some_and(|rest| rest.starts_with('.'))
+        })
+        .map(|line| format!("{line}\n"))
+        .collect()
 }
 
 fn participant_observation<'a>(

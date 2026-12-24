@@ -44,7 +44,7 @@ Keep hardware serial state explicit even if link support is stubbed initially. M
 ## Serial MMIO contract baseline
 
 - `SB` and `SC` should remain owned by the serial subsystem rather than by a generic MMIO array.
-- `SB` should hold the next outgoing byte before transfer start, and during an active transfer it should reflect the live shifted state rather than staying frozen until completion.
+- `SB` is the only shift register: it holds the outgoing bits that are left and the incoming bits received so far. During an active transfer it therefore reflects the live shifted state rather than staying frozen until completion.
 - `SC` should remain a mixed register in the architectural sense: writable control bits plus model-dependent readback policy for non-functional fields.
 - For the current DMG-family baseline, `SC` bits `6..=1` should read back as `1`, while bit `7` reflects transfer requested/in-progress state and bit `0` reflects the selected clock mode.
 - For native CGB mode, `SC.1` is a functional high-speed internal-clock latch; it reads/writes as the latch only when `ConsoleModel::GameBoyColor` is running `OperatingMode::Cgb`, while DMG-family models and CGB-family `GbCompatible` mode keep `SC.1` non-functional and reading high.
@@ -57,12 +57,20 @@ Keep hardware serial state explicit even if link support is stubbed initially. M
 
 ## Bit-shift transfer baseline
 
-- The serial controller should keep explicit transfer state such as staged outgoing data, incoming data in progress, bits shifted so far, and whether transfer is merely requested or actively advancing.
+- The serial controller should keep explicit transfer state such as the `SOUT` level, incoming data in progress, bits shifted so far, and whether transfer is merely requested or actively advancing.
 - On each serial clock, one bit should leave from the MSB side of the outgoing shift path and one incoming bit should enter on the LSB side.
 - `SB` should therefore evolve during the transfer as the shift register content changes bit by bit.
 - After the eighth shift, `SB` should contain the fully received byte.
-- If a connected peer has not loaded a new outgoing byte before the next transfer begins, the peer side should be able to resend whatever byte it still had staged; the controller should not assume every transfer starts with a freshly provided peer byte.
-- That resend rule should depend on the serial-owned staged-outgoing byte, not on the post-transfer visible contents of `SB`, because `SB` contains the received byte after the previous exchange completes.
+- [hardware fact] There is no separate outgoing byte. A transfer that starts without a new `SB` write sends what `SB` holds, which is the byte received in the previous transfer (the DMG-CPU B netlist in [dmg-sim](https://github.com/msinger/dmg-sim/blob/786f8c8aaac7ae507eac2a59f2a7d3d5e91dfe66/dmg_cpu_b/dmg_cpu_b.sv); SameBoy and DocBoy agree). The Pan Docs remark that "the last one will go out again" does not describe the circuit.
+
+## Port line baseline
+
+- [hardware fact] The shift clock is high while no transfer is armed (`SC.7 = 0`). While one is armed it follows `SCK`, which a master drives from its internal clock. The facts in this section come from the DMG-CPU B netlist in [dmg-sim](https://github.com/msinger/dmg-sim/blob/786f8c8aaac7ae507eac2a59f2a7d3d5e91dfe66/dmg_cpu_b/dmg_cpu_b.sv): cells `cave`, `dawa`, `elys`, `etaf`, `coty`, `kexu`, and `kujo`.
+- [hardware fact] When the shift clock falls, a flip-flop copies `SB.7` to `SOUT`. When it rises, `SB` shifts and takes `SIN` as bit `0`. An `SB` write in the low half of the clock therefore changes later bits but not the one already on the line.
+- [hardware fact] That flip-flop drives `SOUT` at all times. An idle console leaves the last bit it sent on the line, or `0` if it has sent nothing since reset.
+- [hardware fact] Because the clock is gated by `SC.7`, a console that has not armed a transfer neither shifts nor changes `SOUT` when `SCK` moves.
+- [hardware fact] A slave that arms while `SCK` is low sees a falling edge at once. One that stops, or selects the internal clock, while `SCK` is low sees a rising edge and shifts `SB` once.
+- [inference] CGB and SGB2 are assumed to have the same port circuit, since the netlist covers only the DMG.
 
 ## Master and slave clock baseline
 
@@ -71,7 +79,7 @@ Keep hardware serial state explicit even if link support is stubbed initially. M
 - [hardware fact] The divider counts CPU T-cycles, so double speed doubles every rate without selecting another bit: `8192` Hz at normal speed and `16384` Hz at double speed with `SC.1 = 0`, `262144` Hz and `524288` Hz with `SC.1 = 1`.
 - [hardware fact] The internal serial clock has no counter of its own. Each falling edge of a bit of the timer divider toggles it: bit `7`, or bit `2` with the CGB high-speed clock. A falling edge of the serial clock itself then shifts one bit.
 - [hardware fact] Writing `SC` drives the serial clock low. The first bit of a transfer therefore ends on the second divider edge after the write, `257` to `512` T-cycles later (`9` to `16` with `SC.1`), and the eighth bit ends `7` full periods after that (Gambatte `serial/start_wait_*` and `nopx*`).
-- [hardware fact] If an `SC` write drops a high serial clock during an internally clocked transfer, that edge still shifts `SB` once. The aborted transfer does not complete, even on its eighth bit, and a restarted transfer counts eight new bits (DocBoy `serial_abort_*`, `serial_restart_*`, `serial_change_from_master_to_slave_sb`). [open question] Whether that extra edge also clocks a linked slave is unknown; the `link` session does not forward it.
+- [hardware fact] If an `SC` write drops a high serial clock during an internally clocked transfer, that edge still shifts `SB` once. The aborted transfer does not complete, even on its eighth bit, and a restarted transfer counts eight new bits (DocBoy `serial_abort_*`, `serial_restart_*`, `serial_change_from_master_to_slave_sb`). [hardware fact] That edge also reaches `SCK`, so it clocks a linked slave, whose bit counter keeps counting (same netlist: the `SCK` pad follows the gated shift clock).
 - [hardware fact] Any divider reset, from a `DIV` write or a CGB speed switch, is a falling edge when the selected bit was set. It then clocks the transfer early, and it delays the transfer when the bit was clear (Gambatte `serial/*div_write*`).
 - In slave mode with `SC.0 = 0`, arming the port with `SC.7 = 1` should not advance transfer progress on its own.
 - In slave mode, transfer progress should occur only when external clock pulses are delivered through the peer or link-endpoint boundary.
@@ -162,18 +170,18 @@ Keep hardware serial state explicit even if link support is stubbed initially. M
   - transfer-active or transfer-requested state
   - selected clock mode
   - bits shifted
-  - outgoing and incoming shift state or equivalent
+  - the level of the `SOUT` flip-flop and of the `SCK` input
   - internal serial clock level and the last divider value it followed
   - optional connected peer or endpoint
-- Keep the serial-owned staged outgoing byte explicit across transfer boundaries so a later transfer can resend the previous byte if software has not written a new one yet, even though visible `SB` has already been replaced by the last received byte.
+- Keep `SB` as the only copy of the outgoing data, and keep the `SOUT` level as explicit state that survives the end of a transfer.
 - Request the serial interrupt through the shared interrupt-controller path instead of reaching into CPU interrupt state directly.
 - Direct-boot startup values for `SB` and `SC` should come from the centralized post-boot snapshot rather than from serial-local guessed reset defaults.
 - Direct-boot and `RealBoot` hand serial the startup divider of the timer, so the first divider edge after boot is not missed or invented.
 - Keep disconnected, loopback, scripted, and future transport-backed peers behind one narrow serial-peer boundary so the core stays transport-agnostic.
 - Keep printer protocol state, `DMG-04` / `DMG-07` topology state, and linked multi-console scheduler ownership outside the serial subsystem; those owners should drive the narrow serial-endpoint boundary instead of being folded into `SB` / `SC` logic.
 - The `DMG-07` adapter should still look like an external-clock endpoint from serial's point of view: the adapter owns protocol phase, packet layout, and clock cadence, while serial only shifts on pulses that cross the scheduler ingress boundary while the console is armed in slave mode.
-- For `DMG-04`, the `link` session owns passive cable routing and shared-clock propagation, while each console's `external_port` attachment owns the per-console staged incoming-byte view that the serial controller consumes on the next shift boundary.
-- That same `link` owner also decides when no valid cable exchange exists, for example the unsupported double-master case, and must surface open-line input rather than inventing a second valid byte-exchange path inside the serial controller.
+- For `DMG-04`, the `link` session owns passive cable routing and shared-clock propagation, while each console's `external_port` attachment holds the level of its `SIN` line, which the serial controller samples when it shifts.
+- `DMG-07` and the printer still present a whole incoming byte and whole clock pulses. A pulse without a low half latches `SOUT` right before the shift.
 - The peer boundary is explicit enough to distinguish disconnected input from loopback and to queue external slave-mode clock pulses on the shared timeline, while fuller scripted peers can land later without reopening MMIO ownership or transfer timing.
 
 ## Known pitfalls
@@ -186,4 +194,4 @@ Keep hardware serial state explicit even if link support is stubbed initially. M
 
 ## Open questions
 
-- what the narrowest peer API is for bit input, external clock pulses, staged outgoing-byte behavior, and disconnected state without overfitting to one transport
+- what the narrowest peer API is for bit input, external clock pulses, and disconnected state without overfitting to one transport

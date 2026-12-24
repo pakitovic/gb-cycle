@@ -26,7 +26,6 @@ PPU hardening toward a hardware-true engine (post PR #245): the sprite Mode 3 pe
 
 ## Phase 5 — Input and simple peripherals
 
-- [SERIAL][DOCBOY-SC00-LINK-ORACLE] DocBoy's `serial_two_players_basic_transfer_slave_sc_00.gb` linked row asserts that a slave-side transfer can complete after writing `SC = 0`, while the serial handbook follows Pan Docs in requiring external-clock receivers to arm with `SC.7 = 1`; both rows are currently `disabled` in `docboy-dmg.link.suite.toml`, so the conflict does not show up as a failure; resolve the source conflict with hardware-facing evidence before changing serial gating.
 
 ## Phase 7 — Audio
 

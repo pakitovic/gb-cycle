@@ -309,7 +309,7 @@ fn dmg04_linked_transfer_chronology_matches_the_golden_fixture() {
 }
 
 #[test]
-fn dmg04_reuses_the_last_staged_byte_when_one_side_does_not_reload_sb() {
+fn dmg04_returns_the_received_byte_when_one_side_does_not_reload_sb() {
     let mut linked = LinkedMachines::new(vec![dmg_skip_boot_machine(), dmg_skip_boot_machine()])
         .expect("matching machines should link");
     linked
@@ -367,14 +367,14 @@ fn dmg04_reuses_the_last_staged_byte_when_one_side_does_not_reload_sb() {
     );
     assert_eq!(
         linked.machine(1).expect("right machine").serial().read_sb(),
-        0xA5
+        0x3C
     );
     assert_eq!(
         linked
             .machine_mut(0)
             .expect("left machine")
             .take_serial_output_bytes(),
-        vec![0xA5, 0xA5]
+        vec![0xA5, 0x3C]
     );
     assert_eq!(
         linked
@@ -386,7 +386,7 @@ fn dmg04_reuses_the_last_staged_byte_when_one_side_does_not_reload_sb() {
 }
 
 #[test]
-fn dmg04_double_master_mode_is_treated_as_unsupported_and_falls_back_to_open_line_input() {
+fn dmg04_masters_with_aligned_clocks_sample_each_other() {
     let mut linked = LinkedMachines::new(vec![dmg_skip_boot_machine(), dmg_skip_boot_machine()])
         .expect("matching machines should link");
     linked
@@ -416,11 +416,11 @@ fn dmg04_double_master_mode_is_treated_as_unsupported_and_falls_back_to_open_lin
 
     assert_eq!(
         linked.machine(0).expect("left machine").serial().read_sb(),
-        0xFF
+        0x3C
     );
     assert_eq!(
         linked.machine(1).expect("right machine").serial().read_sb(),
-        0xFF
+        0xA5
     );
     assert_eq!(
         linked
@@ -537,6 +537,84 @@ fn session_level_reattach_restores_dmg04_exchange_after_detach() {
         linked.machine(1).expect("right machine").serial().read_sb(),
         0x81
     );
+}
+
+fn linked_dmg04_session() -> LinkedMachines {
+    let mut linked = LinkedMachines::new(vec![dmg_skip_boot_machine(), dmg_skip_boot_machine()])
+        .expect("matching machines should link");
+    linked
+        .attach_dmg04_cable()
+        .expect("two-machine session should accept DMG-04 cable");
+    step_linked_t_cycles(&mut linked, 56);
+    linked
+}
+
+fn write_serial(linked: &mut LinkedMachines, machine_index: usize, address: u16, value: u8) {
+    linked
+        .machine_mut(machine_index)
+        .expect("linked machine")
+        .write_bus(address, value);
+}
+
+fn read_sb(linked: &LinkedMachines, machine_index: usize) -> u8 {
+    linked
+        .machine(machine_index)
+        .expect("linked machine")
+        .serial()
+        .read_sb()
+}
+
+#[test]
+fn dmg04_master_reads_the_last_bit_that_an_idle_console_left_on_the_line() {
+    let mut linked = linked_dmg04_session();
+    write_serial(&mut linked, 1, 0xFF01, 0xFF);
+
+    // The far end has not sent anything since reset, so its output is still low.
+    write_serial(&mut linked, 0, 0xFF01, 0xFF);
+    write_serial(&mut linked, 0, 0xFF02, 0x81);
+    step_linked_t_cycles(&mut linked, 8 * 512);
+    assert_eq!(read_sb(&linked, 0), 0x00);
+    assert_eq!(read_sb(&linked, 1), 0xFF);
+
+    write_serial(&mut linked, 1, 0xFF01, 0x01);
+    write_serial(&mut linked, 1, 0xFF02, 0x80);
+    write_serial(&mut linked, 0, 0xFF02, 0x81);
+    step_linked_t_cycles(&mut linked, 8 * 512);
+    assert_eq!(read_sb(&linked, 0), 0x01);
+
+    write_serial(&mut linked, 0, 0xFF02, 0x81);
+    step_linked_t_cycles(&mut linked, 8 * 512);
+    assert_eq!(read_sb(&linked, 0), 0xFF);
+}
+
+#[test]
+fn dmg04_clock_edge_of_an_aborted_transfer_reaches_both_consoles() {
+    for (t_cycles, expected_left, expected_right, right_bits) in
+        [(255, 0x00, 0x80, 0), (256, 0x01, 0x00, 1)]
+    {
+        let mut linked = linked_dmg04_session();
+        write_serial(&mut linked, 0, 0xFF01, 0x00);
+        write_serial(&mut linked, 1, 0xFF01, 0x80);
+        write_serial(&mut linked, 0, 0xFF02, 0x81);
+        write_serial(&mut linked, 1, 0xFF02, 0x80);
+        step_linked_t_cycles(&mut linked, t_cycles);
+
+        write_serial(&mut linked, 0, 0xFF02, 0x01);
+        step_linked_t_cycles(&mut linked, 1);
+
+        assert_eq!(read_sb(&linked, 0), expected_left);
+        assert_eq!(read_sb(&linked, 1), expected_right);
+        assert_eq!(
+            linked
+                .machine(1)
+                .expect("right machine")
+                .serial()
+                .transfer_state(),
+            SerialTransferState::TransferRequested {
+                bits_shifted: right_bits
+            }
+        );
+    }
 }
 
 fn render_linked_serial_line(linked: &LinkedMachines, label: &str, t_cycle: u64) -> String {

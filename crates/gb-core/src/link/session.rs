@@ -170,7 +170,7 @@ impl<S: TraceSink> LinkedMachines<S> {
 
         for machine in &mut self.machines {
             machine.set_external_port_attachment(ExternalPortAttachmentKind::GameLinkDmg04);
-            machine.set_dmg04_incoming_byte(None);
+            machine.set_dmg04_incoming_line(None);
         }
 
         self.topology = LinkTopology::Dmg04(Dmg04Cable::new(0, 1));

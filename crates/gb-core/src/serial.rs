@@ -34,6 +34,10 @@ pub enum SerialPeer {
     StagedIncomingByte {
         byte: u8,
     },
+    /// Level of the other console's `SOUT` line, as a passive cable presents it at `SIN`.
+    IncomingLine {
+        high: bool,
+    },
 }
 
 #[derive(
@@ -132,12 +136,14 @@ pub struct Serial {
     peer: SerialPeer,
     /// Timer divider as of the last T-cycle, kept to find its falling edges. A `DIV` write shows up here one T-cycle later, before any CPU access can observe it.
     divider: u16,
-    /// Internal serial clock. It toggles on each falling edge of the selected divider bit, and its own falling edge shifts one bit. Only an internally clocked transfer follows it, because every `SC` write drives it low.
+    /// Internal serial clock, inverted with respect to `SCK`: the line is low while this is high. It toggles on each falling edge of the selected divider bit, and its own falling edge shifts one bit. Only an internally clocked transfer follows it, because every `SC` write drives it low.
     internal_clock: bool,
+    /// `SCK` input held low by a linked master. Software only sees it through an externally clocked transfer.
+    external_clock_low: bool,
     external_clock_pulses_pending: u8,
-    staged_outgoing_byte: u8,
+    /// `SOUT` flip-flop. It samples `SB.7` when the shift clock falls, and drives the line whether or not a transfer is active.
+    output_line: bool,
     current_outgoing_byte: u8,
-    current_outgoing_shift_byte: u8,
     current_incoming_byte: u8,
     latest_completed_output_byte: Option<u8>,
     completed_output_bytes: Vec<u8>,
@@ -157,10 +163,12 @@ pub struct SerialSaveState {
     divider: u16,
     #[serde(default)]
     internal_clock: bool,
+    #[serde(default)]
+    external_clock_low: bool,
     external_clock_pulses_pending: u8,
-    staged_outgoing_byte: u8,
+    #[serde(default)]
+    output_line: bool,
     current_outgoing_byte: u8,
-    current_outgoing_shift_byte: u8,
     current_incoming_byte: u8,
     latest_completed_output_byte: Option<u8>,
     completed_output_bytes: Vec<u8>,
@@ -204,10 +212,10 @@ impl Serial {
             peer: SerialPeer::Disconnected,
             divider: 0,
             internal_clock: false,
+            external_clock_low: false,
             external_clock_pulses_pending: 0,
-            staged_outgoing_byte: 0,
+            output_line: false,
             current_outgoing_byte: 0,
-            current_outgoing_shift_byte: 0,
             current_incoming_byte: 0,
             latest_completed_output_byte: None,
             completed_output_bytes: Vec::new(),
@@ -245,10 +253,10 @@ impl Serial {
             peer: self.peer,
             divider: self.divider,
             internal_clock: self.internal_clock,
+            external_clock_low: self.external_clock_low,
             external_clock_pulses_pending: self.external_clock_pulses_pending,
-            staged_outgoing_byte: self.staged_outgoing_byte,
+            output_line: self.output_line,
             current_outgoing_byte: self.current_outgoing_byte,
-            current_outgoing_shift_byte: self.current_outgoing_shift_byte,
             current_incoming_byte: self.current_incoming_byte,
             latest_completed_output_byte: self.latest_completed_output_byte,
             completed_output_bytes: self.completed_output_bytes.clone(),
@@ -266,10 +274,10 @@ impl Serial {
         self.peer = state.peer;
         self.divider = state.divider;
         self.internal_clock = state.internal_clock;
+        self.external_clock_low = state.external_clock_low;
         self.external_clock_pulses_pending = state.external_clock_pulses_pending;
-        self.staged_outgoing_byte = state.staged_outgoing_byte;
+        self.output_line = state.output_line;
         self.current_outgoing_byte = state.current_outgoing_byte;
-        self.current_outgoing_shift_byte = state.current_outgoing_shift_byte;
         self.current_incoming_byte = state.current_incoming_byte;
         self.latest_completed_output_byte = state.latest_completed_output_byte;
         self.completed_output_bytes = state.completed_output_bytes.clone();
@@ -297,7 +305,6 @@ impl Serial {
 
     pub fn write_sb(&mut self, value: u8) {
         self.sb = value;
-        self.staged_outgoing_byte = value;
     }
 
     pub fn read_sc(&self) -> u8 {
@@ -315,15 +322,25 @@ impl Serial {
 
     /// Writes `SC`. Every write drives the internal clock low, so the first bit of a transfer ends on the second divider edge after it.
     ///
-    /// If that drops a high clock during an internally clocked transfer, the edge still shifts `SB` once, but it cannot complete the aborted transfer (DocBoy `serial_abort_sb_round2`, `serial_abort_last_bit_interrupt`).
+    /// If that ends the low half of a shift clock, the edge still shifts `SB` once, but it cannot complete the aborted transfer (DocBoy `serial_abort_sb_round2`, `serial_abort_last_bit_interrupt`). An externally clocked transfer only sees that edge when the write stops it or selects the internal clock, because `SCK` itself does not move.
     pub fn write_sc(&mut self, value: u8) {
-        if self.internal_clock
-            && self.clock_mode == SerialClockMode::Internal
+        let stays_externally_clocked =
+            value & (SC_TRANSFER_REQUEST_BIT | SC_CLOCK_MODE_BIT) == SC_TRANSFER_REQUEST_BIT;
+        let ends_low_half = match self.clock_mode {
+            SerialClockMode::Internal => self.internal_clock,
+            SerialClockMode::External => self.external_clock_low && !stays_externally_clocked,
+        };
+        let starts_low_half =
+            stays_externally_clocked && self.external_clock_low && !self.waits_for_external_clock();
+        if ends_low_half
             && let SerialTransferState::TransferRequested { bits_shifted } = self.transfer_state
         {
             self.shift_sb(bits_shifted == 0);
         }
         self.internal_clock = false;
+        if starts_low_half {
+            self.latch_output_line();
+        }
         self.clock_mode = if value & SC_CLOCK_MODE_BIT != 0 {
             SerialClockMode::Internal
         } else {
@@ -338,7 +355,6 @@ impl Serial {
         };
         self.external_clock_pulses_pending = 0;
         self.current_outgoing_byte = 0;
-        self.current_outgoing_shift_byte = 0;
         self.current_incoming_byte = 0;
         self.latest_completed_output_byte = None;
     }
@@ -352,10 +368,10 @@ impl Serial {
         self.peer = SerialPeer::Disconnected;
         self.divider = startup_state.divider;
         self.internal_clock = false;
+        self.external_clock_low = false;
         self.external_clock_pulses_pending = 0;
-        self.staged_outgoing_byte = startup_state.sb;
+        self.output_line = false;
         self.current_outgoing_byte = 0;
-        self.current_outgoing_shift_byte = 0;
         self.current_incoming_byte = 0;
         self.latest_completed_output_byte = None;
         self.completed_output_bytes.clear();
@@ -365,8 +381,41 @@ impl Serial {
         self.peer = peer;
     }
 
+    /// Level that this console drives on `SOUT`.
+    pub(crate) fn output_line(&self) -> bool {
+        self.output_line
+    }
+
+    /// Whether this console holds `SCK` low once the divider reaches `next_divider`. Only an internally clocked transfer drives the line low.
+    pub(crate) fn drives_clock_low(&self, next_divider: u16) -> bool {
+        self.clock_mode == SerialClockMode::Internal
+            && matches!(
+                self.transfer_state,
+                SerialTransferState::TransferRequested { .. }
+            )
+            && self.internal_clock != self.divider_edge(next_divider)
+    }
+
+    pub(crate) fn external_clock_low(&self) -> bool {
+        self.external_clock_low
+    }
+
+    /// Pulls the `SCK` input low, which puts the next outgoing bit of an externally clocked transfer on `SOUT`.
+    pub(crate) fn pull_external_clock_low(&mut self) {
+        if !self.external_clock_low && self.waits_for_external_clock() {
+            self.latch_output_line();
+        }
+        self.external_clock_low = true;
+    }
+
+    /// Returns the `SCK` input to high without clocking a transfer, for a rise that no armed transfer sees.
+    pub(crate) fn release_external_clock(&mut self) {
+        self.external_clock_low = false;
+    }
+
+    /// Queues one rising `SCK` edge. A peer that does not model the low half of the clock gets a whole pulse, so the outgoing bit is then latched right before the shift.
     pub fn queue_external_clock_pulse(&mut self) -> bool {
-        if !self.accepts_external_clock_pulse() {
+        if !self.waits_for_external_clock() {
             return false;
         }
 
@@ -417,26 +466,6 @@ impl Serial {
         self.divider = divider;
     }
 
-    /// Whether a transfer shifts a bit once the divider reaches `next_divider`.
-    pub(crate) fn internal_clock_edge_pending(&self, next_divider: u16) -> bool {
-        self.clock_mode == SerialClockMode::Internal
-            && matches!(
-                self.transfer_state,
-                SerialTransferState::TransferRequested { .. }
-            )
-            && self.internal_clock
-            && self.divider_edge(next_divider)
-    }
-
-    pub(crate) fn endpoint_outgoing_byte(&self) -> u8 {
-        match self.transfer_state {
-            SerialTransferState::TransferRequested { bits_shifted } if bits_shifted != 0 => {
-                self.current_outgoing_byte
-            }
-            _ => self.staged_outgoing_byte,
-        }
-    }
-
     pub fn snapshot(&self) -> SerialSnapshot {
         SerialSnapshot {
             console_model: self.console_model,
@@ -481,6 +510,10 @@ impl Serial {
                 telemetry.external_ticks = 1;
                 if self.external_clock_pulses_pending != 0 {
                     self.external_clock_pulses_pending -= 1;
+                    if !self.external_clock_low {
+                        self.latch_output_line();
+                    }
+                    self.external_clock_low = false;
                     telemetry.shift_edges = 1;
                     if self.shift_one_bit(context) {
                         telemetry.completed_bytes = 1;
@@ -515,12 +548,19 @@ impl Serial {
         )
     }
 
-    /// Follows the timer divider and returns whether the internal serial clock fell.
+    /// Follows the timer divider and returns whether the internal serial clock fell. Its rise is the low half of `SCK`, which puts the next outgoing bit on `SOUT`.
     fn advance_internal_clock(&mut self, divider: u16) -> bool {
         let edge = self.divider_edge(divider);
         self.divider = divider;
         self.internal_clock ^= edge;
+        if edge && self.internal_clock {
+            self.latch_output_line();
+        }
         edge && !self.internal_clock
+    }
+
+    fn latch_output_line(&mut self) {
+        self.output_line = self.sb & 0x80 != 0;
     }
 
     fn divider_edge(&self, divider: u16) -> bool {
@@ -532,7 +572,7 @@ impl Serial {
         self.divider & !divider & mask != 0
     }
 
-    fn accepts_external_clock_pulse(&self) -> bool {
+    pub(crate) fn waits_for_external_clock(&self) -> bool {
         self.clock_mode == SerialClockMode::External
             && matches!(
                 self.transfer_state,
@@ -555,15 +595,12 @@ impl Serial {
     /// Shifts one bit through `SB` without advancing the transfer.
     fn shift_sb(&mut self, first_bit: bool) {
         if first_bit {
-            self.current_outgoing_byte = self.staged_outgoing_byte;
-            self.current_outgoing_shift_byte = self.staged_outgoing_byte;
             self.current_incoming_byte = staged_incoming_byte_for_peer(self.peer);
         }
 
-        let outgoing_bit = self.current_outgoing_shift_byte & 0x80 != 0;
-        self.current_outgoing_shift_byte <<= 1;
+        self.current_outgoing_byte = (self.current_outgoing_byte << 1) | u8::from(self.output_line);
         let incoming_bit =
-            incoming_bit_from_peer(self.peer, outgoing_bit, &mut self.current_incoming_byte);
+            incoming_bit_from_peer(self.peer, self.output_line, &mut self.current_incoming_byte);
         self.sb = (self.sb << 1) | u8::from(incoming_bit);
     }
 
@@ -581,7 +618,6 @@ impl Serial {
             self.completed_output_bytes.push(self.current_outgoing_byte);
             self.latest_completed_output_byte = Some(self.current_outgoing_byte);
             self.current_outgoing_byte = 0;
-            self.current_outgoing_shift_byte = 0;
             self.current_incoming_byte = 0;
             context.queue_interrupt_request(InterruptSource::Serial);
             true
@@ -594,7 +630,7 @@ impl Serial {
 
 const fn staged_incoming_byte_for_peer(peer: SerialPeer) -> u8 {
     match peer {
-        SerialPeer::Disconnected | SerialPeer::Loopback => 0,
+        SerialPeer::Disconnected | SerialPeer::Loopback | SerialPeer::IncomingLine { .. } => 0,
         SerialPeer::StagedIncomingByte { byte } => byte,
     }
 }
@@ -607,6 +643,7 @@ fn incoming_bit_from_peer(
     match peer {
         SerialPeer::Disconnected => true,
         SerialPeer::Loopback => outgoing_bit,
+        SerialPeer::IncomingLine { high } => high,
         SerialPeer::StagedIncomingByte { .. } => {
             let incoming_bit = *current_incoming_byte & 0x80 != 0;
             *current_incoming_byte <<= 1;
