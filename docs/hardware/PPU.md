@@ -303,8 +303,8 @@ Use those sections first when designing or reimplementing the PPU. Consult [PPU-
 - [inference] Avoid reducing sprite timing to "add N dots per sprite" without internal fetcher state.
 - [inference] BG/window/object fetch helpers should consume `VramBusView` / `OamBusView`-style domain clients rather than unrelated `&[u8]` slices.
 - [hardware fact] Late Mode `3` sprite metadata reads should come from live OAM rather than from a frozen Mode `2` metadata snapshot.
-- [hardware fact] During DMG OAM DMA, that late metadata path should be able to read the DMA destination word being written on the current cycle instead of the nominal sprite metadata address, because tests such as `ashiepaws/strikethrough` depend on that conflict window.
-- [inference] If that DMA conflict is modeled in detail, keep the current DMA destination address and current DMA byte explicit for the cycle instead of relying on an address-only hint.
+- [hardware fact] While OAM DMA runs, that late metadata path reads the OAM word that the DMA addresses instead of the nominal sprite metadata, on every model. `ashiepaws/strikethrough` depends on it.
+- [inference] On the T-cycle in which the DMA moves a byte, the PPU still reads the old byte, because the source has to be read before OAM can be written. `ashiepaws/strikethrough` pins it on CGB, where the object read that draws the strike lands on that T-cycle and must not see the new attributes. SameBoy and DocBoy also return the old byte there, and keep it for longer; no ROM in the repo measures how long.
 
 ## Mid-frame toggle and size-change baseline
 

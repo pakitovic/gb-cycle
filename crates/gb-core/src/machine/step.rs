@@ -356,7 +356,7 @@ struct MachinePhaseRunner<'a> {
 struct DmaStep {
     bus_state: DmaBusState,
     oam_active: bool,
-    oam_write: Option<PpuDmaOamConflict>,
+    oam_write: Option<(u16, u8)>,
     oam_arbitration_state: BusArbitrationState,
     vram_write: Option<(u16, u8)>,
     vram_arbitration_state: BusArbitrationState,
@@ -513,24 +513,13 @@ impl MachinePhaseRunner<'_> {
                 .map_or(DmaBusState::unrestricted(), |step| step.bus_state);
             let dma_oam_active = dma_step.as_ref().is_some_and(|step| step.oam_active);
             let dma_oam_write = dma_step.as_ref().and_then(|step| step.oam_write);
-            let dma_oam_conflict = dma_oam_write.or_else(|| {
-                if !dma_oam_active {
-                    return None;
-                }
-                let progress = self.dma.transfer_progress()?;
-                let completed_bytes = progress.completed_bytes();
-                if completed_bytes == 0 {
-                    return None;
-                }
-                let address = progress
-                    .transfer()
-                    .destination_address_for_byte(completed_bytes - 1);
-                address_hits_cpu_oam_window(address).then(|| {
-                    let value =
-                        self.bus.debug_oam_bytes()[usize::from(address - CPU_OAM_ADDRESS_START)];
-                    PpuDmaOamConflict::new(address, value)
-                })
-            });
+            let dma_oam_conflict = if let Some((address, _)) = dma_oam_write {
+                Some(PpuDmaOamConflict::new(address))
+            } else if dma_oam_active {
+                self.last_dma_oam_conflict()
+            } else {
+                None
+            };
 
             if self
                 .speed
@@ -644,7 +633,7 @@ impl MachinePhaseRunner<'_> {
                 });
                 (oam_work.destination_address(), value)
             };
-            address_hits_cpu_oam_window(address).then(|| PpuDmaOamConflict::new(address, value))
+            address_hits_cpu_oam_window(address).then_some((address, value))
         });
 
         DmaStep {
@@ -686,14 +675,19 @@ impl MachinePhaseRunner<'_> {
         )
     }
 
+    /// The OAM word that OAM DMA keeps addressed between two byte writes.
+    fn last_dma_oam_conflict(&self) -> Option<PpuDmaOamConflict> {
+        let progress = self.dma.transfer_progress()?;
+        let last_byte = progress.completed_bytes().checked_sub(1)?;
+        let address = progress.transfer().destination_address_for_byte(last_byte);
+        address_hits_cpu_oam_window(address).then(|| PpuDmaOamConflict::new(address))
+    }
+
     #[inline(never)]
     fn commit_dma_writes(&mut self, step: &DmaStep) {
         let writes = [
             (step.vram_write, &step.vram_arbitration_state),
-            (
-                step.oam_write.map(|write| (write.address(), write.value())),
-                &step.oam_arbitration_state,
-            ),
+            (step.oam_write, &step.oam_arbitration_state),
         ];
         for (write, arbitration_state) in writes {
             if let Some((address, value)) = write {

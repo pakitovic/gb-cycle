@@ -342,28 +342,15 @@ pub(crate) struct PpuBusStateSnapshot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub(crate) struct PpuDmaOamConflict {
     address: u16,
-    value: u8,
 }
 
 impl PpuDmaOamConflict {
-    pub(crate) const fn new(address: u16, value: u8) -> Self {
-        Self { address, value }
-    }
-
-    pub(crate) const fn address(self) -> u16 {
-        self.address
+    pub(crate) const fn new(address: u16) -> Self {
+        Self { address }
     }
 
     const fn word_address(self) -> u16 {
         self.address & !0x0001
-    }
-
-    const fn byte_offset_in_word(self) -> usize {
-        (self.address & 0x0001) as usize
-    }
-
-    pub(crate) const fn value(self) -> u8 {
-        self.value
     }
 }
 

@@ -52,40 +52,69 @@ fn object_fetch_uses_the_dma_conflict_word_address_for_late_oam_metadata_reads()
     let oam = OamBusView::new(BusMaster::Ppu, &mut oam);
 
     let (tile_index, attributes) =
-        read_obj_fetch_sprite_metadata(&oam, sprite, Some(PpuDmaOamConflict::new(0xFE17, 0x77)));
+        read_obj_fetch_sprite_metadata(&oam, sprite, Some(PpuDmaOamConflict::new(0xFE17)));
 
     assert_eq!(tile_index, 0x99);
-    assert_eq!(attributes, 0x77);
+    assert_eq!(attributes, 0x10);
 }
 
 #[test]
-fn object_fetch_uses_the_current_dma_byte_for_even_conflict_word_reads() {
-    let sprite = PpuSelectedSprite {
-        oam_index: 0,
-        y: 16,
-        x: 24,
-        tile_index: 0x11,
-        attributes: 0x22,
-    };
-    let mut oam_bytes = [0; 160];
-    write_oam_entry_with_attributes(
-        &mut oam_bytes,
-        sprite.oam_index,
-        sprite.y,
-        sprite.x,
-        0x44,
-        0xA0,
-    );
-    write_oam_entry_with_attributes(&mut oam_bytes, 5, 32, 40, 0x99, 0x10);
+fn object_fetch_sees_oam_as_it_was_before_the_dma_byte_of_the_same_t_cycle() {
+    for console_model in [ConsoleModel::GameBoy, ConsoleModel::GameBoyColor] {
+        // The CPU spins in HRAM, so it never touches the buses that OAM DMA owns.
+        let mut rom = vec![0; 0x8000];
+        rom[0x0100..0x0103].copy_from_slice(&[0xC3, 0x80, 0xFF]);
+        let mut machine = Machine::new_summary(
+            MachineConfig::new(console_model).with_startup_mode(StartupMode::SkipBoot),
+        );
+        machine
+            .load_cartridge(rom)
+            .expect("the spin ROM should load");
+        machine.write_bus(0xFF80, 0x18);
+        machine.write_bus(0xFF81, 0xFE);
+        for _ in 0..64 {
+            machine.step_t_cycle();
+        }
 
-    let mut oam = crate::bus::OamDomain::from_bytes(&oam_bytes);
-    let oam = OamBusView::new(BusMaster::Ppu, &mut oam);
+        machine.write_bus(0xFF40, 0x00);
+        for offset in 0..160_u16 {
+            machine.write_bus(0xC000 + offset, 0x80 | offset as u8);
+        }
+        for object in 0..10_u16 {
+            for (byte, value) in [32, 80, 0x11, 0x00].into_iter().enumerate() {
+                machine.write_bus(0xFE00 + object * 4 + byte as u16, value);
+            }
+        }
+        machine.write_bus(0xFF40, 0x93);
+        while (machine.ppu().ly(), machine.ppu().line_dot()) != (16, 100) {
+            machine.step_t_cycle();
+        }
+        machine.write_bus(0xFF46, 0xC0);
 
-    let (tile_index, attributes) =
-        read_obj_fetch_sprite_metadata(&oam, sprite, Some(PpuDmaOamConflict::new(0xFE16, 0x66)));
+        let mut reads_on_a_write = 0;
+        while machine.ppu().ly() == 16 {
+            let oam_before = machine.debug_oam_bytes().to_vec();
+            let fetch_before = machine.ppu().obj_pipeline_state.fetch;
+            machine.step_t_cycle();
 
-    assert_eq!(tile_index, 0x66);
-    assert_eq!(attributes, 0x10);
+            let written_byte = (0..160).find(|&i| oam_before[i] != machine.debug_oam_bytes()[i]);
+            let object_state = &machine.ppu().obj_pipeline_state;
+            let read_metadata = fetch_before.stage == PpuObjFetcherStage::Startup
+                && object_state.fetch.stage == PpuObjFetcherStage::TileDataLow;
+            if let Some(byte) = written_byte
+                && read_metadata
+            {
+                let word = byte & !1;
+                assert_eq!(
+                    object_state.late_metadata_word,
+                    Some((oam_before[word], oam_before[word + 1])),
+                    "{console_model:?} read the word of OAM byte {byte}"
+                );
+                reads_on_a_write += 1;
+            }
+        }
+        assert!(reads_on_a_write > 0, "{console_model:?} never overlapped");
+    }
 }
 
 #[test]
