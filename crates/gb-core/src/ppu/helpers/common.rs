@@ -136,6 +136,9 @@ pub(in crate::ppu) fn read_oam_sprite(
     })
 }
 
+/// Reads the tile index and attributes of an object from live OAM.
+///
+/// While OAM DMA owns OAM, its destination address replaces the PPU's. On the T-cycle that moves a byte, the PPU still reads the old one, because the write lands after the PPU tick.
 pub(in crate::ppu) fn read_obj_fetch_sprite_metadata(
     oam: &OamBusView<'_>,
     sprite: PpuSelectedSprite,
@@ -147,17 +150,10 @@ pub(in crate::ppu) fn read_obj_fetch_sprite_metadata(
         .map(PpuDmaOamConflict::word_address)
         .unwrap_or(nominal_word_address);
     let word_offset = word_address.saturating_sub(0xFE00) as usize;
-    let mut metadata = [
+    (
         oam.read(word_offset).unwrap_or(sprite.tile_index),
         oam.read(word_offset + 1).unwrap_or(sprite.attributes),
-    ];
-    if let Some(conflict) =
-        dma_oam_conflict.filter(|conflict| conflict.word_address() == word_address)
-    {
-        metadata[conflict.byte_offset_in_word()] = conflict.value();
-    }
-
-    (metadata[0], metadata[1])
+    )
 }
 
 pub(in crate::ppu) fn sprite_matches_line(sprite: PpuSelectedSprite, ly: u8, height: u8) -> bool {
