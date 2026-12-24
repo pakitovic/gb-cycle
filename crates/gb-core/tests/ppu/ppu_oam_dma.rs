@@ -108,7 +108,7 @@ fn direct_mode2_fea0_read_uses_blocked_readback_and_the_same_read_corruption_pat
 
     assert_eq!(
         read_oam_corruption_row(&mut machine, row),
-        expected_read_corruption(&rows, row)
+        expected_three_row_read_corruption(&rows, row)
     );
 }
 

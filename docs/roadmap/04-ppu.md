@@ -193,7 +193,7 @@ Every Phase `4` subphase should end with:
    Acceptance criteria: row `0` stays intact, read and write paths remain separate, and the word-copy behavior matches the documented deterministic pattern.
 4. Implement combined-event patterns.
    Scope: `write + inc/dec` and `read + inc/dec`.
-   Acceptance criteria: `write + inc/dec` collapses to one effective write-corruption result, and `read + inc/dec` uses its dedicated row-restricted path that first mutates the previous row, copies it into the current row and the row two rows before, and then applies the ordinary read-corruption step.
+   Acceptance criteria: `write + inc/dec` collapses to one effective write-corruption result, and `read + inc/dec` collapses to one effective read-corruption result, whose pattern depends on the scanned row.
 5. Integrate the unusable-area path and model gating.
    Scope: `FEA0-FEFF` reads during Mode `2`, DMG-family enablement, and CGB-family exclusion.
    Acceptance criteria: DMG-family `FEA0-FEFF` reads during the Mode `2` OAM-scan blocked window feed the same controller, outside that window the range keeps its normal DMG readback behavior, and CGB-family models remain unaffected.

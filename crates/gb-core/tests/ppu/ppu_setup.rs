@@ -71,14 +71,18 @@ fn expected_write_corruption(rows: &[[u16; 4]; 20], row: u8) -> [u16; 4] {
     ]
 }
 
-fn expected_read_corruption(rows: &[[u16; 4]; 20], row: u8) -> [u16; 4] {
-    let current = rows[row as usize];
-    let previous = rows[row as usize - 1];
+/// Expected current row after a read on rows `2`, `6`, `10`, `14`, or `18`, which mix three rows.
+fn expected_three_row_read_corruption(rows: &[[u16; 4]; 20], row: u8) -> [u16; 4] {
+    assert_eq!(row % 4, 2);
+    let current = rows[row as usize][0];
+    let [previous, second, third, fourth] = rows[row as usize - 1];
+    let two_back = rows[row as usize - 2][0];
+
     [
-        previous[0] | (current[0] & previous[2]),
-        previous[1],
-        previous[2],
-        previous[3],
+        (previous & (two_back | current | third)) | (two_back & current & third),
+        second,
+        third,
+        fourth,
     ]
 }
 
