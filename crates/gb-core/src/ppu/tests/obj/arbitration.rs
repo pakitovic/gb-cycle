@@ -4,6 +4,7 @@ use super::*;
 fn latching_object_hits_queues_all_matching_sprite_slots_once() {
     let mut ppu = PpuTestRig::dmg();
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.bg_pipeline_state.current_transfer_x = 8;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
 
@@ -27,6 +28,7 @@ fn latching_object_hits_queues_all_matching_sprite_slots_once() {
 fn latching_object_hits_skips_missing_selected_sprite_slots() {
     let mut ppu = PpuTestRig::dmg();
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.bg_pipeline_state.current_transfer_x = 8;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
     ppu.mode2_scan_state.selected_sprite_count = 1;
@@ -40,6 +42,7 @@ fn latching_object_hits_skips_missing_selected_sprite_slots() {
 fn latching_object_hits_skips_sprites_without_a_visible_trigger_x() {
     let mut ppu = PpuTestRig::dmg();
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.bg_pipeline_state.current_transfer_x = 8;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
 
@@ -54,6 +57,7 @@ fn latching_object_hits_skips_sprites_without_a_visible_trigger_x() {
 fn trying_to_start_object_fetch_without_pending_hits_returns_false() {
     let mut ppu = PpuTestRig::dmg();
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
     ppu.bg_pipeline_state.current_transfer_x = 8;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
@@ -68,6 +72,7 @@ fn trying_to_start_object_fetch_without_pending_hits_returns_false() {
 fn trying_to_start_object_fetch_with_a_missing_selected_sprite_returns_false() {
     let mut ppu = PpuTestRig::dmg();
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
     ppu.bg_pipeline_state.current_transfer_x = 8;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
@@ -84,6 +89,7 @@ fn trying_to_start_object_fetch_with_a_missing_selected_sprite_returns_false() {
 fn bg_push_can_handoff_to_a_latched_object_fetch_without_losing_the_tile() {
     let mut ppu = PpuTestRig::dmg();
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
     ppu.bg_pipeline_state.current_transfer_x = 8;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
@@ -125,6 +131,7 @@ fn bg_push_can_handoff_to_a_latched_object_fetch_without_losing_the_tile() {
 fn bg_push_with_an_empty_fifo_can_queue_fill_and_start_object_fetch_on_the_same_dot() {
     let mut ppu = PpuTestRig::dmg();
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.bg_pipeline_state.current_transfer_x = 8;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
     ppu.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::Push;
@@ -163,6 +170,7 @@ fn bg_push_with_an_empty_fifo_can_queue_fill_and_start_object_fetch_on_the_same_
 fn current_dot_arbitration_allows_obj_start_from_any_source_with_a_pending_hit() {
     let mut ppu = PpuTestRig::dmg();
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
     ppu.bg_pipeline_state.current_transfer_x = 8;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
@@ -186,6 +194,7 @@ fn current_dot_arbitration_allows_obj_start_from_any_source_with_a_pending_hit()
 fn abstract_startup_service_kind_tracks_served_progress_not_raw_mode3_dot() {
     let mut ppu = PpuTestRig::dmg();
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.line_dot = MODE2_DOTS + MODE3_FIFO_BACKED_HIDDEN_TRANSFER_START_DOT;
     ppu.bg_pipeline_state.current_transfer_x = 2;
     ppu.bg_pipeline_state
@@ -236,6 +245,7 @@ fn obj_hit_ownership_tracks_served_startup_progress_not_raw_mode3_dot() {
 fn pending_obj_hit_blocks_output_phase_and_stretches_mode3() {
     let mut ppu = PpuTestRig::dmg();
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT;
     ppu.bg_pipeline_state.current_transfer_x = 20;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
@@ -262,6 +272,7 @@ fn pending_obj_hit_blocks_output_phase_and_stretches_mode3() {
 fn pending_obj_hit_stalls_pre_visible_match_x_until_fetch_service() {
     let mut ppu = PpuTestRig::dmg();
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.ly = 0;
     ppu.line_dot = MODE2_DOTS + MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT;
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT;
@@ -278,6 +289,7 @@ fn pending_obj_hit_stalls_pre_visible_match_x_until_fetch_service() {
 fn hidden_startup_dot_advances_pre_visible_match_x_without_bg_fifo_pop() {
     let mut ppu = PpuTestRig::dmg();
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.ly = 0;
     ppu.line_dot = MODE2_DOTS + MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT;
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT;
@@ -354,6 +366,7 @@ fn obj_fifo_hidden_pops_follow_logical_startup_visible_x_after_scx_discard() {
 fn stale_pending_obj_hit_is_cleared_once_current_x_moves_on() {
     let mut ppu = PpuTestRig::dmg();
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.bg_pipeline_state.current_transfer_x = 13;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
     ppu.bg_pipeline_state.visible_pixels_output = 5;
@@ -377,6 +390,7 @@ fn stale_pending_obj_hit_is_cleared_once_current_x_moves_on() {
 fn pending_obj_hit_survives_dot_phase_changes_while_current_x_is_still_the_same() {
     let mut ppu = PpuTestRig::dmg();
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
     ppu.bg_pipeline_state.current_transfer_x = 6;
     ppu.bg_pipeline_state.scx_discard_remaining = 1;
@@ -411,6 +425,7 @@ fn terminal_fifo_backed_obj_start_extends_mode3_immediately_to_keep_fetch_alive(
     ppu.write_bg_tile_row(0, 0, 0x55, 0x33);
 
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.ly = 68;
     ppu.line_dot = MODE0_START_DOT - 1;
     ppu.bg_pipeline_state.mode3_started = true;
@@ -443,6 +458,7 @@ fn late_visible_x160_obj_start_can_still_begin_from_fifo_backed_transfer() {
     ppu.write_bg_tile_row(0, 0, 0x55, 0x33);
 
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.ly = 66;
     ppu.line_dot = MODE0_START_DOT - 1;
     ppu.bg_pipeline_state.mode3_started = true;

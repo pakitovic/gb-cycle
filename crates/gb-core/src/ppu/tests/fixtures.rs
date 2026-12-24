@@ -523,3 +523,35 @@ pub(super) fn apply_tile_sel_line_write_replay(ppu: &mut Ppu) {
         ppu.write_register(0xFF40, 0x83);
     }
 }
+
+/// Runs one line and applies each write at the end of its line dot, where CPU writes land. As on the machine, the PPU also learns of each write up to four T-cycles before.
+pub(super) fn run_line_with_writes(
+    ppu: &mut PpuTestRig,
+    line: u8,
+    writes: &[(u16, u16, u8)],
+) -> Vec<u8> {
+    ppu.advance_until_line_start(line);
+    let t_cycles_per_dot = if ppu.stat_state.cpu_double_speed {
+        2
+    } else {
+        1
+    };
+    while ppu.line_dot < 400 {
+        let line_dot = ppu.line_dot;
+        for &(_, address, value) in writes.iter().filter(|write| write.0 == line_dot) {
+            ppu.write_register(address, value);
+        }
+        let announced_write = writes.iter().find_map(|&(write_dot, address, value)| {
+            let dots_to_commit = write_dot.checked_sub(line_dot + 1)?;
+            let t_cycles_to_commit = dots_to_commit * t_cycles_per_dot;
+            (t_cycles_to_commit < 4).then_some(CpuAnnouncedWrite {
+                address,
+                value,
+                t_cycles_to_commit: t_cycles_to_commit as u8,
+            })
+        });
+        ppu.set_announced_cpu_write(announced_write);
+        ppu.tick();
+    }
+    ppu.current_scanline_bg_pixels.to_vec()
+}

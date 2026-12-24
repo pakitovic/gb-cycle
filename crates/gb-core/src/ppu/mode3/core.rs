@@ -58,7 +58,7 @@ impl Ppu {
             });
         }
         observe_ppu_step_region(observer, PpuStepRegion::Mode3Startup, || {
-            self.maybe_retune_previsible_live_scx_discard();
+            self.advance_fine_scroll_comparator();
         });
         let in_pixel_transfer = observe_ppu_step_region_when(
             observer,
@@ -194,6 +194,8 @@ impl Ppu {
         let transfer_dot = if !self.current_dot_arbitration().can_serve_bg_transfer() {
             self.runtime.bg_pipeline_state.extend_mode3_by_one_dot();
             Mode3TransferDot::not_served()
+        } else if self.wait_for_fine_scroll_wrap() {
+            return Mode3TransferDot::not_served();
         } else {
             match self.current_transfer() {
                 None => Mode3TransferDot::not_served(),
@@ -224,21 +226,32 @@ impl Ppu {
         self.advance_mode3_output_phase_with_vram(&VramBusView::new(BusMaster::Ppu, &mut vram))
     }
 
-    fn maybe_retune_previsible_live_scx_discard(&mut self) {
-        if !self.operating_mode.uses_dmg_software_contract()
+    /// Accounts for a dot on which nothing stalls the pipeline before the first pixel. Returns whether the dot only waits for the fine-scroll comparator to wrap.
+    fn wait_for_fine_scroll_wrap(&mut self) -> bool {
+        let state = &mut self.runtime.bg_pipeline_state;
+        if state.visible_pixels_output != 0 || state.window_started_this_line {
+            return false;
+        }
+
+        state.fine_scroll.record_pipeline_dot();
+        state.scx_discard_remaining == 0 && state.fine_scroll.consume_wrap_dot()
+    }
+
+    fn advance_fine_scroll_comparator(&mut self) {
+        if self.runtime.bg_pipeline_state.fine_scroll.matched
+            || self.runtime.bg_pipeline_state.visible_pixels_output != 0
             || self.runtime.bg_pipeline_state.window_started_this_line
-            || !self
-                .runtime
-                .bg_pipeline_state
-                .startup_alignment_seed_pending()
         {
             return;
         }
 
-        let visible_scx = self.mode3_register_latches().visible().scx;
-        self.runtime
-            .bg_pipeline_state
-            .retune_previsible_scx_discard(visible_scx);
+        let scx = self.fine_scroll_comparator_scx();
+        let line_dot = self.line_dot;
+        let state = &mut self.runtime.bg_pipeline_state;
+        if state.advance_fine_scroll(scx) {
+            state.bg_fetch_timeline.first_slice_start_dot =
+                line_dot + 1 - FINE_SCROLL_COMPARE_DELAY_DOTS;
+        }
     }
 
     pub(in crate::ppu) fn current_dot_has_pending_obj_hit(&self) -> bool {

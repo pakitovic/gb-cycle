@@ -803,6 +803,61 @@ pub(super) struct CgbWindowActivationBackground {
     pub(super) startup_fifo_placeholders: u8,
 }
 
+/// Finds the pixel that starts the line.
+///
+/// On every dot before the first pixel the hardware compares the live `SCX & 7` with a column counter, and the line starts on the first match. A write in the meantime can move the match, and if it moves it behind the counter, the counter wraps and the line starts eight dots later. Gambatte `scx_during_m3/scx_*` and `scx_m3_extend*` measure it.
+///
+/// The modeled pipeline runs [`FINE_SCROLL_COMPARE_DELAY_DOTS`] ahead of the comparator, on the match that it predicts from the current `SCX`, and is realigned when a write changes the prediction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub(super) struct FineScrollState {
+    pub(super) matched: bool,
+    /// Columns that did not match, wraps included.
+    compared_dots: u16,
+    /// Columns that will not match if `SCX` stays as it is.
+    pub(super) expected_dots: u16,
+    /// Dots that the pipeline has waited for a wrap. The pixels that hardware drops there do not belong to the picture.
+    wrap_dots_done: u16,
+    /// Whether the pipeline advanced on each of the last dots, newest in bit `0`. An object stalls the comparator too.
+    recent_pipeline_dots: u8,
+    /// Pixel of the first tile that the pipeline dropped before the match, in case it has to go back. The placeholders cover all the dots that it runs ahead except the last one.
+    dropped_tile_pixel: Option<BgFifoPixel>,
+}
+
+impl FineScrollState {
+    fn compare(&mut self, scx: u8) -> bool {
+        self.recent_pipeline_dots <<= 1;
+        let column = (self.compared_dots % 8) as u8;
+        let distance = scx.wrapping_sub(column) & 0x07;
+        self.expected_dots = self.compared_dots + u16::from(distance);
+        if self.recent_pipeline_dots & (1 << FINE_SCROLL_COMPARE_DELAY_DOTS) == 0 {
+            return false;
+        }
+        if distance == 0 {
+            self.matched = true;
+            return false;
+        }
+        self.compared_dots += 1;
+        self.compared_dots.is_multiple_of(8)
+    }
+
+    pub(super) fn record_pipeline_dot(&mut self) {
+        self.recent_pipeline_dots |= 1;
+    }
+
+    fn wrap_dots(&self) -> u16 {
+        self.expected_dots & !0x07
+    }
+
+    /// Consumes one of the dots that a wrap adds before the pre-visible pixels.
+    pub(super) fn consume_wrap_dot(&mut self) -> bool {
+        let waiting = self.wrap_dots_done < self.wrap_dots();
+        if waiting {
+            self.wrap_dots_done += 1;
+        }
+        waiting
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct BgPipelineState {
     pub(super) fetcher: BgFetcherState,
@@ -819,6 +874,8 @@ pub(super) struct BgPipelineState {
     pub(super) second_to_last_pixel_dot: Option<u16>,
     pub(super) initial_scx_discard: u8,
     pub(super) scx_discard_remaining: u8,
+    #[serde(default)]
+    pub(super) fine_scroll: FineScrollState,
     pub(super) startup_source_state: Mode3StartupSourceState,
     pub(super) startup_pre_visible_transfer_dots_remaining: u8,
     pub(super) transfer_phase: Mode3TransferPhase,
@@ -936,6 +993,9 @@ pub(super) struct BgFetchTimeline {
     pub(super) obj_tile_data_reads: Vec<ObjTileDataRead>,
     /// Last tile-data byte read through unsigned addressing, by either the BG/window or the object fetcher.
     pub(super) tile_data_latch: u8,
+    /// A line fetches its first BG slice, the one that holds the first visible pixel, at this dot. Object stalls come later than its reads.
+    #[serde(default)]
+    pub(super) first_slice_start_dot: u16,
     pub(super) current_slice_start_dot: u16,
     /// Pipeline position when the current slice starts its fetch. The tile-map column follows from this position plus the live `SCX`, not from the slice number.
     pub(super) current_slice_transfer_x: u8,
@@ -955,6 +1015,7 @@ impl BgFetchTimeline {
         self.latch_obj_tile_data_reads_before(u16::MAX);
         self.register_writes.clear();
         self.register_writes.push(registers);
+        self.first_slice_start_dot = FIRST_SLICE_FETCH_START_DOT;
         self.current_slice_start_dot = 0;
         self.current_slice_transfer_x = 0;
         self.last_visible_pixel_dot = 0;
@@ -1556,6 +1617,7 @@ impl BgPipelineState {
         self.second_to_last_pixel_dot = None;
         self.initial_scx_discard = 0;
         self.scx_discard_remaining = 0;
+        self.fine_scroll = FineScrollState::default();
         self.startup_source_state = Mode3StartupSourceState::FifoBacked;
         self.startup_pre_visible_transfer_dots_remaining = MODE3_ABSTRACT_PREVISIBLE_TRANSFER_DOTS;
         self.transfer_phase = Mode3TransferPhase::Priming;
@@ -1584,6 +1646,7 @@ impl BgPipelineState {
         self.mode0_start_dot = MODE0_START_DOT;
         self.second_to_last_pixel_dot = None;
         self.scx_discard_remaining = 0;
+        self.fine_scroll = FineScrollState::default();
         self.fifo.clear();
         self.startup_fetch_seam = BgStartupFetchSeamState::AlignmentSeedPending;
         self.startup_fifo_placeholders = MODE3_ABSTRACT_SOURCE_WINDOW_DOTS;
@@ -1608,40 +1671,73 @@ impl BgPipelineState {
         self.initial_scx_discard = scx & 0x07;
         self.mode0_start_dot += u16::from(self.initial_scx_discard);
         self.scx_discard_remaining = self.initial_scx_discard;
+        self.fine_scroll.expected_dots = u16::from(self.initial_scx_discard);
     }
 
-    pub(super) fn retune_previsible_scx_discard(&mut self, scx: u8) {
-        if !self.mode3_started
-            || self.initial_scx_capture_pending
-            || self.visible_pixels_output != 0
-            || self.current_transfer_x >= 8
-        {
-            return;
+    /// Runs the fine-scroll comparator for this dot and moves the pipeline to the line start that it now predicts. Returns whether the comparator wrapped, which fetches the first slice again.
+    pub(super) fn advance_fine_scroll(&mut self, scx: u8) -> bool {
+        if !self.mode3_started || self.initial_scx_capture_pending || self.fine_scroll.matched {
+            return false;
         }
 
-        let new_scx_discard = scx & 0x07;
-        if new_scx_discard == self.initial_scx_discard {
+        let previous_expected_dots = self.fine_scroll.expected_dots;
+        let wrapped = self.fine_scroll.compare(scx);
+        if self.fine_scroll.expected_dots != previous_expected_dots {
+            self.mode0_start_dot =
+                self.mode0_start_dot + self.fine_scroll.expected_dots - previous_expected_dots;
+            self.realign_startup_transfer();
+        }
+        wrapped
+    }
+
+    /// Splits the dots that the pipeline has already run into discarded pixels, wrap dots, and pre-visible pixels for the current prediction, and returns to the FIFO the pixels that the new split has not dropped.
+    fn realign_startup_transfer(&mut self) {
+        let dropped =
+            self.initial_scx_discard - self.scx_discard_remaining + self.current_transfer_x;
+        let elapsed = u16::from(dropped) + self.fine_scroll.wrap_dots_done;
+        let wrap_dots = self.fine_scroll.wrap_dots();
+        let discard = (self.fine_scroll.expected_dots - wrap_dots) as u8;
+
+        let discarded = elapsed.min(u16::from(discard));
+        let wrap_dots_done = (elapsed - discarded).min(wrap_dots);
+        let pre_visible = elapsed - discarded - wrap_dots_done;
+
+        self.initial_scx_discard = discard;
+        self.scx_discard_remaining = discard - discarded as u8;
+        self.fine_scroll.wrap_dots_done = wrap_dots_done;
+        self.current_transfer_x = pre_visible as u8;
+        self.startup_pre_visible_transfer_dots_remaining =
+            MODE3_ABSTRACT_PREVISIBLE_TRANSFER_DOTS.saturating_sub(self.current_transfer_x);
+
+        let still_dropped = discarded as u8 + self.current_transfer_x;
+        for _ in still_dropped..dropped {
+            self.return_startup_pixel();
+        }
+        for _ in dropped..still_dropped {
+            let _ = self.consume_effective_fifo_pixel();
+        }
+    }
+
+    fn return_startup_pixel(&mut self) {
+        if let Some(pixel) = self.fine_scroll.dropped_tile_pixel.take() {
+            self.fifo.push_front_pixel(pixel);
             return;
         }
-
-        let consumed_scx_discard = self
-            .initial_scx_discard
-            .saturating_sub(self.scx_discard_remaining);
-        let consumed_previsible_slots =
-            consumed_scx_discard.saturating_add(self.current_transfer_x.min(8));
-        let old_scx_discard = self.initial_scx_discard;
-        self.initial_scx_discard = new_scx_discard;
-        let consumed_scx_discard_after_retarget = consumed_previsible_slots.min(new_scx_discard);
-        self.current_transfer_x = consumed_previsible_slots - consumed_scx_discard_after_retarget;
-        self.scx_discard_remaining =
-            new_scx_discard.saturating_sub(consumed_scx_discard_after_retarget);
-
-        if new_scx_discard > old_scx_discard {
-            self.mode0_start_dot += u16::from(new_scx_discard - old_scx_discard);
-        } else {
-            self.mode0_start_dot = self
-                .mode0_start_dot
-                .saturating_sub(u16::from(old_scx_discard - new_scx_discard));
+        self.startup_fifo_placeholders += 1;
+        self.startup_source_state = match self.startup_source_state {
+            Mode3StartupSourceState::Abstract { remaining } => Mode3StartupSourceState::Abstract {
+                remaining: remaining + 1,
+            },
+            Mode3StartupSourceState::FifoBacked => {
+                Mode3StartupSourceState::Abstract { remaining: 1 }
+            }
+            entry_delay @ Mode3StartupSourceState::EntryDelay { .. } => entry_delay,
+        };
+        // Once the first tile is queued, the placeholders in front of it are real FIFO entries.
+        if self.fill.pending {
+            self.fill.startup_dummy_pixels += 1;
+        } else if !self.fifo.is_empty() {
+            self.fifo.push_front(0);
         }
     }
 
@@ -1736,7 +1832,11 @@ impl BgPipelineState {
     }
 
     pub(super) fn pop_real_fifo_pixel(&mut self) -> Option<u8> {
-        self.pop_fifo_pixel().map(BgFifoPixel::color)
+        let pixel = self.pop_fifo_pixel()?;
+        if !self.fine_scroll.matched && pixel.cached.is_some() {
+            self.fine_scroll.dropped_tile_pixel = Some(pixel);
+        }
+        Some(pixel.color())
     }
 
     pub(super) fn pop_fifo_pixel(&mut self) -> Option<BgFifoPixel> {
@@ -1922,6 +2022,7 @@ impl Default for BgPipelineState {
             second_to_last_pixel_dot: None,
             initial_scx_discard: 0,
             scx_discard_remaining: 0,
+            fine_scroll: FineScrollState::default(),
             startup_source_state: Mode3StartupSourceState::FifoBacked,
             startup_pre_visible_transfer_dots_remaining: MODE3_ABSTRACT_PREVISIBLE_TRANSFER_DOTS,
             transfer_phase: Mode3TransferPhase::Priming,
@@ -2392,25 +2493,28 @@ pub(super) enum ObjFetchStartSource {
     QueuedBgFill,
 }
 
-/// A CPU write in progress to one of the registers that the window comparators read.
+/// A CPU write in progress to one of the registers that the PPU reads before the write commits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct AnnouncedWindowWrite {
+pub(super) struct AnnouncedPpuWrite {
     pub(super) register: PpuRegister,
     pub(super) value: u8,
     /// See [`CpuAnnouncedWrite::t_cycles_to_commit`].
     pub(super) t_cycles_to_commit: u8,
 }
 
-impl AnnouncedWindowWrite {
+impl AnnouncedPpuWrite {
     pub(super) const fn from_cpu_write(write: CpuAnnouncedWrite) -> Option<Self> {
         match PpuRegister::from_address(write.address) {
-            Some(register @ (PpuRegister::Lcdc | PpuRegister::Wy | PpuRegister::Wx)) => {
-                Some(Self {
-                    register,
-                    value: write.value,
-                    t_cycles_to_commit: write.t_cycles_to_commit,
-                })
-            }
+            Some(
+                register @ (PpuRegister::Lcdc
+                | PpuRegister::Scx
+                | PpuRegister::Wy
+                | PpuRegister::Wx),
+            ) => Some(Self {
+                register,
+                value: write.value,
+                t_cycles_to_commit: write.t_cycles_to_commit,
+            }),
             _ => None,
         }
     }
@@ -2426,7 +2530,7 @@ pub(super) struct WindowState {
     pub(super) wy_history: [u8; 2],
     /// Only set while the PPU runs a dot.
     #[serde(skip)]
-    pub(super) announced_window_write: Option<AnnouncedWindowWrite>,
+    pub(super) announced_write: Option<AnnouncedPpuWrite>,
 }
 
 impl WindowState {

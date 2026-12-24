@@ -148,8 +148,9 @@ fn cpu_mmio_scx_write_during_alignment_seed_retunes_the_current_line_discard_bud
 }
 
 #[test]
-fn cgb_dmg_software_scx_write_during_alignment_seed_retunes_the_current_line_discard_budget() {
+fn cgb_scx_write_during_alignment_seed_retunes_the_current_line_discard_budget() {
     for operating_mode in [
+        crate::model::OperatingMode::Cgb,
         crate::model::OperatingMode::GbCompatible,
         crate::model::OperatingMode::CgbDmgExt,
     ] {
@@ -183,34 +184,6 @@ fn cgb_dmg_software_scx_write_during_alignment_seed_retunes_the_current_line_dis
         );
         assert_eq!(after.scx_discard_remaining, 0, "{operating_mode:?}");
     }
-}
-
-#[test]
-fn native_cgb_scx_write_during_alignment_seed_does_not_use_dmg_software_discard_retune() {
-    let mut ppu = PpuTestRig::with_model(ConsoleModel::GameBoyColor);
-    ppu.apply_operating_mode_state(crate::model::OperatingMode::Cgb);
-    ppu.apply_startup_state(PpuStartupState {
-        lcdc: 0x91,
-        stat: 0x82,
-        scy: 0x00,
-        scx: 0x00,
-        ly: 0x00,
-        lyc: 0x00,
-        bgp: 0xFC,
-        wy: 0x00,
-        wx: 0x00,
-        obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
-    });
-
-    ppu.tick_n(84);
-    ppu.write_register_with_source(0xFF43, 0x02, PpuRegisterWriteSource::CpuMmioCommit);
-    ppu.tick();
-
-    let after = ppu.snapshot();
-    assert_eq!(after.visible_scx, 0x02);
-    assert_eq!(after.bg_current_transfer_x, 2);
-    assert_eq!(after.mode0_start_dot, MODE0_START_DOT);
-    assert_eq!(after.scx_discard_remaining, 0);
 }
 
 #[test]
@@ -253,25 +226,6 @@ fn cpu_mmio_scx_write_after_alignment_seed_does_not_retune_the_current_line_disc
     assert_eq!(after.visible_pixels_output, 0);
     assert_eq!(after.mode0_start_dot, MODE0_START_DOT);
     assert_eq!(after.scx_discard_remaining, 0);
-}
-
-#[test]
-fn previsible_live_scx_retarget_accounts_for_already_consumed_discard_dots() {
-    let mut ppu = Ppu::new(ConsoleModel::GameBoy);
-    ppu.bg_pipeline_state.mode3_started = true;
-    ppu.bg_pipeline_state.initial_scx_discard = 5;
-    ppu.bg_pipeline_state.scx_discard_remaining = 3;
-    ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT + 5;
-    ppu.visible_registers.scx = 0x02;
-    ppu.pipeline_registers.scx = 0x05;
-
-    let visible_scx = ppu.mode3_register_latches().visible().scx;
-    ppu.bg_pipeline_state
-        .retune_previsible_scx_discard(visible_scx);
-
-    assert_eq!(ppu.bg_pipeline_state.initial_scx_discard, 2);
-    assert_eq!(ppu.bg_pipeline_state.scx_discard_remaining, 0);
-    assert_eq!(ppu.bg_pipeline_state.mode0_start_dot, MODE0_START_DOT + 2);
 }
 
 #[test]

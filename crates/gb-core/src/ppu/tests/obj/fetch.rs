@@ -150,6 +150,7 @@ fn overlapped_obj_fetch_uses_explicit_one_dot_stage_progression() {
     ppu.write_bg_tile_row(0, 0, 0x55, 0x33);
 
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
     ppu.bg_pipeline_state.current_transfer_x = 8;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
@@ -225,6 +226,7 @@ fn overlapped_obj_fetch_uses_explicit_one_dot_stage_progression() {
 fn startup_stage_dot_zero_advances_to_dot_one_before_resolving_metadata() {
     let mut ppu = PpuTestRig::dmg();
     ppu.visible_registers.lcdc = 0x82;
+    ppu.lcdc = 0x82;
     ppu.bg_pipeline_state.fifo.push_back(0);
     ppu.obj_pipeline_state.fetch.stage = PpuObjFetcherStage::Startup;
     ppu.obj_pipeline_state.fetch.stage_dot = 0;

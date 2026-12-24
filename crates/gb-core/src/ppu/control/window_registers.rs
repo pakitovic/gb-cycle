@@ -45,8 +45,8 @@ impl Ppu {
     /// Tells the PPU about the write that the CPU is performing, so that the window comparators can see it before it commits. The value only holds for the next dot.
     #[inline]
     pub(crate) fn set_announced_cpu_write(&mut self, write: Option<CpuAnnouncedWrite>) {
-        self.runtime.window_state.announced_window_write =
-            write.and_then(AnnouncedWindowWrite::from_cpu_write);
+        self.runtime.window_state.announced_write =
+            write.and_then(AnnouncedPpuWrite::from_cpu_write);
     }
 
     fn window_comparator_leads(&self) -> WindowComparatorLeads {
@@ -77,7 +77,7 @@ impl Ppu {
         committed: u8,
         lead: impl FnOnce(WindowComparatorLeads) -> u8,
     ) -> u8 {
-        match self.runtime.window_state.announced_window_write {
+        match self.runtime.window_state.announced_write {
             Some(write)
                 if write.register == register
                     && write.t_cycles_to_commit <= lead(self.window_comparator_leads()) =>
@@ -95,14 +95,38 @@ impl Ppu {
             != 0
     }
 
-    /// Whether `LCDC.1` lets the DMG object fetcher run on this dot. Clearing the bit stops it as early as the window comparators see `LCDC.5`.
+    /// Whether `LCDC.1` lets the DMG object fetcher run on this dot. The fetcher sees a write as early as the window comparators see `LCDC.5`, whether it sets or clears the bit.
     pub(in crate::ppu) fn dmg_object_fetch_enabled(&self) -> bool {
-        let visible = self.mode3_register_latches().visible();
-        visible.obj_enabled()
-            && self.register_with_announced_write(PpuRegister::Lcdc, visible.lcdc, |leads| {
-                leads.enable
-            }) & LCDC_OBJ_ENABLE_BIT
-                != 0
+        self.register_with_announced_write(PpuRegister::Lcdc, self.lcdc, |leads| leads.enable)
+            & LCDC_OBJ_ENABLE_BIT
+            != 0
+    }
+
+    /// Object height that the OAM scan compares on this dot.
+    ///
+    /// The scan already sees a write that commits on the same T-cycle. The CGB family still sees the old value too, so on that dot either height being `16` is enough (Gambatte `sprites/late_sizechange*`).
+    pub(in crate::ppu) fn mode2_scan_obj_height(&self) -> u8 {
+        let written = self.register_with_announced_write(PpuRegister::Lcdc, self.lcdc, |_| 0);
+        let lcdc = if self.console_model.is_cgb_family() {
+            written | self.lcdc
+        } else {
+            written
+        };
+
+        PpuVisibleRegisters {
+            lcdc,
+            ..self.current_mmio_visible_registers()
+        }
+        .obj_height()
+    }
+
+    /// `SCX` as the fine-scroll comparator sees it on this dot. A write that commits on the same T-cycle already counts, except on the CGB family at normal speed, which sees it one dot later (Gambatte `enable_display/ly0_late_scx7_m3stat_scx0_2`).
+    pub(in crate::ppu) fn fine_scroll_comparator_scx(&self) -> u8 {
+        if self.console_model.is_cgb_family() && !self.runtime.stat_state.cpu_double_speed {
+            self.scx
+        } else {
+            self.register_with_announced_write(PpuRegister::Scx, self.scx, |_| 0)
+        }
     }
 
     /// `WX` as the window comparators see it on this dot.
