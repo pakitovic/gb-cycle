@@ -16,6 +16,9 @@ rom = "firstwhite.gb"
 model = "cgb"
 oracle = { type = "framebuffer", mode = "until-match", source = "cgb", fixture = "firstwhite-dmg-cgb.png" }
 
+# Telling LYs drops a press that is released before the VBlank after its joypad interrupt, and any press made while it loads graphics after the first key.
+# Every press therefore lasts longer than one frame (100000 T-cycles), and the second one waits ten frames.
+# The other presses are 3 frames plus 8000 T-cycles apart, so each one lands on a different LY.
 [[case]]
 id = "little-things-gb-dmg-tellinglys"
 rom = "tellinglys.gb"
@@ -29,77 +32,77 @@ button = "a"
 pressed = true
 
 [[case.stimulus]]
-tcycle = 8431880
+tcycle = 8527880
 button = "a"
 pressed = false
 
 [[case.stimulus]]
-tcycle = 8506104
+tcycle = 9130120
 button = "b"
 pressed = true
 
 [[case.stimulus]]
-tcycle = 8510104
+tcycle = 9230120
 button = "b"
 pressed = false
 
 [[case.stimulus]]
-tcycle = 8585328
+tcycle = 9348792
 button = "select"
 pressed = true
 
 [[case.stimulus]]
-tcycle = 8589328
+tcycle = 9448792
 button = "select"
 pressed = false
 
 [[case.stimulus]]
-tcycle = 8664552
+tcycle = 9567464
 button = "start"
 pressed = true
 
 [[case.stimulus]]
-tcycle = 8668552
+tcycle = 9667464
 button = "start"
 pressed = false
 
 [[case.stimulus]]
-tcycle = 8743776
+tcycle = 9786136
 button = "right"
 pressed = true
 
 [[case.stimulus]]
-tcycle = 8747776
+tcycle = 9886136
 button = "right"
 pressed = false
 
 [[case.stimulus]]
-tcycle = 8823000
+tcycle = 10004808
 button = "left"
 pressed = true
 
 [[case.stimulus]]
-tcycle = 8827000
+tcycle = 10104808
 button = "left"
 pressed = false
 
 [[case.stimulus]]
-tcycle = 8902224
+tcycle = 10223480
 button = "up"
 pressed = true
 
 [[case.stimulus]]
-tcycle = 8906224
+tcycle = 10323480
 button = "up"
 pressed = false
 
 [[case.stimulus]]
-tcycle = 8981448
+tcycle = 10442152
 button = "down"
 pressed = true
 
 [[case.stimulus]]
-tcycle = 8985448
+tcycle = 10542152
 button = "down"
 pressed = false
 
@@ -116,76 +119,76 @@ button = "a"
 pressed = true
 
 [[case.stimulus]]
-tcycle = 8431880
+tcycle = 8527880
 button = "a"
 pressed = false
 
 [[case.stimulus]]
-tcycle = 8506104
+tcycle = 9130120
 button = "b"
 pressed = true
 
 [[case.stimulus]]
-tcycle = 8510104
+tcycle = 9230120
 button = "b"
 pressed = false
 
 [[case.stimulus]]
-tcycle = 8585328
+tcycle = 9348792
 button = "select"
 pressed = true
 
 [[case.stimulus]]
-tcycle = 8589328
+tcycle = 9448792
 button = "select"
 pressed = false
 
 [[case.stimulus]]
-tcycle = 8664552
+tcycle = 9567464
 button = "start"
 pressed = true
 
 [[case.stimulus]]
-tcycle = 8668552
+tcycle = 9667464
 button = "start"
 pressed = false
 
 [[case.stimulus]]
-tcycle = 8743776
+tcycle = 9786136
 button = "right"
 pressed = true
 
 [[case.stimulus]]
-tcycle = 8747776
+tcycle = 9886136
 button = "right"
 pressed = false
 
 [[case.stimulus]]
-tcycle = 8823000
+tcycle = 10004808
 button = "left"
 pressed = true
 
 [[case.stimulus]]
-tcycle = 8827000
+tcycle = 10104808
 button = "left"
 pressed = false
 
 [[case.stimulus]]
-tcycle = 8902224
+tcycle = 10223480
 button = "up"
 pressed = true
 
 [[case.stimulus]]
-tcycle = 8906224
+tcycle = 10323480
 button = "up"
 pressed = false
 
 [[case.stimulus]]
-tcycle = 8981448
+tcycle = 10442152
 button = "down"
 pressed = true
 
 [[case.stimulus]]
-tcycle = 8985448
+tcycle = 10542152
 button = "down"
 pressed = false
