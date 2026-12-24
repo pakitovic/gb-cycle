@@ -716,6 +716,7 @@ impl MachinePhaseRunner<'_> {
             self.ppu.line_dot(),
             self.ppu.mode0_start_dot(),
             self.speed.current_speed(),
+            self.ppu.is_restart_first_line_active(),
         ));
         if self.dma.vram_dma_burst_active() {
             return self.dma.cpu_stall_active();
