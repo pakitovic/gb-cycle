@@ -193,3 +193,25 @@ fn stat_write_with_the_lcd_off_sees_the_retained_coincidence() {
         }
     }
 }
+
+#[test]
+fn only_a_mode0_edge_counts_as_a_pending_mode0_request() {
+    let request_is_mode0 = |model, stat, line_dot| {
+        let mut ppu = rig_before(model, stat, 10, 0, line_dot);
+        for _ in 0..DOTS_PER_SCANLINE {
+            ppu.tick();
+            if ppu.pending_interrupt_request_mask() != 0 {
+                return ppu.mode0_stat_request_pending();
+            }
+        }
+        panic!("{model:?} raised no STAT request");
+    };
+
+    for model in [ConsoleModel::GameBoy, ConsoleModel::GameBoyColor] {
+        assert!(request_is_mode0(model, M0, 100), "{model:?}");
+        assert!(
+            !request_is_mode0(model, STAT_MODE2_INTERRUPT_ENABLE_BIT, 300),
+            "{model:?}"
+        );
+    }
+}

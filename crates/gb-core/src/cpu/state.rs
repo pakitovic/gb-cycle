@@ -219,6 +219,11 @@ impl CpuCore {
         };
     }
 
+    #[cfg(test)]
+    pub(crate) fn forget_dispatch_interrupt_enable_for_test(&mut self) {
+        self.dispatch_interrupt_enable = None;
+    }
+
     pub(super) fn request_halt_after_current_instruction(
         &mut self,
         ime_enabled: bool,

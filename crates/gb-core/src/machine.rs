@@ -704,6 +704,10 @@ impl<S: TraceSink> Machine<S> {
         self.external_port.restore_save_state(&core.external_port);
         self.boot.restore_save_state(&core.boot);
         self.interrupts.restore_save_state(&core.interrupts);
+        if let Some(source) = self.cpu.dispatch_awaiting_vector_selection() {
+            // States saved before the dispatch kept its `IF` bit until the vector commit hold it already cleared. Newer states have it set, so this changes nothing for them.
+            self.interrupts.request(source);
+        }
         self.joypad.restore_save_state(&core.joypad);
         self.cartridge.restore_save_state(&core.cartridge);
         self.pending_external_events = PendingExternalEvents {

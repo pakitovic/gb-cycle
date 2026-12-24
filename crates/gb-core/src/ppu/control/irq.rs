@@ -319,6 +319,18 @@ impl Ppu {
             && self.current_stat_irq_access_mode() == PpuAccessMode::HBlank
     }
 
+    /// True when the queued STAT request comes from the Mode `0` edge.
+    pub(crate) fn mode0_stat_request_pending(&self) -> bool {
+        self.runtime.pending_interrupts & PPU_PENDING_LCD_STAT_INTERRUPT_BIT != 0
+            && self.stat_interrupt_enable & STAT_MODE0_INTERRUPT_ENABLE_BIT != 0
+            && self.is_lcd_enabled()
+            && self.ly < VISIBLE_SCANLINES
+            && !self.ordinary_mode2_stat_pretrigger_source()
+            && !self.mode2_vblank_entry_stat_source()
+            && (self.mode0_stat_pretrigger_window_active()
+                || self.current_stat_irq_access_mode() == PpuAccessMode::HBlank)
+    }
+
     /// A CPU write to `IF` wins over a DMG-family Mode `0` STAT request raised on the same T-cycle.
     pub(crate) fn cancel_mode0_stat_request_overwritten_by_if_write(&mut self) {
         if self.console_model.is_dmg_family()

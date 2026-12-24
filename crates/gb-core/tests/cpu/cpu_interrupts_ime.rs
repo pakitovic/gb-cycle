@@ -51,7 +51,7 @@ fn machine_accepts_the_highest_priority_pending_irq_after_ei_nop() {
 
     assert!(!machine.cpu().ime());
     assert!(!machine.cpu().delayed_ime_enable());
-    assert_eq!(machine.read_bus(0xFF0F), 0xE4);
+    assert_eq!(machine.read_bus(0xFF0F), 0xE5);
     assert_eq!(
         machine.cpu().execution_state(),
         CpuExecutionState::ServiceInterrupt {
@@ -100,7 +100,7 @@ fn machine_accepts_a_pending_irq_after_ei_followed_by_ei() {
 
     assert!(!machine.cpu().ime());
     assert!(!machine.cpu().delayed_ime_enable());
-    assert_eq!(machine.read_bus(0xFF0F), 0xE0);
+    assert_eq!(machine.read_bus(0xFF0F), 0xE8);
     assert_eq!(
         machine.cpu().execution_state(),
         CpuExecutionState::ServiceInterrupt {
@@ -179,7 +179,7 @@ fn reti_reenables_interrupts_and_allows_a_remaining_pending_source_to_service() 
             t_cycle: 0,
         }
     );
-    assert_eq!(machine.read_bus(0xFF0F), 0xE2);
+    assert_eq!(machine.read_bus(0xFF0F), 0xE3);
 
     step_machine_t_cycles(&mut machine, 20);
 
@@ -194,7 +194,7 @@ fn reti_reenables_interrupts_and_allows_a_remaining_pending_source_to_service() 
 
     assert_eq!(machine.cpu().registers().pc, 0x0102);
     assert!(!machine.cpu().ime());
-    assert_eq!(machine.read_bus(0xFF0F), 0xE0);
+    assert_eq!(machine.read_bus(0xFF0F), 0xE2);
     assert_eq!(
         machine.cpu().execution_state(),
         CpuExecutionState::ServiceInterrupt {
@@ -232,17 +232,17 @@ fn interrupt_service_cancels_when_the_high_pc_byte_push_disables_the_last_pendin
             t_cycle: 0,
         }
     );
-    assert_eq!(machine.read_bus(0xFF0F), 0xE0);
+    assert_eq!(machine.read_bus(0xFF0F), 0xE4);
     assert_eq!(machine.read_bus(0xFFFF), 0x04);
 
-    step_machine_t_cycles(&mut machine, 16);
+    step_machine_t_cycles(&mut machine, 20);
 
     assert_eq!(
         machine.cpu().execution_state(),
         CpuExecutionState::FetchOpcode { t_cycle: 0 }
     );
     assert_eq!(machine.cpu().registers().pc, 0x0000);
-    assert_eq!(machine.cpu().registers().sp, 0xFFFF);
+    assert_eq!(machine.cpu().registers().sp, 0xFFFE);
     assert_eq!(machine.read_bus(0xFFFF), 0x02);
     assert_eq!(machine.read_bus(0xFF0F), 0xE4);
 }
@@ -274,7 +274,7 @@ fn interrupt_service_retargets_when_the_high_pc_byte_push_changes_ie_priority() 
             t_cycle: 0,
         }
     );
-    assert_eq!(machine.read_bus(0xFF0F), 0xE2);
+    assert_eq!(machine.read_bus(0xFF0F), 0xE3);
     assert_eq!(machine.read_bus(0xFFFF), 0x03);
 
     step_machine_t_cycles(&mut machine, 16);
@@ -282,13 +282,13 @@ fn interrupt_service_retargets_when_the_high_pc_byte_push_changes_ie_priority() 
     assert_eq!(
         machine.cpu().execution_state(),
         CpuExecutionState::ServiceInterrupt {
-            source: gb_core::InterruptSource::LcdStat,
+            source: gb_core::InterruptSource::VBlank,
             step: 4,
             t_cycle: 0,
         }
     );
     assert_eq!(machine.read_bus(0xFFFF), 0x02);
-    assert_eq!(machine.read_bus(0xFF0F), 0xE1);
+    assert_eq!(machine.read_bus(0xFF0F), 0xE3);
 
     step_machine_t_cycles(&mut machine, 4);
 
@@ -325,7 +325,7 @@ fn interrupt_service_does_not_cancel_when_the_low_pc_byte_push_disables_ie_too_l
             t_cycle: 0,
         }
     );
-    assert_eq!(machine.read_bus(0xFF0F), 0xE0);
+    assert_eq!(machine.read_bus(0xFF0F), 0xE8);
     assert_eq!(machine.read_bus(0xFFFF), 0x08);
 
     step_machine_t_cycles(&mut machine, 16);
@@ -339,7 +339,7 @@ fn interrupt_service_does_not_cancel_when_the_low_pc_byte_push_disables_ie_too_l
         }
     );
     assert_eq!(machine.read_bus(0xFFFF), 0x08);
-    assert_eq!(machine.read_bus(0xFF0F), 0xE0);
+    assert_eq!(machine.read_bus(0xFF0F), 0xE8);
 
     step_machine_t_cycles(&mut machine, 4);
 

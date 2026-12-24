@@ -94,3 +94,22 @@ fn only_the_cgb_family_holds_the_dispatched_bit_clear_for_one_more_m_cycle() {
         105
     ));
 }
+
+#[test]
+fn a_stat_dispatch_holds_mode0_requests_for_one_t_cycle_on_dmg_and_two_on_cgb() {
+    for (console_model, last_lost) in [
+        (ConsoleModel::GameBoy, 101),
+        (ConsoleModel::GameBoyColor, 102),
+    ] {
+        let mut interrupts = InterruptController::new(console_model);
+        let mut context = CycleContext::for_cycle(TCycle::new(100));
+        assert!(!interrupts.holds_mode0_stat_request(TCycle::new(100)));
+
+        interrupts.complete_acknowledge(InterruptSource::LcdStat, &mut context);
+        assert!(interrupts.holds_mode0_stat_request(TCycle::new(last_lost)));
+        assert!(!interrupts.holds_mode0_stat_request(TCycle::new(last_lost + 1)));
+
+        interrupts.complete_acknowledge(InterruptSource::Timer, &mut context);
+        assert!(!interrupts.holds_mode0_stat_request(TCycle::new(100)));
+    }
+}

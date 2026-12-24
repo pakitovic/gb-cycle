@@ -136,7 +136,7 @@ fn current_cycle_scheduler_interrupt_request_mask(context: &CycleContext) -> u8 
     mask
 }
 
-/// Requests raised on this T-cycle that an opcode fetch ending on it still samples. The CGB family samples at the end of the M-cycle, which also covers the PPU requests.
+/// Requests raised on this T-cycle that an opcode fetch or an interrupt dispatch ending on it still samples. The CGB family samples at the end of the M-cycle, which also covers the PPU requests.
 fn cpu_sampled_current_cycle_request_mask(context: &CycleContext, ppu: &Ppu) -> u8 {
     let divider_clocked = current_cycle_scheduler_interrupt_request_mask(context)
         & (InterruptSource::Timer.mask() | InterruptSource::Serial.mask());
@@ -956,13 +956,10 @@ impl MachinePhaseRunner<'_> {
             if !context.interrupt_requests().is_empty() {
                 interrupts.drop_held_requests(context);
             }
-            if let Some(source) = cpu.evaluate_current_cycle_interrupt_requests(
+            cpu.evaluate_current_cycle_interrupt_requests(
                 interrupts,
                 cpu_sampled_current_cycle_request_mask(context, ppu),
-            ) {
-                context.take_interrupt_request(source);
-                ppu.take_interrupt_request(source);
-            }
+            );
 
             cpu.tick_t_cycle(|operation| match operation {
                 CpuExternalOperation::Bus(CpuBusOperation::Read { address }) => {
@@ -1070,17 +1067,12 @@ impl MachinePhaseRunner<'_> {
                 CpuExternalOperation::CgbSpeedSwitchPrepared => {
                     Some(u8::from(speed.switch_armed()))
                 }
-                CpuExternalOperation::AcknowledgeInterrupt { source } => {
-                    interrupts.clear(source);
-                    None
-                }
+                CpuExternalOperation::DispatchInterruptFlags => Some(
+                    interrupts.read_if() | cpu_sampled_current_cycle_request_mask(context, ppu),
+                ),
                 CpuExternalOperation::CompleteInterruptAcknowledge { source } => {
                     interrupts.complete_acknowledge(source, context);
                     ppu.drop_early_request_on_acknowledge(source);
-                    None
-                }
-                CpuExternalOperation::RequestInterrupt { source } => {
-                    interrupts.request(source);
                     None
                 }
             });
@@ -1179,6 +1171,11 @@ impl MachinePhaseRunner<'_> {
 
             for &source in context.interrupt_requests() {
                 interrupts.request(source);
+            }
+            if interrupts.holds_mode0_stat_request(context.t_cycle())
+                && ppu.mode0_stat_request_pending()
+            {
+                ppu.take_interrupt_request(InterruptSource::LcdStat);
             }
             let ppu_pending_interrupts = ppu.take_pending_interrupt_request_mask();
             if ppu_pending_interrupts & 0x01 != 0 {
