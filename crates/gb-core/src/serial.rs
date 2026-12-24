@@ -1,11 +1,14 @@
 use crate::model::{ConsoleModel, OperatingMode};
 use crate::scheduler::{CycleContext, InterruptSource};
-use crate::speed::CgbSpeedMode;
 
 const SC_TRANSFER_REQUEST_BIT: u8 = 0x80;
 const SC_UNUSED_READ_MASK: u8 = 0x7C;
 const SC_CGB_HIGH_SPEED_BIT: u8 = 0x02;
 const SC_CLOCK_MODE_BIT: u8 = 0x01;
+/// Divider bit whose falling edge toggles the internal serial clock. The divider counts CPU T-cycles, so double speed doubles the bit rate without selecting another bit.
+const SERIAL_CLOCK_DIVIDER_MASK: u16 = 1 << 7;
+/// The same bit for the CGB high-speed clock (`SC.1`).
+const SERIAL_HIGH_SPEED_CLOCK_DIVIDER_MASK: u16 = 1 << 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SerialStatus {
@@ -89,7 +92,7 @@ pub struct SerialStartupState {
     pub clock_mode: SerialClockMode,
     pub cgb_high_speed_clock: bool,
     pub transfer_state: SerialTransferState,
-    pub clock_counter: u16,
+    pub divider: u16,
 }
 
 impl SerialStartupState {
@@ -107,12 +110,12 @@ impl SerialStartupState {
             } else {
                 SerialTransferState::Idle
             },
-            clock_counter: 0,
+            divider: 0,
         }
     }
 
-    pub const fn with_clock_counter(mut self, clock_counter: u16) -> Self {
-        self.clock_counter = clock_counter;
+    pub const fn with_divider(mut self, divider: u16) -> Self {
+        self.divider = divider;
         self
     }
 }
@@ -127,7 +130,10 @@ pub struct Serial {
     cgb_high_speed_clock: bool,
     transfer_state: SerialTransferState,
     peer: SerialPeer,
-    clock_counter: u16,
+    /// Timer divider as of the last T-cycle, kept to find its falling edges. A `DIV` write shows up here one T-cycle later, before any CPU access can observe it.
+    divider: u16,
+    /// Internal serial clock. It toggles on each falling edge of the selected divider bit, and its own falling edge shifts one bit. Only an internally clocked transfer follows it, because every `SC` write drives it low.
+    internal_clock: bool,
     external_clock_pulses_pending: u8,
     staged_outgoing_byte: u8,
     current_outgoing_byte: u8,
@@ -147,7 +153,10 @@ pub struct SerialSaveState {
     cgb_high_speed_clock: bool,
     transfer_state: SerialTransferState,
     peer: SerialPeer,
-    clock_counter: u16,
+    #[serde(default)]
+    divider: u16,
+    #[serde(default)]
+    internal_clock: bool,
     external_clock_pulses_pending: u8,
     staged_outgoing_byte: u8,
     current_outgoing_byte: u8,
@@ -193,7 +202,8 @@ impl Serial {
             cgb_high_speed_clock: false,
             transfer_state: SerialTransferState::Idle,
             peer: SerialPeer::Disconnected,
-            clock_counter: 0,
+            divider: 0,
+            internal_clock: false,
             external_clock_pulses_pending: 0,
             staged_outgoing_byte: 0,
             current_outgoing_byte: 0,
@@ -233,7 +243,8 @@ impl Serial {
             cgb_high_speed_clock: self.cgb_high_speed_clock,
             transfer_state: self.transfer_state,
             peer: self.peer,
-            clock_counter: self.clock_counter,
+            divider: self.divider,
+            internal_clock: self.internal_clock,
             external_clock_pulses_pending: self.external_clock_pulses_pending,
             staged_outgoing_byte: self.staged_outgoing_byte,
             current_outgoing_byte: self.current_outgoing_byte,
@@ -253,7 +264,8 @@ impl Serial {
         self.cgb_high_speed_clock = state.cgb_high_speed_clock;
         self.transfer_state = state.transfer_state;
         self.peer = state.peer;
-        self.clock_counter = state.clock_counter;
+        self.divider = state.divider;
+        self.internal_clock = state.internal_clock;
         self.external_clock_pulses_pending = state.external_clock_pulses_pending;
         self.staged_outgoing_byte = state.staged_outgoing_byte;
         self.current_outgoing_byte = state.current_outgoing_byte;
@@ -301,7 +313,17 @@ impl Serial {
             }
     }
 
+    /// Writes `SC`. Every write drives the internal clock low, so the first bit of a transfer ends on the second divider edge after it.
+    ///
+    /// If that drops a high clock during an internally clocked transfer, the edge still shifts `SB` once, but it cannot complete the aborted transfer (DocBoy `serial_abort_sb_round2`, `serial_abort_last_bit_interrupt`).
     pub fn write_sc(&mut self, value: u8) {
+        if self.internal_clock
+            && self.clock_mode == SerialClockMode::Internal
+            && let SerialTransferState::TransferRequested { bits_shifted } = self.transfer_state
+        {
+            self.shift_sb(bits_shifted == 0);
+        }
+        self.internal_clock = false;
         self.clock_mode = if value & SC_CLOCK_MODE_BIT != 0 {
             SerialClockMode::Internal
         } else {
@@ -328,7 +350,8 @@ impl Serial {
             self.cgb_high_speed_serial_enabled() && startup_state.cgb_high_speed_clock;
         self.transfer_state = startup_state.transfer_state;
         self.peer = SerialPeer::Disconnected;
-        self.clock_counter = startup_state.clock_counter;
+        self.divider = startup_state.divider;
+        self.internal_clock = false;
         self.external_clock_pulses_pending = 0;
         self.staged_outgoing_byte = startup_state.sb;
         self.current_outgoing_byte = 0;
@@ -376,11 +399,11 @@ impl Serial {
             && self.external_clock_pulses_pending == 0
     }
 
-    pub(crate) fn tick_external_wait_t_cycle(&mut self) -> SerialTickTelemetry {
+    pub(crate) fn tick_external_wait_t_cycle(&mut self, divider: u16) -> SerialTickTelemetry {
         debug_assert!(self.external_wait_without_pending_clock());
 
         self.latest_completed_output_byte = None;
-        self.clock_counter = self.clock_counter.wrapping_add(1);
+        self.divider = divider;
         SerialTickTelemetry {
             active_t_cycles: 1,
             external_ticks: 1,
@@ -389,26 +412,20 @@ impl Serial {
         }
     }
 
-    pub(crate) fn tick_idle_t_cycle(&mut self) {
+    pub(crate) fn tick_idle_t_cycle(&mut self, divider: u16) {
         self.latest_completed_output_byte = None;
-        self.clock_counter = self.clock_counter.wrapping_add(1);
+        self.divider = divider;
     }
 
-    pub(crate) fn internal_clock_edge_pending_this_t_cycle_for_speed(
-        &self,
-        speed_mode: CgbSpeedMode,
-    ) -> bool {
+    /// Whether a transfer shifts a bit once the divider reaches `next_divider`.
+    pub(crate) fn internal_clock_edge_pending(&self, next_divider: u16) -> bool {
         self.clock_mode == SerialClockMode::Internal
             && matches!(
                 self.transfer_state,
                 SerialTransferState::TransferRequested { .. }
             )
-            && serial_internal_clock_edge(
-                self.clock_counter,
-                self.clock_counter.wrapping_add(1),
-                speed_mode,
-                self.cgb_high_speed_clock(),
-            )
+            && self.internal_clock
+            && self.divider_edge(next_divider)
     }
 
     pub(crate) fn endpoint_outgoing_byte(&self) -> u8 {
@@ -433,21 +450,15 @@ impl Serial {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn tick_t_cycle(&mut self, context: &mut CycleContext) -> SerialTickTelemetry {
-        self.tick_t_cycle_for_speed(context, CgbSpeedMode::Normal)
-    }
-
-    pub(crate) fn tick_t_cycle_for_speed(
+    pub(crate) fn tick_t_cycle(
         &mut self,
         context: &mut CycleContext,
-        speed_mode: CgbSpeedMode,
+        divider: u16,
     ) -> SerialTickTelemetry {
         self.latest_completed_output_byte = None;
 
-        let previous_clock_counter = self.clock_counter;
-        self.clock_counter = self.clock_counter.wrapping_add(1);
         let SerialTransferState::TransferRequested { .. } = self.transfer_state else {
+            self.divider = divider;
             return SerialTickTelemetry::default();
         };
 
@@ -458,12 +469,7 @@ impl Serial {
         match self.clock_mode {
             SerialClockMode::Internal => {
                 telemetry.internal_ticks = 1;
-                if serial_internal_clock_edge(
-                    previous_clock_counter,
-                    self.clock_counter,
-                    speed_mode,
-                    self.cgb_high_speed_clock(),
-                ) {
+                if self.advance_internal_clock(divider) {
                     telemetry.shift_edges = 1;
                     if self.shift_one_bit(context) {
                         telemetry.completed_bytes = 1;
@@ -471,6 +477,7 @@ impl Serial {
                 }
             }
             SerialClockMode::External => {
+                self.divider = divider;
                 telemetry.external_ticks = 1;
                 if self.external_clock_pulses_pending != 0 {
                     self.external_clock_pulses_pending -= 1;
@@ -508,6 +515,23 @@ impl Serial {
         )
     }
 
+    /// Follows the timer divider and returns whether the internal serial clock fell.
+    fn advance_internal_clock(&mut self, divider: u16) -> bool {
+        let edge = self.divider_edge(divider);
+        self.divider = divider;
+        self.internal_clock ^= edge;
+        edge && !self.internal_clock
+    }
+
+    fn divider_edge(&self, divider: u16) -> bool {
+        let mask = if self.cgb_high_speed_clock() {
+            SERIAL_HIGH_SPEED_CLOCK_DIVIDER_MASK
+        } else {
+            SERIAL_CLOCK_DIVIDER_MASK
+        };
+        self.divider & !divider & mask != 0
+    }
+
     fn accepts_external_clock_pulse(&self) -> bool {
         self.clock_mode == SerialClockMode::External
             && matches!(
@@ -528,12 +552,9 @@ impl Serial {
         }
     }
 
-    fn shift_one_bit(&mut self, context: &mut CycleContext) -> bool {
-        let SerialTransferState::TransferRequested { bits_shifted } = self.transfer_state else {
-            return false;
-        };
-
-        if bits_shifted == 0 {
+    /// Shifts one bit through `SB` without advancing the transfer.
+    fn shift_sb(&mut self, first_bit: bool) {
+        if first_bit {
             self.current_outgoing_byte = self.staged_outgoing_byte;
             self.current_outgoing_shift_byte = self.staged_outgoing_byte;
             self.current_incoming_byte = staged_incoming_byte_for_peer(self.peer);
@@ -544,6 +565,14 @@ impl Serial {
         let incoming_bit =
             incoming_bit_from_peer(self.peer, outgoing_bit, &mut self.current_incoming_byte);
         self.sb = (self.sb << 1) | u8::from(incoming_bit);
+    }
+
+    fn shift_one_bit(&mut self, context: &mut CycleContext) -> bool {
+        let SerialTransferState::TransferRequested { bits_shifted } = self.transfer_state else {
+            return false;
+        };
+
+        self.shift_sb(bits_shifted == 0);
 
         let bits_shifted = bits_shifted + 1;
         if bits_shifted == 8 {
@@ -583,28 +612,6 @@ fn incoming_bit_from_peer(
             *current_incoming_byte <<= 1;
             incoming_bit
         }
-    }
-}
-
-const fn serial_internal_clock_edge(
-    previous_clock_counter: u16,
-    current_clock_counter: u16,
-    speed_mode: CgbSpeedMode,
-    cgb_high_speed_clock: bool,
-) -> bool {
-    let edge_mask = 1 << serial_internal_clock_edge_bit(speed_mode, cgb_high_speed_clock);
-    previous_clock_counter & edge_mask != 0 && current_clock_counter & edge_mask == 0
-}
-
-const fn serial_internal_clock_edge_bit(
-    speed_mode: CgbSpeedMode,
-    cgb_high_speed_clock: bool,
-) -> u8 {
-    match (speed_mode, cgb_high_speed_clock) {
-        (CgbSpeedMode::Normal, false) => 8,
-        (CgbSpeedMode::Double, false) => 7,
-        (CgbSpeedMode::Normal, true) => 3,
-        (CgbSpeedMode::Double, true) => 2,
     }
 }
 

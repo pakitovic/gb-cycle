@@ -24,7 +24,7 @@ fn dmg04_two_console_link_exchanges_bytes_bidirectionally() {
         .attach_dmg04_cable()
         .expect("two-machine session should accept DMG-04 cable");
 
-    step_linked_t_cycles(&mut linked, 52);
+    step_linked_t_cycles(&mut linked, 56);
 
     linked
         .machine_mut(0)
@@ -105,7 +105,7 @@ fn dmg04_master_edges_advance_both_consoles_on_the_same_shared_t_cycle() {
         .attach_dmg04_cable()
         .expect("two-machine session should accept DMG-04 cable");
 
-    step_linked_t_cycles(&mut linked, 52);
+    step_linked_t_cycles(&mut linked, 56);
 
     linked
         .machine_mut(0)
@@ -141,13 +141,13 @@ fn dmg04_master_edges_advance_both_consoles_on_the_same_shared_t_cycle() {
         result
             .machine_context(0)
             .map(|context| context.t_cycle().get()),
-        Some(563)
+        Some(567)
     );
     assert_eq!(
         result
             .machine_context(1)
             .map(|context| context.t_cycle().get()),
-        Some(563)
+        Some(567)
     );
     assert_eq!(
         linked.machine(0).expect("left machine").serial().read_sb(),
@@ -183,7 +183,7 @@ fn dmg04_master_receives_open_line_bits_when_the_other_end_is_detached() {
         .attach_dmg04_cable()
         .expect("two-machine session should accept DMG-04 cable");
 
-    step_linked_t_cycles(&mut linked, 52);
+    step_linked_t_cycles(&mut linked, 56);
 
     linked
         .machine_mut(1)
@@ -231,7 +231,7 @@ fn dmg04_linked_transfer_chronology_matches_the_golden_fixture() {
         .attach_dmg04_cable()
         .expect("two-machine session should accept DMG-04 cable");
 
-    step_linked_t_cycles(&mut linked, 52);
+    step_linked_t_cycles(&mut linked, 56);
 
     linked
         .machine_mut(0)
@@ -316,7 +316,7 @@ fn dmg04_reuses_the_last_staged_byte_when_one_side_does_not_reload_sb() {
         .attach_dmg04_cable()
         .expect("two-machine session should accept DMG-04 cable");
 
-    step_linked_t_cycles(&mut linked, 52);
+    step_linked_t_cycles(&mut linked, 56);
 
     linked
         .machine_mut(0)
@@ -393,7 +393,7 @@ fn dmg04_double_master_mode_is_treated_as_unsupported_and_falls_back_to_open_lin
         .attach_dmg04_cable()
         .expect("two-machine session should accept DMG-04 cable");
 
-    step_linked_t_cycles(&mut linked, 52);
+    step_linked_t_cycles(&mut linked, 56);
 
     linked
         .machine_mut(0)
@@ -446,7 +446,7 @@ fn session_level_detach_stops_dmg04_exchange_without_touching_machine_ports_dire
         .attach_dmg04_cable()
         .expect("two-machine session should accept DMG-04 cable");
 
-    step_linked_t_cycles(&mut linked, 52);
+    step_linked_t_cycles(&mut linked, 56);
     linked.detach_link_topology();
 
     linked
@@ -503,7 +503,7 @@ fn session_level_reattach_restores_dmg04_exchange_after_detach() {
         .attach_dmg04_cable()
         .expect("two-machine session should accept DMG-04 cable");
 
-    step_linked_t_cycles(&mut linked, 52);
+    step_linked_t_cycles(&mut linked, 56);
     linked.detach_link_topology();
     linked
         .attach_dmg04_cable()

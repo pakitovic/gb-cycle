@@ -858,9 +858,8 @@ impl BootController {
                 tma: 0x00,
                 tac: 0x00,
             },
-            serial: SerialStartupState::from_registers(0x00, 0x00).with_clock_counter(
-                real_boot_power_on_serial_clock_counter(self.console_model, self.revision),
-            ),
+            serial: SerialStartupState::from_registers(0x00, 0x00)
+                .with_divider(REAL_BOOT_POWER_ON_SYSTEM_COUNTER),
             dma: DmaStartupState {
                 source_page_latch: if self.console_model.is_cgb_family() {
                     0x00
@@ -988,8 +987,7 @@ impl BootController {
             io,
             apu,
             ppu: build_skip_boot_ppu_state(io),
-            serial: SerialStartupState::from_registers(io.sb, io.sc)
-                .with_clock_counter(DMG_FAMILY_SKIP_BOOT_SERIAL_CLOCK_COUNTER),
+            serial: SerialStartupState::from_registers(io.sb, io.sc).with_divider(system_counter),
             timer: TimerStartupState {
                 system_counter,
                 tima: io.tima,
@@ -1451,7 +1449,6 @@ fn validate_boot_rom_len(
 
 const DMG_FAMILY_SKIP_BOOT_SYSTEM_COUNTER_LOW: u8 = 0xC8;
 const DMG0_SKIP_BOOT_SYSTEM_COUNTER_LOW: u8 = 0x2C;
-const DMG_FAMILY_SKIP_BOOT_SERIAL_CLOCK_COUNTER: u16 = 0xABCC;
 const CGB_SKIP_BOOT_DIV: u8 = 0x26;
 // The SGB/SGB2 boot ROM copies cartridge bytes `$0104..$014F` into six 16-byte packets (`$F1 + 2n`, checksum, 14 payload bytes, zero-padded past the header) and sends them to the host BIOS over JOYP. After each packet it waits for four VBlanks by polling LY, so header-dependent send time is re-quantized by the poll loop instead of accumulating until handoff.
 const SGB_BOOT_PACKET_COUNT: usize = 6;
@@ -1499,7 +1496,6 @@ const DMG0_BOOT_HANDOFF_RASTER_POSITION: PpuRasterPosition = PpuRasterPosition {
 const CGB_BOOT_HANDOFF_STAT: u8 = 0x81;
 // Shared by every model: with this seed the DMG, SGB, and CGB-family boot ROMs all reach the handoff counter their `boot_div` tests expect.
 const REAL_BOOT_POWER_ON_SYSTEM_COUNTER: u16 = 0x0004;
-const DMG_FAMILY_REAL_BOOT_POWER_ON_SERIAL_CLOCK_COUNTER: u16 = 0x0008;
 const DMG_FAMILY_SYNTHETIC_SKIP_BOOT_SYSTEM_COUNTER: u16 =
     ((dmg_family_synthetic_skip_boot_io_snapshot().div as u16) << 8)
         | (DMG_FAMILY_SKIP_BOOT_SYSTEM_COUNTER_LOW as u16);
@@ -1615,18 +1611,6 @@ const fn verified_boot_entry_div_apu(
         ConsoleModel::GameBoyColor | ConsoleModel::GameBoyAdvance => {
             div_apu_phase_from_system_counter(system_counter)
         }
-    }
-}
-
-const fn real_boot_power_on_serial_clock_counter(
-    console_model: ConsoleModel,
-    _revision: HardwareRevision,
-) -> u16 {
-    match console_model {
-        ConsoleModel::GameBoy | ConsoleModel::GameBoyPocket | ConsoleModel::GameBoyLight => {
-            DMG_FAMILY_REAL_BOOT_POWER_ON_SERIAL_CLOCK_COUNTER
-        }
-        ConsoleModel::GameBoyColor | ConsoleModel::GameBoyAdvance => 0,
     }
 }
 

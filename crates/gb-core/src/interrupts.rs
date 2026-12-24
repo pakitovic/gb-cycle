@@ -1,8 +1,10 @@
 use crate::model::ConsoleModel;
-use crate::scheduler::{CycleContext, InterruptSource};
+use crate::scheduler::{CycleContext, InterruptSource, TCycle};
 
 const INTERRUPT_REQUEST_MASK: u8 = 0x1F;
 const INTERRUPT_FLAG_FORCED_HIGH_BITS: u8 = 0xE0;
+/// T-cycles after a CGB-family dispatch clears an `IF` bit in which the clear still wins over a new timer or serial request of the same source. Gambatte `tc00_irq_late_retrigger_2` and `start_wait_trigger_int8_read_if_2` show one M-cycle more than on DMG.
+const CGB_ACKNOWLEDGE_HOLD_T_CYCLES: u64 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum InterruptControllerStatus {
@@ -15,12 +17,20 @@ pub struct InterruptStartupState {
     pub interrupt_enable: u8,
 }
 
+/// Source whose `IF` bit a dispatch keeps clear, and the last T-cycle on which it does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct AcknowledgeHold {
+    source: InterruptSource,
+    last_t_cycle: TCycle,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InterruptController {
     console_model: ConsoleModel,
     status: InterruptControllerStatus,
     interrupt_flags: u8,
     interrupt_enable: u8,
+    acknowledge_hold: Option<AcknowledgeHold>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -29,6 +39,8 @@ pub struct InterruptSaveState {
     status: InterruptControllerStatus,
     interrupt_flags: u8,
     interrupt_enable: u8,
+    #[serde(default)]
+    acknowledge_hold: Option<AcknowledgeHold>,
 }
 
 impl InterruptSaveState {
@@ -90,6 +102,7 @@ impl InterruptController {
             status: InterruptControllerStatus::Ready,
             interrupt_flags: 0,
             interrupt_enable: 0,
+            acknowledge_hold: None,
         }
     }
 
@@ -107,6 +120,7 @@ impl InterruptController {
             status: self.status,
             interrupt_flags: self.interrupt_flags,
             interrupt_enable: self.interrupt_enable,
+            acknowledge_hold: self.acknowledge_hold,
         }
     }
 
@@ -115,6 +129,7 @@ impl InterruptController {
         self.status = state.status;
         self.interrupt_flags = state.interrupt_flags;
         self.interrupt_enable = state.interrupt_enable;
+        self.acknowledge_hold = state.acknowledge_hold;
     }
 
     pub fn read_if(&self) -> u8 {
@@ -146,6 +161,34 @@ impl InterruptController {
         self.interrupt_flags &= !source.mask();
     }
 
+    /// Clears the `IF` bit of a dispatched interrupt when the dispatch commits its vector. The clear wins over a timer or serial request raised on the same T-cycle, and the CGB family holds it for one more M-cycle.
+    pub(crate) fn complete_acknowledge(
+        &mut self,
+        source: InterruptSource,
+        context: &mut CycleContext,
+    ) {
+        self.clear(source);
+        context.take_interrupt_request(source);
+        if self.console_model.is_cgb_family() {
+            self.acknowledge_hold = Some(AcknowledgeHold {
+                source,
+                last_t_cycle: TCycle::new(context.t_cycle().get() + CGB_ACKNOWLEDGE_HOLD_T_CYCLES),
+            });
+        }
+    }
+
+    /// Drops a timer or serial request that a finished dispatch still holds clear.
+    pub(crate) fn drop_held_requests(&mut self, context: &mut CycleContext) {
+        let Some(hold) = self.acknowledge_hold else {
+            return;
+        };
+        if context.t_cycle() <= hold.last_t_cycle {
+            context.take_interrupt_request(hold.source);
+        } else {
+            self.acknowledge_hold = None;
+        }
+    }
+
     pub fn pending_mask(&self) -> u8 {
         self.interrupt_enable & self.interrupt_flags
     }
@@ -157,6 +200,7 @@ impl InterruptController {
     pub fn apply_startup_state(&mut self, startup_state: InterruptStartupState) {
         self.interrupt_flags = startup_state.interrupt_flags & INTERRUPT_REQUEST_MASK;
         self.interrupt_enable = startup_state.interrupt_enable;
+        self.acknowledge_hold = None;
     }
 
     pub fn snapshot(&self) -> InterruptControllerSnapshot {

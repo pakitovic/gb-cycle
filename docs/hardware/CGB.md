@@ -76,7 +76,7 @@ CGB-only MMIO must be routed through typed owners, not through generic `FFxx` st
 ## APU, serial, infrared, and link contract
 
 - CGB APU differences extend the same APU pipeline described in [`APU.md`](APU.md): speed-domain frame-sequencer gating, model/revision gates, CGB audio register behavior, and read-only `PCM12`/`PCM34` taps must not bypass channel state or host audio boundaries.
-- CGB serial high-speed mode belongs to [`SERIAL.md`](SERIAL.md). `SC.1` is functional only in native CGB and the narrow experimental profile, affects internally clocked master transfers only, and consumes shared speed-domain edge bits.
+- CGB serial high-speed mode belongs to [`SERIAL.md`](SERIAL.md). `SC.1` is functional only in native CGB and the narrow experimental profile, affects internally clocked master transfers only, and picks a faster bit of the shared divider at both CPU speeds.
 - CGB infrared `RP` state is bus-owned and model-gated to `ConsoleModel::GameBoyColor`; AGB remains CGB-family for GB/C execution but has no physical IR port, so `RP` stays unavailable there. Two-console optical routing and single-accessory sessions are link-owned. The detailed topology and accessory contracts live in [`LINK.md`](LINK.md) and [`../info/INFRARED.md`](../info/INFRARED.md).
 - Frontends may expose CGB IR sessions, audio recording, palettes, or diagnostics, but those controls must observe or configure explicit core seams rather than changing hardware timing or MMIO semantics.
 

@@ -468,7 +468,8 @@ fn direct_boot_state_uses_model_specific_verified_entry_presets() {
         direct_boot.serial.clock_mode,
         crate::serial::SerialClockMode::External
     );
-    assert_eq!(direct_boot.serial.clock_counter, 0xABCC);
+    assert_eq!(direct_boot.serial.divider, 0xABC8);
+    assert_eq!(direct_boot.timer.system_counter, 0xABC8);
     assert_eq!(direct_boot.ppu.lcdc, 0x91);
     assert_eq!(direct_boot.ppu.stat, 0x81);
     assert_eq!(direct_boot.ppu.ly, 153);
@@ -497,7 +498,7 @@ fn real_boot_power_on_state_seeds_model_specific_hidden_clock_phases() {
         startup_state.serial.clock_mode,
         crate::serial::SerialClockMode::External
     );
-    assert_eq!(startup_state.serial.clock_counter, 0x0008);
+    assert_eq!(startup_state.serial.divider, 0x0004);
     assert_eq!(startup_state.dma.source_page_latch, 0xFF);
     assert_eq!(startup_state.joypad.selection_bits, 0x00);
     assert_eq!(startup_state.joypad.pressed_mask, 0x00);

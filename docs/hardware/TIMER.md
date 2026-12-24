@@ -72,7 +72,7 @@ Model the timer as edge-sensitive hardware, not as a periodic software counter i
 - [hardware fact] A CGB speed switch resets the divider and holds it at zero for a few T-cycles before it counts at the new speed: `6` for a switch to double speed and `2` for a switch to normal speed. See [`CPU.md`](CPU.md) for a switch with an interrupt already pending.
 - [hardware fact] `TIMA` can see the speed-switch reset one M-cycle (`4` T-cycles) after the rest of the timer. It then increments if its selected counter bit is high at the reset or would be high four T-cycles later. AGE `spsw-tima` and `spsw-interrupts` measure when this happens: never for `TAC` clock `0`, always for clock `1`, and for clocks `2` and `3` up to CPU-CGB-C or, on every revision, when the switch does not pause the CPU.
 - To keep the APU frame sequencer in its documented undoubled timing domain relative to the CGB speed switch, the shared `DIV-APU` source is counter bit `12` in normal speed and counter bit `13` in double speed.
-- The serial controller consumes the same speed-domain contract for its baseline internal-clock edge selection, but full CGB serial high-speed `SC.1` behavior belongs to the later serial-owned CGB slice.
+- The internal serial clock is derived from falling edges of this divider, so a `DIV` write also moves the serial clock. [`SERIAL.md`](SERIAL.md) owns the bits and the shift timing.
 - LCD/PPU LY/STAT timing must not derive from this counter cadence directly; CGB speed state is a published scheduler-domain input, not a generic multiplier for every subsystem.
 
 ## Timing / accuracy requirements
