@@ -32,6 +32,9 @@ jobs:
 
       - name: Setup Rust
         uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          # Its built-in cache ignores the deployment target and restores an SDL3 built for another one.
+          cache: false
 
       - name: Cache Rust artifacts
         uses: Swatinem/rust-cache@v2
