@@ -30,7 +30,7 @@ fn phase_4_direct_mode2_oam_access_rom_fixture_matches_expected_oam_state_and_tr
     );
     apply_write_corruption(&mut expected, 8);
 
-    assert_machine_rows(&mut machine, &expected, &[7, 8]);
+    assert_machine_rows(&mut machine, &expected, &[4, 6, 7, 8]);
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn phase_4_fea0_mode2_read_rom_fixture_matches_expected_oam_state_and_trace() {
         8,
         [0xF0, 0xF0, 0x11, 0x11, 0x22, 0x22, 0x33, 0x33],
     );
-    apply_read_corruption(&mut expected, 8);
+    apply_row_8_read_corruption(&mut expected);
 
-    assert_machine_rows(&mut machine, &expected, &[7, 8]);
+    assert_machine_rows(&mut machine, &expected, &[4, 6, 7, 8]);
 }

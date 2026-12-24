@@ -1,7 +1,11 @@
 mod cgb_handoff;
+mod chime;
 
 use self::cgb_handoff::{cgb_direct_start_raster_position, cgb_direct_start_system_counter};
-use crate::apu::{ApuStartupState, WaveRamStartupPolicy, div_apu_phase_from_system_counter};
+use self::chime::boot_chime_phase;
+use crate::apu::{
+    ApuStartupState, BootChimePhase, WaveRamStartupPolicy, div_apu_phase_from_system_counter,
+};
 use crate::bus::BootRomBusState;
 use crate::cartridge::{CartridgeHeader, CartridgeSlot};
 use crate::cpu::CpuStartupState;
@@ -836,14 +840,29 @@ impl BootController {
             verified_boot_entry_io_snapshot(self.console_model, self.revision, self.sgb_profile);
         io.div = div_from_system_counter(system_counter);
         self.apply_cgb_handoff_raster_io(cartridge, &mut io);
-        let apu = build_verified_boot_entry_apu_state(
+        let apu = self.build_skip_boot_apu_state(cartridge, system_counter, io);
+
+        Some(self.build_skip_boot_state(cartridge, io, apu, system_counter))
+    }
+
+    fn build_skip_boot_apu_state(
+        &self,
+        cartridge: Option<&CartridgeSlot>,
+        system_counter: u16,
+        io: BootIoSnapshot,
+    ) -> ApuStartupState {
+        build_skip_boot_apu_state(
             self.console_model,
             self.revision,
             system_counter,
             io,
-        );
-
-        Some(self.build_skip_boot_state(cartridge, io, apu, system_counter))
+            boot_chime_phase(
+                self.console_model,
+                self.revision,
+                self.sgb_profile,
+                cartridge.and_then(CartridgeSlot::header),
+            ),
+        )
     }
 
     pub(crate) fn real_boot_power_on_state(&self) -> Option<BootRealBootPowerOnState> {
@@ -889,7 +908,7 @@ impl BootController {
             synthetic_skip_boot_io_snapshot(self.console_model, self.revision, self.sgb_profile);
         io.div = div_from_system_counter(system_counter);
         self.apply_cgb_handoff_raster_io(cartridge, &mut io);
-        let apu = build_skip_boot_apu_state(self.console_model, self.revision, system_counter, io);
+        let apu = self.build_skip_boot_apu_state(cartridge, system_counter, io);
 
         Some(self.build_skip_boot_state(cartridge, io, apu, system_counter))
     }
@@ -1345,11 +1364,15 @@ const fn dmg_family_skip_boot_audio_snapshot() -> BootAudioSnapshot {
     }
 }
 
+/// Period of the second chime note. The Super Game Boy boot ROMs write it too, without a trigger.
+const BOOT_CHIME_LAST_PERIOD: u16 = 0x07C1;
+
 fn build_skip_boot_apu_state(
     console_model: ConsoleModel,
     revision: HardwareRevision,
     system_counter: u16,
     io: BootIoSnapshot,
+    ch1_boot_chime: Option<BootChimePhase>,
 ) -> ApuStartupState {
     let audio = io.audio;
 
@@ -1358,8 +1381,8 @@ fn build_skip_boot_apu_state(
         nr10: audio.nr10 & 0x7F,
         nr11: audio.nr11 & 0xC0,
         nr12: audio.nr12,
-        nr13: 0x00,
-        nr14: audio.nr14 & 0x40,
+        nr13: BOOT_CHIME_LAST_PERIOD as u8,
+        nr14: (audio.nr14 & 0x40) | (BOOT_CHIME_LAST_PERIOD >> 8) as u8,
         nr21: audio.nr21 & 0xC0,
         nr22: audio.nr22,
         nr23: 0x00,
@@ -1380,7 +1403,8 @@ fn build_skip_boot_apu_state(
             console_model,
             audio,
         ),
-        div_apu: div_apu_phase_from_system_counter(system_counter),
+        div_apu: boot_entry_frame_sequencer_step(console_model, system_counter),
+        ch1_boot_chime,
         wave_ram_startup_policy: if matches!(
             (console_model, revision),
             (ConsoleModel::GameBoyColor, HardwareRevision::CpuCgb0)
@@ -1403,17 +1427,6 @@ const fn cgb_family_direct_start_silent_channel_mask(
     } else {
         0
     }
-}
-
-fn build_verified_boot_entry_apu_state(
-    console_model: ConsoleModel,
-    revision: HardwareRevision,
-    system_counter: u16,
-    io: BootIoSnapshot,
-) -> ApuStartupState {
-    let mut startup_state = build_skip_boot_apu_state(console_model, revision, system_counter, io);
-    startup_state.div_apu = verified_boot_entry_div_apu(console_model, revision, system_counter);
-    startup_state
 }
 
 fn read_boot_rom_file(
@@ -1598,19 +1611,15 @@ const fn div_from_system_counter(system_counter: u16) -> u8 {
     (system_counter >> 8) as u8
 }
 
-const fn verified_boot_entry_div_apu(
-    console_model: ConsoleModel,
-    revision: HardwareRevision,
-    system_counter: u16,
-) -> u8 {
-    match console_model {
-        ConsoleModel::GameBoy if matches!(revision, HardwareRevision::DmgCpu0) => {
-            div_apu_phase_from_system_counter(system_counter)
-        }
-        ConsoleModel::GameBoy | ConsoleModel::GameBoyPocket | ConsoleModel::GameBoyLight => 0x01,
-        ConsoleModel::GameBoyColor | ConsoleModel::GameBoyAdvance => {
-            div_apu_phase_from_system_counter(system_counter)
-        }
+/// Next frame-sequencer step at the handoff.
+///
+/// The CGB boot ROM powers the APU on before the first `DIV-APU` edge, so the step follows the divider. The DMG-family boot ROMs clear VRAM first and power it on `28` edges later, which leaves the step half a sequence away from the divider.
+const fn boot_entry_frame_sequencer_step(console_model: ConsoleModel, system_counter: u16) -> u8 {
+    let divider_phase = div_apu_phase_from_system_counter(system_counter);
+    if console_model.is_cgb_family() {
+        divider_phase
+    } else {
+        (divider_phase + 4) & 0x07
     }
 }
 

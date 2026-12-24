@@ -14,6 +14,7 @@ use super::super::common::{
     wave_extra_length_clocking_disables_late, wave_length_counter_from_load, wave_ram_mmio_policy,
     wave_timer_reload,
 };
+use super::super::frame_sequencer::FrameSequencerPhase;
 use super::super::registers::Channel3Register;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -50,7 +51,7 @@ impl Channel3State {
         value: u8,
         console_model: ConsoleModel,
         revision: HardwareRevision,
-        next_frame_sequencer_step: u8,
+        frame_sequencer_phase: FrameSequencerPhase,
     ) {
         match register {
             Channel3Register::Nr30 => self.write_nr30(value),
@@ -58,7 +59,7 @@ impl Channel3State {
             Channel3Register::Nr32 => self.write_nr32(value),
             Channel3Register::Nr33 => self.write_nr33(value),
             Channel3Register::Nr34 => {
-                self.write_nr34(value, console_model, revision, next_frame_sequencer_step)
+                self.write_nr34(value, console_model, revision, frame_sequencer_phase)
             }
         }
     }
@@ -113,13 +114,13 @@ impl Channel3State {
         value: u8,
         console_model: ConsoleModel,
         revision: HardwareRevision,
-        next_frame_sequencer_step: u8,
+        frame_sequencer_phase: FrameSequencerPhase,
     ) {
         let mut write_plan = begin_nrx4_write(
             &mut self.nr34,
             value,
             NRX4_WRITABLE_MASK,
-            next_frame_sequencer_step,
+            frame_sequencer_phase,
             self.length_enabled,
         );
 

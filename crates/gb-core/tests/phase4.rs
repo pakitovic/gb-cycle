@@ -175,39 +175,23 @@ fn apply_write_corruption(oam: &mut [u8; 160], current_row: u8) {
     copy_previous_row_tail(oam, current_row);
 }
 
-fn apply_read_corruption(oam: &mut [u8; 160], current_row: u8) {
-    if current_row == 0 {
-        return;
+/// Both read fixtures trigger while the scan drives row `8`; plain reads and `read + inc/dec` share the pattern.
+fn apply_row_8_read_corruption(oam: &mut [u8; 160]) {
+    let current = read_expected_word(oam, 8, 0);
+    let [previous, previous_second, previous_third] =
+        [0, 1, 2].map(|index| read_expected_word(oam, 7, index));
+    let [two_back, two_back_second] = [0, 1].map(|index| read_expected_word(oam, 6, index));
+    let four_back = read_expected_word(oam, 4, 0);
+
+    let corrupted_first = (previous
+        & (four_back | two_back | (!previous_second & two_back_second) | previous_third | current))
+        | (previous_third & two_back & four_back);
+    write_expected_word(oam, 7, 0, corrupted_first);
+
+    let previous_row = read_expected_row(oam, 7);
+    for row in [4, 6, 8] {
+        write_expected_row(oam, row, previous_row);
     }
-
-    let current_first = read_expected_word(oam, current_row, 0);
-    let previous_first = read_expected_word(oam, current_row - 1, 0);
-    let previous_third = read_expected_word(oam, current_row - 1, 2);
-    let corrupted_first = previous_first | (current_first & previous_third);
-    if current_row % 2 == 1 {
-        write_expected_word(oam, current_row - 1, 0, corrupted_first);
-    }
-    write_expected_word(oam, current_row, 0, corrupted_first);
-    copy_previous_row_tail(oam, current_row);
-}
-
-fn apply_read_with_incdec_corruption(oam: &mut [u8; 160], current_row: u8) {
-    if (4..=18).contains(&current_row) {
-        let row_minus_two = current_row - 2;
-        let previous_row = current_row - 1;
-        let a = read_expected_word(oam, row_minus_two, 0);
-        let b = read_expected_word(oam, previous_row, 0);
-        let c = read_expected_word(oam, current_row, 0);
-        let d = read_expected_word(oam, previous_row, 2);
-        let corrupted_previous_first = (b & (a | c | d)) | (a & c & d);
-        write_expected_word(oam, previous_row, 0, corrupted_previous_first);
-
-        let previous_row_bytes = read_expected_row(oam, previous_row);
-        write_expected_row(oam, current_row, previous_row_bytes);
-        write_expected_row(oam, row_minus_two, previous_row_bytes);
-    }
-
-    apply_read_corruption(oam, current_row);
 }
 
 fn assert_machine_rows(machine: &mut Machine, expected: &[u8; 160], rows: &[u8]) {

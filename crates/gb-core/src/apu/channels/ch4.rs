@@ -10,6 +10,7 @@ use super::super::common::{
     begin_nrx4_write, clock_length_counter_u8, noise_clocking_suppressed, noise_counter_bit,
     noise_counter_timer_reload, noise_timer_reload, pulse_length_counter_from_load,
 };
+use super::super::frame_sequencer::FrameSequencerPhase;
 use super::super::registers::Channel4Register;
 use super::super::{ApuCh4DebugSnapshot, ApuCh4Nr43LiveWriteTrace};
 use super::ch4_live_write::{
@@ -90,7 +91,7 @@ impl Channel4State {
         console_model: ConsoleModel,
         revision: HardwareRevision,
         speed_mode: CgbSpeedMode,
-        next_frame_sequencer_step: u8,
+        frame_sequencer_phase: FrameSequencerPhase,
     ) {
         match register {
             Channel4Register::Nr41 => self.write_nr41(value),
@@ -101,7 +102,7 @@ impl Channel4State {
                 console_model,
                 Channel4TriggerTiming::new(revision, speed_mode),
                 revision,
-                next_frame_sequencer_step,
+                frame_sequencer_phase,
             ),
         }
     }
@@ -180,13 +181,13 @@ impl Channel4State {
         console_model: ConsoleModel,
         trigger_timing: Channel4TriggerTiming,
         revision: HardwareRevision,
-        next_frame_sequencer_step: u8,
+        frame_sequencer_phase: FrameSequencerPhase,
     ) {
         let mut write_plan = begin_nrx4_write(
             &mut self.nr44,
             value,
             NR44_WRITABLE_MASK,
-            next_frame_sequencer_step,
+            frame_sequencer_phase,
             self.length_enabled,
         );
 

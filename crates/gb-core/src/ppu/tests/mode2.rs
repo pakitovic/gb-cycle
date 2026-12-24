@@ -327,54 +327,103 @@ fn read_corruption_mirrors_the_corrupted_first_word_into_the_previous_row() {
     assert_eq!(read_oam_word(&oam_bytes, 5, 3), 0x2222);
 }
 
-#[test]
-fn read_corruption_does_not_mirror_into_the_previous_row_on_even_rows() {
-    let mut ppu = dmg_mode2_scan_rig();
+/// Distinct, bit-dense words, so that a formula that reads the wrong word gives a wrong result.
+fn patterned_oam() -> [u8; 160] {
     let mut oam_bytes = [0; 160];
-
-    write_oam_corruption_row(&mut oam_bytes, 5, [0xCAFE, 0x1111, 0x1234, 0x2222]);
-    write_oam_corruption_row(&mut oam_bytes, 6, [0x00F0, 0x3333, 0x4444, 0x5555]);
-    ppu.tick_n(25);
-
-    assert_eq!(ppu.snapshot().current_oam_scan_row, Some(6));
-    assert!(ppu.apply_oam_corruption_event(OamCorruptionEventKind::Read, &mut oam_bytes));
-
-    let expected_first = 0xCAFE_u16 | (0x00F0 & 0x1234);
-    assert_eq!(read_oam_word(&oam_bytes, 5, 0), 0xCAFE);
-    assert_eq!(read_oam_word(&oam_bytes, 6, 0), expected_first);
-    assert_eq!(read_oam_word(&oam_bytes, 6, 1), 0x1111);
-    assert_eq!(read_oam_word(&oam_bytes, 6, 2), 0x1234);
-    assert_eq!(read_oam_word(&oam_bytes, 6, 3), 0x2222);
-}
-
-#[test]
-fn read_plus_incdec_uses_its_dedicated_complex_path_in_rows_four_through_eighteen() {
-    let mut ppu = dmg_mode2_scan_rig();
-    let mut oam_bytes = [0; 160];
-
-    write_oam_corruption_row(&mut oam_bytes, 2, [0x0F0F, 0x1212, 0x3434, 0x5656]);
-    write_oam_corruption_row(&mut oam_bytes, 3, [0xAAAA, 0x1111, 0xC0C0, 0x2222]);
-    write_oam_corruption_row(&mut oam_bytes, 4, [0x00FF, 0x3333, 0x4444, 0x5555]);
-    ppu.tick_n(17);
-
-    assert_eq!(ppu.snapshot().current_oam_scan_row, Some(4));
-    assert!(ppu.apply_oam_corruption_event(OamCorruptionEventKind::ReadWithIncDec, &mut oam_bytes));
-
-    let expected_previous_first = 0xAAAA_u16 & (0x0F0F | 0x00FF | 0xC0C0);
-    let expected_row = [expected_previous_first, 0x1111, 0xC0C0, 0x2222];
-
-    for (word_index, expected) in expected_row.into_iter().enumerate() {
-        assert_eq!(read_oam_word(&oam_bytes, 2, word_index), expected);
-        assert_eq!(read_oam_word(&oam_bytes, 4, word_index), expected);
+    let mut value = 0x1D2B_u16;
+    for bytes in oam_bytes.as_chunks_mut::<2>().0 {
+        value = value.wrapping_mul(25_173).wrapping_add(13_849);
+        *bytes = (value ^ (value >> 7)).to_le_bytes();
     }
-    assert_eq!(read_oam_word(&oam_bytes, 3, 0), expected_previous_first);
-    assert_eq!(read_oam_word(&oam_bytes, 3, 1), 0x1111);
-    assert_eq!(read_oam_word(&oam_bytes, 3, 2), 0xC0C0);
-    assert_eq!(read_oam_word(&oam_bytes, 3, 3), 0x2222);
+    oam_bytes
+}
+
+/// Applies a read on `row` and checks that `rows` end up equal to the previous row with `first_word`, and that no other row changes.
+fn assert_read_corruption(
+    row: u8,
+    rows: &[u8],
+    first_word: impl Fn(&dyn Fn(u8, usize) -> u16) -> u16,
+) {
+    let before = patterned_oam();
+    let word = |rows_back: u8, index: usize| read_oam_word(&before, row - rows_back, index);
+    let expected_first = first_word(&word);
+
+    for event in [
+        OamCorruptionEventKind::Read,
+        OamCorruptionEventKind::ReadWithIncDec,
+    ] {
+        let mut ppu = dmg_mode2_scan_rig();
+        ppu.tick_n(u64::from(row) * 4 + 1);
+        assert_eq!(ppu.snapshot().current_oam_scan_row, Some(row));
+
+        let mut oam_bytes = before;
+        assert!(ppu.apply_oam_corruption_event(event, &mut oam_bytes));
+
+        for checked_row in 0..20 {
+            let expected = if rows.contains(&checked_row) {
+                [expected_first, word(1, 1), word(1, 2), word(1, 3)]
+            } else {
+                std::array::from_fn(|index| read_oam_word(&before, checked_row, index))
+            };
+            let actual: [u16; 4] =
+                std::array::from_fn(|index| read_oam_word(&oam_bytes, checked_row, index));
+            assert_eq!(
+                actual, expected,
+                "{event:?} on row {row}, row {checked_row}"
+            );
+        }
+    }
 }
 
 #[test]
-fn read_plus_incdec_on_the_last_row_falls_back_to_ordinary_read_corruption() {
+fn read_corruption_on_odd_rows_mixes_the_current_and_previous_rows() {
+    for row in (1..20).step_by(2) {
+        assert_read_corruption(row, &[row - 1, row], |word| {
+            word(1, 0) | (word(0, 0) & word(1, 2))
+        });
+    }
+}
+
+#[test]
+fn read_corruption_on_rows_two_past_a_multiple_of_four_reaches_two_rows_back() {
+    for row in (2..20).step_by(4) {
+        assert_read_corruption(row, &[row - 2, row - 1, row], |word| {
+            let (a, b, c, d) = (word(2, 0), word(1, 0), word(0, 0), word(1, 2));
+            (b & (a | c | d)) | (a & c & d)
+        });
+    }
+}
+
+#[test]
+fn read_corruption_on_multiples_of_four_reaches_four_rows_back() {
+    assert_read_corruption(4, &[0, 2, 3, 4], |word| {
+        let (a, b, c, d, e) = (word(0, 0), word(1, 2), word(1, 0), word(2, 0), word(4, 0));
+        (c & (a | b | d | e)) | (a & b & d & e)
+    });
+    assert_read_corruption(12, &[8, 10, 11, 12], |word| {
+        let (a, b, c, d, e) = (word(0, 0), word(1, 2), word(1, 0), word(2, 0), word(4, 0));
+        (c & (a | b | d | e)) | (b & d & e)
+    });
+}
+
+#[test]
+fn read_corruption_on_row_8_also_mixes_the_second_words_of_the_two_previous_rows() {
+    assert_read_corruption(8, &[4, 6, 7, 8], |word| {
+        let (b, c, d, e) = (word(0, 0), word(1, 2), word(1, 1), word(1, 0));
+        let (f, g, h) = (word(2, 1), word(2, 0), word(4, 0));
+        (e & (h | g | (!d & f) | c | b)) | (c & g & h)
+    });
+}
+
+#[test]
+fn read_corruption_on_row_16_also_overwrites_row_0() {
+    assert_read_corruption(16, &[0, 12, 14, 15, 16], |word| {
+        word(1, 0) | (word(0, 0) & word(1, 2) & word(2, 0) & word(4, 0))
+    });
+}
+
+#[test]
+fn read_plus_incdec_on_the_last_row_leaves_the_row_two_before_intact() {
     let mut ppu = dmg_mode2_scan_rig();
     let mut oam_bytes = [0; 160];
 

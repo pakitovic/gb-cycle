@@ -1,3 +1,4 @@
+use crate::apu::DivApuSignal;
 use crate::model::{ConsoleModel, HardwareRevision};
 use crate::scheduler::{CycleContext, DerivedEdge, InterruptSource};
 use crate::speed::CgbSpeedMode;
@@ -418,7 +419,17 @@ impl Timer {
         self.tac & TIMER_ENABLE_MASK != 0 && counter & (1 << selected_timer_bit(self.tac)) != 0
     }
 
-    pub(crate) fn current_div_apu_signal_for_speed(&self, speed_mode: CgbSpeedMode) -> bool {
+    pub(crate) fn div_apu_signal(&self, speed_mode: CgbSpeedMode) -> DivApuSignal {
+        let high_bit = 1_u16 << speed_mode.div_apu_counter_bit();
+        let period = high_bit << 1;
+        DivApuSignal {
+            t_cycles_to_edge: period
+                - (self.system_counter.wrapping_add(self.apu_fs_offset) & (period - 1)),
+            high_t_cycles: high_bit,
+        }
+    }
+
+    fn current_div_apu_signal_for_speed(&self, speed_mode: CgbSpeedMode) -> bool {
         self.system_counter.wrapping_add(self.apu_fs_offset)
             & (1 << speed_mode.div_apu_counter_bit())
             != 0

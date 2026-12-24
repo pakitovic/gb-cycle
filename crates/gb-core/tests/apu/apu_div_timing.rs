@@ -30,7 +30,7 @@ fn skip_boot_div_apu_phase_matches_the_shared_divider_entry_and_next_edge() {
     let initial_system_counter = machine.timer().snapshot().system_counter;
     let remaining_until_next_edge = 0x2000 - (initial_system_counter & 0x1FFF);
 
-    assert_eq!(initial_div_apu, 0x05);
+    assert_eq!(initial_div_apu, 0x01);
     assert_eq!(remaining_until_next_edge, 0x1438);
 
     for _ in 0..remaining_until_next_edge - 1 {

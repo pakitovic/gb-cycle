@@ -1,9 +1,7 @@
 use crate::model::{ConsoleModel, HardwareRevision};
 use crate::speed::CgbSpeedMode;
 
-use super::frame_sequencer::{
-    frame_sequencer_step_clocks_envelope, frame_sequencer_step_clocks_length,
-};
+use super::frame_sequencer::FrameSequencerPhase;
 
 pub(super) const CHANNEL_COUNT: usize = 4;
 pub(super) const CHANNEL_ACTIVE_CH1: u8 = 0x01;
@@ -68,8 +66,8 @@ pub(super) const PULSE_DUTY_SHIFT: u8 = 6;
 pub(super) const PULSE_DUTY_STEP_MASK: u8 = 0x07;
 /// The pulse generators step on a `1` MHz clock: four APU clocks.
 pub(super) const CGB_PULSE_GENERATOR_PHASE_MASK: u8 = 0x03;
-pub(super) const CGB_PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES: u16 = 8;
-pub(super) const CGB_PULSE_ACTIVE_RETRIGGER_DELAY_BASE_T_CYCLES: u16 = 4;
+pub(super) const PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES: u16 = 8;
+pub(super) const PULSE_ACTIVE_RETRIGGER_DELAY_BASE_T_CYCLES: u16 = 4;
 /// Extra APU clocks before an inactive pulse channel starts in double speed on CPU-CGB-C and older.
 const EARLY_CGB_DOUBLE_SPEED_PULSE_START_CLOCKS: u16 = 4;
 pub(super) const PULSE_LENGTH_LOAD_MASK: u8 = 0x3F;
@@ -270,7 +268,10 @@ impl EnvelopeState {
                 self.cgb_live_write_pending_even_tick = true;
             }
         } else {
-            apply_consistent_zombie_mode_increment(&mut self.current_volume, value);
+            apply_consistent_zombie_mode_increment(&mut self.current_volume, self.pace, value);
+            // The running envelope reads its direction and pace live, so a pace of `0` freezes the volume without a trigger. Whether a non-zero pace restarts an envelope that was triggered with pace `0` is still open.
+            self.increase = value & ENVELOPE_DIRECTION_BIT != 0;
+            self.pace = value & ENVELOPE_PACE_MASK;
         }
     }
 
@@ -280,6 +281,12 @@ impl EnvelopeState {
         self.current_volume = self.initial_volume;
         self.cgb_live_write_short_reload = false;
         self.cgb_live_write_pending_even_tick = false;
+    }
+
+    /// State of a decreasing envelope that has already reached volume `0`.
+    pub(in crate::apu) fn finish_decay(&mut self) {
+        self.current_volume = 0;
+        self.automatic_updates_enabled = false;
     }
 
     pub(in crate::apu) fn clock(&mut self) {
@@ -361,29 +368,24 @@ pub(super) const fn pulse_reload_min_clocks_remaining(revision: HardwareRevision
     }
 }
 
-pub(super) const fn cgb_pulse_trigger_delay_t_cycles(
-    console_model: ConsoleModel,
+pub(super) const fn pulse_trigger_delay_t_cycles(
     revision: HardwareRevision,
     speed_mode: CgbSpeedMode,
     was_active: bool,
     power_on_clock_phase: u8,
 ) -> u16 {
-    if !console_model.is_cgb_family() {
-        return 0;
-    }
-
     match (was_active, speed_mode) {
-        (true, CgbSpeedMode::Normal) => CGB_PULSE_ACTIVE_RETRIGGER_DELAY_BASE_T_CYCLES,
-        (true, CgbSpeedMode::Double) => CGB_PULSE_ACTIVE_RETRIGGER_DELAY_BASE_T_CYCLES * 2,
-        (false, CgbSpeedMode::Normal) => CGB_PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES,
+        (true, CgbSpeedMode::Normal) => PULSE_ACTIVE_RETRIGGER_DELAY_BASE_T_CYCLES,
+        (true, CgbSpeedMode::Double) => PULSE_ACTIVE_RETRIGGER_DELAY_BASE_T_CYCLES * 2,
+        (false, CgbSpeedMode::Normal) => PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES,
         (false, CgbSpeedMode::Double) => {
             let phase = (power_on_clock_phase & CGB_PULSE_GENERATOR_PHASE_MASK) as u16;
             let clocks = if revision.is_cgb_c_or_older() {
-                CGB_PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES
+                PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES
                     + EARLY_CGB_DOUBLE_SPEED_PULSE_START_CLOCKS
                     - phase
             } else {
-                CGB_PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES + phase
+                PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES + phase
             };
             clocks * 2
         }
@@ -453,13 +455,13 @@ pub(super) const fn noise_counter_bit(counter: u16, clock_shift: u8) -> bool {
 
 pub(super) const fn nrx4_write_context(
     value: u8,
-    next_frame_sequencer_step: u8,
+    frame_sequencer_phase: FrameSequencerPhase,
 ) -> Nrx4WriteContext {
     Nrx4WriteContext {
         trigger: value & CHANNEL_TRIGGER_BIT != 0,
         length_enabled: value & LENGTH_ENABLE_BIT != 0,
-        next_step_clocks_length: frame_sequencer_step_clocks_length(next_frame_sequencer_step),
-        next_step_clocks_envelope: frame_sequencer_step_clocks_envelope(next_frame_sequencer_step),
+        next_step_clocks_length: frame_sequencer_phase.next_step_clocks_length(),
+        next_step_clocks_envelope: frame_sequencer_phase.next_step_clocks_envelope(),
     }
 }
 
@@ -467,13 +469,13 @@ pub(super) fn begin_nrx4_write(
     register: &mut u8,
     value: u8,
     writable_mask: u8,
-    next_frame_sequencer_step: u8,
+    frame_sequencer_phase: FrameSequencerPhase,
     was_length_enabled: bool,
 ) -> Nrx4WritePlan {
     *register = value & writable_mask;
 
     Nrx4WritePlan {
-        context: nrx4_write_context(value, next_frame_sequencer_step),
+        context: nrx4_write_context(value, frame_sequencer_phase),
         was_length_enabled,
         trigger_reloaded_zero_length: false,
     }
@@ -525,10 +527,15 @@ pub(super) const fn envelope_write_uses_consistent_zombie_increment(value: u8) -
     value & (ENVELOPE_DIRECTION_BIT | ENVELOPE_PACE_MASK) == ENVELOPE_DIRECTION_BIT
 }
 
-pub(super) fn apply_consistent_zombie_mode_increment(current_volume: &mut u8, value: u8) {
+pub(super) fn apply_consistent_zombie_mode_increment(
+    current_volume: &mut u8,
+    old_pace: u8,
+    value: u8,
+) {
     // Pan Docs only documents increase+pace=0 as consistent across tested units; the broader
-    // zombie-mode matrix remains revision-specific and is tracked separately.
-    if !envelope_write_uses_consistent_zombie_increment(value) {
+    // zombie-mode matrix remains revision-specific and is tracked separately. The volume does
+    // not move when the old pace is not zero (Gambatte `ch2_init_env_counter_timing_1`).
+    if old_pace != 0 || !envelope_write_uses_consistent_zombie_increment(value) {
         return;
     }
 
@@ -788,14 +795,17 @@ impl ChannelRuntimeState {
 #[cfg(test)]
 mod tests {
     use super::{
-        CHANNEL_TRIGGER_BIT, LENGTH_ENABLE_BIT, Nrx4WriteContext, Nrx4WritePlan, begin_nrx4_write,
-        nrx4_write_context,
+        CHANNEL_TRIGGER_BIT, FrameSequencerPhase, LENGTH_ENABLE_BIT, Nrx4WriteContext,
+        Nrx4WritePlan, begin_nrx4_write, nrx4_write_context,
     };
 
     #[test]
     fn nrx4_context_decodes_trigger_length_and_next_step_clocks() {
         assert_eq!(
-            nrx4_write_context(CHANNEL_TRIGGER_BIT | LENGTH_ENABLE_BIT, 7),
+            nrx4_write_context(
+                CHANNEL_TRIGGER_BIT | LENGTH_ENABLE_BIT,
+                FrameSequencerPhase::far_from_edge(7)
+            ),
             Nrx4WriteContext {
                 trigger: true,
                 length_enabled: true,
@@ -805,7 +815,7 @@ mod tests {
         );
 
         assert_eq!(
-            nrx4_write_context(0x00, 6),
+            nrx4_write_context(0x00, FrameSequencerPhase::far_from_edge(6)),
             Nrx4WriteContext {
                 trigger: false,
                 length_enabled: false,
@@ -824,7 +834,7 @@ mod tests {
                 &mut register,
                 CHANNEL_TRIGGER_BIT | LENGTH_ENABLE_BIT | 0x0F,
                 0x47,
-                6,
+                FrameSequencerPhase::far_from_edge(6),
                 true
             ),
             Nrx4WritePlan {
@@ -844,7 +854,13 @@ mod tests {
     #[test]
     fn nrx4_write_plan_tracks_trigger_side_effect_observations() {
         let mut register = 0x00;
-        let mut plan = begin_nrx4_write(&mut register, CHANNEL_TRIGGER_BIT, 0x47, 0, true);
+        let mut plan = begin_nrx4_write(
+            &mut register,
+            CHANNEL_TRIGGER_BIT,
+            0x47,
+            FrameSequencerPhase::far_from_edge(0),
+            true,
+        );
 
         plan.observe_trigger_reloaded_zero_length(true);
         plan.observe_length_enabled_after_trigger(false);

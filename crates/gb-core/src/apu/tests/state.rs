@@ -92,6 +92,7 @@ fn cgb_direct_start_silent_mask_preserves_nr52_but_mutes_pcm_and_dac_until_trigg
         channel_active_mask: CHANNEL_ACTIVE_CH1,
         startup_silent_channel_mask: CHANNEL_ACTIVE_CH1,
         div_apu: 0,
+        ch1_boot_chime: None,
         wave_ram_startup_policy: WaveRamStartupPolicy::DeterministicZeroed,
     });
 
@@ -414,6 +415,7 @@ fn startup_state_recreates_the_published_post_boot_audio_snapshot() {
         channel_active_mask: CHANNEL_ACTIVE_CH1,
         startup_silent_channel_mask: 0x00,
         div_apu: 0,
+        ch1_boot_chime: None,
         wave_ram_startup_policy: WaveRamStartupPolicy::DeterministicZeroed,
     });
 
@@ -532,6 +534,7 @@ fn powered_off_startup_state_matches_the_nr52_power_off_contract() {
         channel_active_mask: 0x0F,
         startup_silent_channel_mask: 0x00,
         div_apu: 0xFF,
+        ch1_boot_chime: None,
         wave_ram_startup_policy: WaveRamStartupPolicy::DeterministicZeroed,
     });
 
@@ -584,6 +587,7 @@ fn powered_off_apu_keeps_div_apu_phase_in_sync_with_shared_edges() {
         channel_active_mask: 0x00,
         startup_silent_channel_mask: 0x00,
         div_apu: 0x05,
+        ch1_boot_chime: None,
         wave_ram_startup_policy: WaveRamStartupPolicy::DeterministicZeroed,
     });
 

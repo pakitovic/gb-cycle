@@ -97,7 +97,7 @@ fn phase_4_hli_hld_rom_fixture_matches_expected_oam_state_and_trace() {
         8,
         [0xFF, 0x00, 0x33, 0x33, 0x44, 0x44, 0x55, 0x55],
     );
-    apply_read_with_incdec_corruption(&mut expected, 8);
+    apply_row_8_read_corruption(&mut expected);
 
     write_expected_row(
         &mut expected,

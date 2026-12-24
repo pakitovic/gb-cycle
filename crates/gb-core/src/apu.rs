@@ -17,9 +17,11 @@ use self::channels::{ApuChannels, ChannelOutputState};
 use self::channels::{Channel3State, Channel4State};
 use self::common::*;
 pub use self::common::{APU_HOST_MAX_ABS_SAMPLE, DMG_FAMILY_APU_CAPTURE_CLOCK_HZ};
-pub use self::control::{ApuRegisterWriteObservation, ApuRegisterWriteState, ApuStartupState};
+pub use self::control::{
+    ApuRegisterWriteObservation, ApuRegisterWriteState, ApuStartupState, BootChimePhase,
+};
 use self::frame_sequencer::FrameSequencerState;
-pub(crate) use self::frame_sequencer::div_apu_phase_from_system_counter;
+pub(crate) use self::frame_sequencer::{DivApuSignal, div_apu_phase_from_system_counter};
 #[cfg(test)]
 use self::output::HpfChargeModel;
 pub use self::output::{

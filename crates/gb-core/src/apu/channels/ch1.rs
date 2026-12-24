@@ -14,6 +14,7 @@ use super::super::common::{
     pulse_period_from_registers, sweep_decreases_from_nr10, sweep_pace_from_nr10,
     sweep_shift_from_nr10,
 };
+use super::super::frame_sequencer::FrameSequencerPhase;
 use super::super::registers::Channel1Register;
 use super::pulse::PulseChannelState;
 
@@ -32,8 +33,6 @@ pub(in crate::apu) struct Ch1SweepRecalculation {
     pub(in crate::apu) target_trigger_counter: u8,
     #[serde(default)]
     pub(in crate::apu) trigger_counter: u8,
-    #[serde(default)]
-    pub(in crate::apu) instant: bool,
     #[serde(default)]
     pub(in crate::apu) increment: u16,
     #[serde(default)]
@@ -72,6 +71,9 @@ pub(in crate::apu) struct Channel1SweepState {
     pub(in crate::apu) restart_countdown_t_cycles: u16,
     #[serde(default)]
     pub(in crate::apu) period_increment: u16,
+    /// The sweep clock at hand comes before the last trigger reaches the sweep unit.
+    #[serde(default)]
+    skip_next_clock: bool,
 }
 
 impl Channel1SweepState {
@@ -225,7 +227,6 @@ impl Channel1SweepState {
 
         self.recalculation.from_trigger = true;
         self.recalculation.increment = 0;
-        self.recalculation.instant = false;
         self.period_increment = 0;
 
         if prev_target == 0 || prev_trigger_counter == prev_target {
@@ -267,7 +268,7 @@ impl Channel1SweepState {
         }
 
         self.tick_period_sweep_recalculation(nr10, nr13, nr14, runtime, apu_clock);
-        self.tick_period_sweep_reload(nr10, nr13, nr14);
+        self.tick_period_sweep_reload(nr10, nr13, nr14, runtime);
     }
 
     fn tick_period_sweep_recalculation(
@@ -278,12 +279,6 @@ impl Channel1SweepState {
         runtime: &mut ChannelRuntimeState,
         apu_clock: u8,
     ) {
-        if self.recalculation.instant {
-            self.recalculation.instant = false;
-            self.period_sweep_recalculation_done(nr10, nr13, nr14, runtime);
-            return;
-        }
-
         if apu_clock & 0x01 == 0 {
             return;
         }
@@ -308,19 +303,31 @@ impl Channel1SweepState {
         }
     }
 
-    fn tick_period_sweep_reload(&mut self, nr10: u8, nr13: &mut u8, nr14: &mut u8) {
+    fn tick_period_sweep_reload(
+        &mut self,
+        nr10: u8,
+        nr13: &mut u8,
+        nr14: &mut u8,
+        runtime: &mut ChannelRuntimeState,
+    ) {
         if self.restart_countdown_t_cycles > 0 {
             self.restart_countdown_t_cycles -= 1;
         }
         if self.recalculation.reload_countdown > 0 {
             self.recalculation.reload_countdown -= 1;
             if self.recalculation.reload_countdown == 0 {
-                self.period_sweep_reload_done(nr10, nr13, nr14);
+                self.period_sweep_reload_done(nr10, nr13, nr14, runtime);
             }
         }
     }
 
-    fn period_sweep_reload_done(&mut self, nr10: u8, nr13: &mut u8, nr14: &mut u8) {
+    fn period_sweep_reload_done(
+        &mut self,
+        nr10: u8,
+        nr13: &mut u8,
+        nr14: &mut u8,
+        runtime: &mut ChannelRuntimeState,
+    ) {
         let step = sweep_shift_from_nr10(nr10);
         let decreases = sweep_decreases_from_nr10(nr10);
 
@@ -335,8 +342,9 @@ impl Channel1SweepState {
         };
         if self.restart_countdown_t_cycles == 0 {
             if step == 0 {
-                self.recalculation.instant = true;
+                // With no shift there is nothing to wait for: Gambatte `ch1_init_reset_sweep_counter_timing_nr52_2` reads the channel already off here.
                 self.recalculation.countdown = 0;
+                self.period_sweep_recalculation_done(nr10, nr13, nr14, runtime);
             } else {
                 self.recalculation.countdown = u16::from(step);
             }
@@ -426,6 +434,10 @@ impl Channel1SweepState {
         nr14: &mut u8,
         runtime: &mut ChannelRuntimeState,
     ) {
+        if std::mem::take(&mut self.skip_next_clock) {
+            return;
+        }
+
         self.phase = (self.phase + 1) & SWEEP_PHASE_MASK;
         self.timer = Self::timer_from_phase(self.phase);
         if self.phase != SWEEP_PHASE_BOUNDARY {
@@ -651,7 +663,7 @@ impl Channel1State {
         console_model: ConsoleModel,
         revision: HardwareRevision,
         speed_mode: CgbSpeedMode,
-        next_frame_sequencer_step: u8,
+        frame_sequencer_phase: FrameSequencerPhase,
     ) {
         match register {
             Channel1Register::Nr10 => self.write_nr10(value, console_model, revision),
@@ -663,7 +675,7 @@ impl Channel1State {
                 console_model,
                 revision,
                 speed_mode,
-                next_frame_sequencer_step,
+                frame_sequencer_phase,
             ),
         }
     }
@@ -744,7 +756,7 @@ impl Channel1State {
         console_model: ConsoleModel,
         revision: HardwareRevision,
         speed_mode: CgbSpeedMode,
-        next_frame_sequencer_step: u8,
+        frame_sequencer_phase: FrameSequencerPhase,
     ) {
         let mut effective_value = value;
         if self.sweep.recalculation.reload_countdown == 2
@@ -757,7 +769,7 @@ impl Channel1State {
             &mut self.nr14,
             effective_value,
             NRX4_WRITABLE_MASK,
-            next_frame_sequencer_step,
+            frame_sequencer_phase,
             self.pulse.length_enabled,
         );
 
@@ -768,6 +780,8 @@ impl Channel1State {
                 speed_mode,
                 write_plan.context.next_step_clocks_envelope,
             ));
+            self.sweep.skip_next_clock =
+                frame_sequencer_phase.sweep_clock_precedes_trigger(console_model);
             write_plan.observe_length_enabled_after_trigger(self.pulse.length_enabled);
         } else {
             if console_model.is_dmg_family()
@@ -871,7 +885,6 @@ impl Channel1State {
     ) -> bool {
         let period_value = self.period_value();
         let trigger_reloaded_zero_length = self.pulse.trigger(
-            console_model,
             revision,
             speed_mode,
             period_value,

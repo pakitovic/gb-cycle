@@ -35,6 +35,9 @@ const REFERENCE_DMG_COMPATIBLE_HANDOFF_RASTER_POSITION: PpuRasterPosition = PpuR
     line_dot: 352,
 };
 
+const NATIVE_CHIME_TO_HANDOFF_T_CYCLES: u32 = 6_317_492;
+const REFERENCE_DMG_COMPATIBLE_CHIME_TO_HANDOFF_T_CYCLES: u32 = 6_319_496;
+
 // M-cycles from the old-licensee check to the palette selection.
 const NEW_LICENSEE_FIRST_CHARACTER_REJECTED_M_CYCLES: u16 = 14;
 const NEW_LICENSEE_SECOND_CHARACTER_REJECTED_M_CYCLES: u16 = 23;
@@ -112,6 +115,21 @@ pub(super) fn cgb_direct_start_raster_position(
         ly: (frame_dot / T_CYCLES_PER_LINE) as u8,
         line_dot: (frame_dot % T_CYCLES_PER_LINE) as u16,
     }
+}
+
+/// Distance from the second boot-chime note, triggered while the logo animation still runs, to the handoff.
+pub(super) fn cgb_boot_chime_to_handoff_t_cycles(
+    console_model: ConsoleModel,
+    header: Option<&CartridgeHeader>,
+) -> u32 {
+    let reference = if is_native(header) {
+        NATIVE_CHIME_TO_HANDOFF_T_CYCLES
+    } else {
+        REFERENCE_DMG_COMPATIBLE_CHIME_TO_HANDOFF_T_CYCLES
+    };
+
+    reference.wrapping_add_signed(i32::from(post_vblank_offset_t_cycles(header)))
+        + u32::from(agb_handoff_delay_t_cycles(console_model))
 }
 
 fn is_native(header: Option<&CartridgeHeader>) -> bool {

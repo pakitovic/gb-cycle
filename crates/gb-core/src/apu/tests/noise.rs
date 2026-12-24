@@ -184,7 +184,7 @@ fn channel_4_trigger_keeps_hidden_counter_start_state() {
         ConsoleModel::GameBoy,
         HardwareRevision::DmgCpuC,
         CgbSpeedMode::Normal,
-        0,
+        FrameSequencerPhase::far_from_edge(0),
     );
     channel.write_register(
         Channel4Register::Nr43,
@@ -192,7 +192,7 @@ fn channel_4_trigger_keeps_hidden_counter_start_state() {
         ConsoleModel::GameBoy,
         HardwareRevision::DmgCpuC,
         CgbSpeedMode::Normal,
-        0,
+        FrameSequencerPhase::far_from_edge(0),
     );
     channel.write_register(
         Channel4Register::Nr44,
@@ -200,7 +200,7 @@ fn channel_4_trigger_keeps_hidden_counter_start_state() {
         ConsoleModel::GameBoy,
         HardwareRevision::DmgCpuC,
         CgbSpeedMode::Normal,
-        0,
+        FrameSequencerPhase::far_from_edge(0),
     );
 
     assert_eq!(channel.nr43_live_write.alignment, 0);
@@ -566,7 +566,7 @@ fn cgb_channel_4_live_nr43_write_uses_direct_profile_after_a_reload_seam() {
         ConsoleModel::GameBoyColor,
         HardwareRevision::CpuCgbE,
         CgbSpeedMode::Normal,
-        0,
+        FrameSequencerPhase::far_from_edge(0),
     );
     channel.nr43_live_write.alignment = 2;
     channel.nr43_live_write.noise_counter = 0x0039;
@@ -578,7 +578,7 @@ fn cgb_channel_4_live_nr43_write_uses_direct_profile_after_a_reload_seam() {
         ConsoleModel::GameBoyColor,
         HardwareRevision::CpuCgbE,
         CgbSpeedMode::Normal,
-        0,
+        FrameSequencerPhase::far_from_edge(0),
     );
 
     assert_eq!(channel.nr43_live_write.counter_timer, 8);
@@ -879,7 +879,7 @@ fn cgb_live_nr42_writes_use_the_shared_zombie_volume_matrix_for_noise() {
 }
 
 #[test]
-fn live_nr42_write_requires_retrigger_before_reprogramming_the_noise_envelope() {
+fn dmg_live_nr42_write_needs_a_retrigger_only_for_the_noise_initial_volume() {
     let mut apu = Apu::new(ConsoleModel::GameBoy);
     apu.write_register(0xFF26, 0x80);
     apu.write_register(0xFF21, 0x52);
@@ -888,18 +888,18 @@ fn live_nr42_write_requires_retrigger_before_reprogramming_the_noise_envelope() 
 
     assert_eq!(apu.channels.channel_4.envelope.current_volume, 5);
 
-    apu.write_register(0xFF21, 0x69);
+    apu.write_register(0xFF21, 0x79);
 
     assert_eq!(apu.channels.channel_4.envelope.current_volume, 5);
 
     apu.channels.channel_4.clock_envelope();
 
-    assert_eq!(apu.channels.channel_4.envelope.current_volume, 4);
-    assert_eq!(apu.channels.channel_4.envelope.timer, 2);
+    assert_eq!(apu.channels.channel_4.envelope.current_volume, 6);
+    assert_eq!(apu.channels.channel_4.envelope.timer, 1);
 
     apu.write_register(0xFF23, 0x80);
 
-    assert_eq!(apu.channels.channel_4.envelope.current_volume, 6);
+    assert_eq!(apu.channels.channel_4.envelope.current_volume, 7);
     assert_eq!(apu.channels.channel_4.envelope.timer, 1);
 }
 
