@@ -422,6 +422,13 @@ impl Apu {
         (outputs[1] << 4) | outputs[0]
     }
 
+    #[inline]
+    pub(crate) fn complete_wave_fetch_from_cpu_bus(&mut self, next_cpu_address: u16) {
+        self.channels
+            .channel_3
+            .complete_fetch_from_cpu_bus(next_cpu_address);
+    }
+
     pub fn read_pcm34(&self) -> u8 {
         let outputs = self
             .pcm_read_glitch

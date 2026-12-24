@@ -51,7 +51,7 @@ fn cgb_pcm_registers_expose_current_channel_digital_outputs() {
 
     apu.write_register(0xFF1A, 0x80);
     apu.channels.channel_3.runtime.active = true;
-    apu.channels.channel_3.sample_buffer = 0x0C;
+    apu.channels.channel_3.sample_buffer = 0xC0;
     apu.write_register(0xFF1C, 0x20);
 
     apu.write_register(0xFF21, 0xF2);

@@ -29,7 +29,7 @@ fn channel_3_trigger_preserves_the_buffered_sample_until_the_next_wave_fetch() {
 
     apu.channels.channel_3.tick_fast_timer();
     assert_eq!(apu.channels.channel_3.sample_index, 1);
-    assert_eq!(apu.channels.channel_3.sample_buffer, 0x02);
+    assert_eq!(apu.channels.channel_3.sample_buffer, 0x12);
     assert_eq!(apu.channels.channel_3.period_timer, 2);
 }
 
@@ -69,7 +69,7 @@ fn channel_3_period_writes_take_effect_only_after_the_next_wave_fetch_boundary()
 
     apu.channels.channel_3.tick_fast_timer();
     assert_eq!(apu.channels.channel_3.sample_index, 1);
-    assert_eq!(apu.channels.channel_3.sample_buffer, 0x02);
+    assert_eq!(apu.channels.channel_3.sample_buffer, 0x12);
     assert_eq!(apu.channels.channel_3.period_timer, 4);
 }
 
@@ -79,7 +79,7 @@ fn channel_3_output_level_applies_immediate_digital_attenuation_without_disablin
     apu.write_register(0xFF26, 0x80);
     apu.write_register(0xFF1A, 0x80);
     apu.channels.channel_3.runtime.active = true;
-    apu.channels.channel_3.sample_buffer = 0x0C;
+    apu.channels.channel_3.sample_buffer = 0xC0;
 
     apu.write_register(0xFF1C, 0x00);
     assert_eq!(apu.channels.channel_3.current_digital_output(), 0);
@@ -149,7 +149,7 @@ fn cgb_channel_3_power_on_buffer_stays_clear_until_the_first_post_trigger_fetch(
     }
 
     assert_eq!(apu.channels.channel_3.sample_index, 1);
-    assert_eq!(apu.channels.channel_3.sample_buffer, 0x0E);
+    assert_eq!(apu.channels.channel_3.sample_buffer, 0xDE);
     assert_eq!(apu.channels.channel_3.current_digital_output(), 0x0E);
 }
 
@@ -466,4 +466,85 @@ fn channel_3_trigger_with_zero_length_enabled_reloads_and_clocks_it() {
 
     assert_eq!(apu.channels.channel_3.length_counter, 255);
     assert!(apu.channels.channel_3.runtime.active);
+}
+
+const RETAINED_SAMPLE_WAVE_RAM: [u8; 16] = [
+    0x01, 0x12, 0x23, 0x34, 0x45, 0x56, 0x67, 0x78, 0x89, 0x9A, 0xAB, 0xBC, 0xCD, 0xDE, 0xEF, 0xF0,
+];
+
+/// CH3 playing at full level, one wave-RAM byte into the table, with `period_timer` T-cycles left until the next fetch.
+fn apu_with_playing_channel_3(model: ConsoleModel, period_timer: u16) -> Apu {
+    let mut apu = Apu::new(model);
+    apu.write_register(0xFF26, 0x80);
+    apu.write_register(0xFF1A, 0x80);
+    apu.write_register(0xFF1C, 0x20);
+    apu.write_register(0xFF1E, 0x80);
+    let channel = &mut apu.channels.channel_3;
+    channel.wave_ram = RETAINED_SAMPLE_WAVE_RAM;
+    channel.sample_index = 7;
+    channel.sample_buffer = 0x34;
+    channel.period_timer = period_timer;
+    apu
+}
+
+#[test]
+fn channel_3_retrigger_plays_the_high_nibble_of_the_buffered_byte() {
+    let mut apu = apu_with_playing_channel_3(ConsoleModel::GameBoyColor, 4);
+    assert_eq!(apu.read_pcm34() & 0x0F, 0x04);
+
+    apu.write_register(0xFF1E, 0x80);
+
+    assert_eq!(apu.channels.channel_3.sample_buffer, 0x34);
+    assert_eq!(apu.read_pcm34() & 0x0F, 0x03);
+}
+
+#[test]
+fn channel_3_retrigger_on_a_due_fetch_loads_the_first_wave_byte() {
+    for period_timer in [1, 2] {
+        let mut apu = apu_with_playing_channel_3(ConsoleModel::GameBoyColor, period_timer);
+        apu.channels.channel_3.wave_ram[0] = 0xB1;
+
+        apu.write_register(0xFF1E, 0x80);
+
+        assert_eq!(apu.channels.channel_3.sample_buffer, 0xB1);
+        assert_eq!(apu.read_pcm34() & 0x0F, 0x0B);
+    }
+}
+
+#[test]
+fn channel_3_dac_off_on_a_due_fetch_loads_the_byte_that_the_cpu_bus_addresses() {
+    let mut apu = apu_with_playing_channel_3(ConsoleModel::GameBoyColor, 2);
+
+    apu.write_register(0xFF1A, 0x00);
+    apu.complete_wave_fetch_from_cpu_bus(0xC15A);
+    assert_eq!(apu.read_pcm34() & 0x0F, 0x00);
+    assert_eq!(apu.channels.channel_3.sample_buffer, 0xAB);
+
+    // Only the fetch in flight follows the CPU bus.
+    apu.complete_wave_fetch_from_cpu_bus(0xC15B);
+    assert_eq!(apu.channels.channel_3.sample_buffer, 0xAB);
+
+    apu.write_register(0xFF1A, 0x80);
+    apu.write_register(0xFF1E, 0x80);
+    assert_eq!(apu.read_pcm34() & 0x0F, 0x0A);
+}
+
+#[test]
+fn channel_3_dac_off_away_from_a_fetch_keeps_the_buffered_byte() {
+    let mut apu = apu_with_playing_channel_3(ConsoleModel::GameBoyColor, 3);
+
+    apu.write_register(0xFF1A, 0x00);
+    apu.complete_wave_fetch_from_cpu_bus(0xC15A);
+
+    assert_eq!(apu.channels.channel_3.sample_buffer, 0x34);
+}
+
+#[test]
+fn agb_channel_3_dac_off_never_loads_from_the_cpu_bus() {
+    let mut apu = apu_with_playing_channel_3(ConsoleModel::GameBoyAdvance, 2);
+
+    apu.write_register(0xFF1A, 0x00);
+    apu.complete_wave_fetch_from_cpu_bus(0xC15A);
+
+    assert_eq!(apu.channels.channel_3.sample_buffer, 0x34);
 }
