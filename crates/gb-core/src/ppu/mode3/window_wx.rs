@@ -587,17 +587,15 @@ impl Ppu {
         }
     }
 
-    /// The `WX = 0` comparison belongs to the first of the seven positions left of the screen. The window that it starts begins on the last one.
+    /// `WX = 0` matches on any dot that drops a pixel at position `0`: the whole `SCX` discard and the first position after it.
     fn latch_window_wx0_match(&mut self, transfer_dot: Mode3TransferDot) {
         let state = &self.runtime.bg_pipeline_state;
-        if transfer_dot.is_served()
-            && state.window_wx0_match.is_none()
-            && state.current_transfer_x != 0
-            && state.scx_discard_remaining == 0
-            && state.visible_pixels_output == 0
-        {
-            let matched = state.window_wy_latch && self.window_comparator_wx() == 0;
-            self.runtime.bg_pipeline_state.window_wx0_match = Some(matched);
+        if transfer_dot.is_served() && state.window_wx0_match.is_none() {
+            if state.window_wy_latch && self.window_comparator_wx() == 0 {
+                self.runtime.bg_pipeline_state.window_wx0_match = Some(true);
+            } else if state.current_transfer_x != 0 {
+                self.runtime.bg_pipeline_state.window_wx0_match = Some(false);
+            }
         }
     }
 
@@ -720,6 +718,7 @@ impl Ppu {
             .bg_pipeline_state
             .dmg_late_window_enable_override = None;
         self.clear_dmg_previsible_wx_live_trigger_glitch();
+        let scx_discard = self.window_scx_discard();
         if let Some(retarget) = self
             .runtime
             .bg_pipeline_state
@@ -731,12 +730,40 @@ impl Ppu {
         } else {
             self.start_window_fetcher_restart();
         }
+        if scx_discard != 0 {
+            // The window discards the fine scroll from its own first tile, and the background pixel already dropped does not count.
+            let state = &mut self.runtime.bg_pipeline_state;
+            state.initial_scx_discard = scx_discard;
+            state.scx_discard_remaining = scx_discard;
+            state.extend_mode3_by_one_dot();
+        }
         // The activation dot was the one that matched, so the first tile index can already be read on this one.
         let _ = self.advance_bg_fetcher(vram);
         self.runtime
             .bg_pipeline_state
             .fetcher
             .tile_index_ready_line_dot = self.line_dot;
+    }
+
+    /// Whether the window of this line discards seven fine-scroll dots, of which only six drop a window column.
+    pub(in crate::ppu) fn window_scx_discard_repeats_a_dot(&self) -> bool {
+        let state = &self.runtime.bg_pipeline_state;
+        state.window_wx0_match == Some(true)
+            && state.window_activation_transfer_x == Some(0)
+            && state.initial_scx_discard == 7
+    }
+
+    /// Fine-scroll pixels that a window starting now still has to discard. Only a `WX = 0` window starts before the discard.
+    fn window_scx_discard(&self) -> u8 {
+        let state = &self.runtime.bg_pipeline_state;
+        if state.window_wx0_match == Some(true)
+            && !state.window_started_this_line
+            && state.current_transfer_x == 0
+        {
+            state.scx_discard_remaining + 1
+        } else {
+            0
+        }
     }
 
     pub(in crate::ppu) fn start_window_fetcher_restart(&mut self) {
@@ -1095,6 +1122,14 @@ impl Ppu {
                 .bg_pipeline_state
                 .fetcher
                 .start_window_with_pixel_offset(bg_resume_fetch_pixel, window_pixel_offset);
+        }
+        if self
+            .runtime
+            .bg_pipeline_state
+            .startup_alignment_seed_pending()
+        {
+            // A `WX = 0` window replaces the first tile of the line before it is pushed.
+            self.runtime.bg_pipeline_state.startup_fetch_seam = BgStartupFetchSeamState::Inactive;
         }
         self.runtime.bg_pipeline_state.scx_discard_remaining = 0;
         self.runtime.bg_pipeline_state.window_started_this_line = true;

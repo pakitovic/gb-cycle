@@ -232,10 +232,6 @@ impl PpuMode3WindowPolicy {
         self.fetcher_window_enabled
     }
 
-    pub(in crate::ppu) const fn activation_is_wx_zero(self) -> bool {
-        self.activation.is_wx_zero()
-    }
-
     pub(in crate::ppu) fn start_decision_after_transfer_dot(
         self,
         transfer_dot: Mode3TransferDot,
@@ -249,19 +245,8 @@ impl PpuMode3WindowPolicy {
             return PpuMode3WindowStartDecision::NotReady;
         }
 
-        if self.activation.wx0_matched() {
-            let first_visible_pixel_from_scx_discard = initial_scx_discard != 0
-                && visible_pixels_output == 1
-                && current_transfer_x <= 8
-                && transfer_dot.kind == Mode3TransferDotKind::ServedVisiblePixel;
-            let can_start_now = !self.started_this_line
-                && scx_discard_remaining == 0
-                && transfer_dot.can_start_window_after_x0_service()
-                && ((visible_pixels_output == 0 && current_transfer_x >= 8)
-                    || first_visible_pixel_from_scx_discard);
-            if can_start_now {
-                return PpuMode3WindowStartDecision::Match;
-            }
+        if self.activation.wx0_matched() && !self.started_this_line && current_transfer_x <= 1 {
+            return PpuMode3WindowStartDecision::Match;
         }
 
         if !self.wy_latch {
@@ -406,12 +391,6 @@ impl PpuMode3SingleSpritePhasePolicy {
         self.sprite_x
     }
 
-    pub(in crate::ppu) const fn observed_lcdc0_onset_table(
-        self,
-    ) -> PpuMode3ObservedLcdc0OnsetTable {
-        PpuMode3ObservedLcdc0OnsetTable::new(self.sprite_x())
-    }
-
     pub(in crate::ppu) const fn observed_lcdc1_disable_onset_visible_x(self) -> Option<u8> {
         const ONSETS: [u8; 16] = [0, 0, 0, 2, 3, 4, 4, 4, 3, 4, 5, 6, 7, 8, 8, 8];
         let sprite_x = self.sprite_x() as usize;
@@ -429,33 +408,6 @@ impl PpuMode3SingleSpritePhasePolicy {
             Some(ONSETS[sprite_x])
         } else {
             None
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(in crate::ppu) struct PpuMode3ObservedLcdc0OnsetTable {
-    sprite_x: u8,
-}
-
-impl PpuMode3ObservedLcdc0OnsetTable {
-    pub(in crate::ppu) const fn new(sprite_x: u8) -> Self {
-        Self { sprite_x }
-    }
-
-    pub(in crate::ppu) const fn onset_visible_x(self, write_index: usize) -> Option<u8> {
-        const WRITE0_ONSETS: [u8; 18] = [0, 0, 0, 2, 3, 4, 4, 4, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
-        const WRITE1_ONSETS: [u8; 18] = [
-            11, 12, 13, 14, 15, 16, 16, 16, 11, 12, 13, 14, 15, 16, 16, 16, 11, 12,
-        ];
-
-        let sprite_x = self.sprite_x as usize;
-        match write_index {
-            0 if sprite_x < WRITE0_ONSETS.len() => Some(WRITE0_ONSETS[sprite_x]),
-            1 if sprite_x < WRITE1_ONSETS.len() => Some(WRITE1_ONSETS[sprite_x]),
-            2 if sprite_x < WRITE1_ONSETS.len() => Some(WRITE1_ONSETS[sprite_x] + 8),
-            3 if sprite_x < WRITE1_ONSETS.len() => Some(WRITE1_ONSETS[sprite_x] + 16),
-            _ => None,
         }
     }
 }

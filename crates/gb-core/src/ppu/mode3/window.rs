@@ -37,36 +37,17 @@ impl Ppu {
 
         let cgb_dmg_software_contract =
             self.console_model.is_cgb_family() && self.operating_mode.uses_dmg_software_contract();
-        let low_wx_disable_seam = (self.console_model.is_dmg_family()
-            && self.mode3_register_latches().visible().wx == 0
-            || cgb_dmg_software_contract
-                && matches!(self.mode3_register_latches().visible().wx, 0..=2))
-            && self.runtime.bg_pipeline_state.window_started_this_line
-            && self.runtime.bg_pipeline_state.visible_pixels_output == 0
-            && self.mode3_register_latches().visible().wx < 8;
-        if low_wx_disable_seam {
-            self.maybe_arm_dmg_wx0_window_disable_prefix_override();
-
-            if !matches!(
-                (
-                    self.runtime.bg_pipeline_state.fetcher.stage,
-                    self.runtime.bg_pipeline_state.fetcher.stage_dot,
-                ),
-                (PpuBgFetcherStage::TileIndex, 0)
-            ) {
-                return;
-            }
-        } else if !cgb_dmg_software_contract
-            && self.runtime.bg_pipeline_state.fetcher.stage != PpuBgFetcherStage::WindowActivating
-            && self.line_dot
-                > self
-                    .runtime
-                    .bg_pipeline_state
-                    .fetcher
-                    .tile_index_ready_line_dot
-                    + self.window_enable_write_lead_dots()
-        {
-            // The window tile was already committed, so it finishes before the background resumes.
+        let state = &self.runtime.bg_pipeline_state;
+        let tile_index_ready_line_dot = state.fetcher.tile_index_ready_line_dot;
+        let tile_is_committed = if cgb_dmg_software_contract {
+            // CGB hardware running DMG software drops the first tile instead (mealybug `m3_lcdc_win_en_change_multiple_wx`).
+            !state.fetcher.first_window_tile_after_activation
+                && self.line_dot >= tile_index_ready_line_dot + 4
+        } else {
+            self.line_dot > tile_index_ready_line_dot + self.window_enable_write_lead_dots()
+        };
+        if tile_is_committed && state.fetcher.stage != PpuBgFetcherStage::WindowActivating {
+            // It finishes before the background resumes.
             return;
         }
 
@@ -74,11 +55,25 @@ impl Ppu {
     }
 
     pub(super) fn abort_window_fetcher_to_background_now(&mut self, vram: &VramBusView<'_>) {
-        // DMG hardware takes the tile column from the LCD position, not from where the background stopped.
+        // DMG hardware takes the tile column from the LCD position, not from where the background stopped. Until the first window tile index is read, the background column has not stepped back: the tile that follows the window start shows at once, and again in its own place.
+        let repeats_next_column = self.console_model.is_dmg_family()
+            && self
+                .runtime
+                .bg_pipeline_state
+                .fetcher
+                .first_window_tile_after_activation
+            && !self
+                .runtime
+                .bg_pipeline_state
+                .fetcher
+                .rewind_bg_resume_after_first_tile_index_dot;
         if self.console_model.is_dmg_family() {
             let state = &mut self.runtime.bg_pipeline_state;
             state.fetcher.bg_resume_fetch_pixel =
                 u16::from(state.visible_pixels_output) + state.fifo.len() as u16 + 1;
+            if repeats_next_column {
+                state.fetcher.bg_resume_fetch_pixel += u16::from(BG_TILE_WIDTH);
+            }
             state.fetcher.rewind_bg_resume_after_first_tile_index_dot = false;
         }
         self.runtime
@@ -114,97 +109,9 @@ impl Ppu {
             self.read_bg_tile_data_byte(vram, cgb_bg_attrs, tile_low_address);
         self.runtime.bg_pipeline_state.fetcher.tile_high =
             self.read_bg_tile_data_byte(vram, cgb_bg_attrs, tile_high_address);
-    }
-
-    fn maybe_arm_dmg_wx0_window_disable_prefix_override(&mut self) {
-        if !(self.console_model.is_dmg_family()
-            || self.console_model.is_cgb_family()
-                && self.operating_mode.uses_dmg_software_contract())
-            || self
-                .runtime
-                .bg_pipeline_state
-                .dmg_wx0_window_disable_prefix_state
-                .is_some()
-            || !self.runtime.bg_pipeline_state.window_started_this_line
-            || self.runtime.bg_pipeline_state.visible_pixels_output != 0
-        {
-            return;
+        if repeats_next_column {
+            self.runtime.bg_pipeline_state.fetcher.fetch_x = fetch_x - u16::from(BG_TILE_WIDTH);
         }
-
-        let wx = self.mode3_register_latches().visible().wx;
-        if wx >= 8 {
-            return;
-        }
-
-        let desired_prefix_pixels = if self.console_model.is_cgb_family()
-            && self.operating_mode.uses_dmg_software_contract()
-        {
-            match wx {
-                0 => 9,
-                1 => 10,
-                2 => 11,
-                _ => return,
-            }
-        } else {
-            Self::DMG_WX0_WINDOW_DISABLE_PREFIX_PIXELS
-        };
-
-        self.runtime
-            .bg_pipeline_state
-            .dmg_wx0_window_disable_prefix_state =
-            Some(DmgWx0WindowDisablePrefixState::new(desired_prefix_pixels));
-    }
-
-    pub(super) fn apply_dmg_wx0_window_disable_prefix_override(
-        &mut self,
-        visible_x: usize,
-        bg_pixel: u8,
-    ) {
-        let Some(mut seam) = self
-            .runtime
-            .bg_pipeline_state
-            .dmg_wx0_window_disable_prefix_state
-        else {
-            return;
-        };
-
-        seam.prefix_bg_pixel
-            .get_or_insert(self.runtime.panel.current_scanline_bg_pixels[visible_x]);
-
-        let desired_prefix_pixels = usize::from(seam.desired_prefix_pixels);
-        if desired_prefix_pixels > 8 {
-            if let Some(prefix_bg_pixel) = seam.prefix_bg_pixel
-                && visible_x < desired_prefix_pixels
-            {
-                for target_visible_x in 0..=visible_x {
-                    self.repaint_current_scanline_background_dot(target_visible_x, prefix_bg_pixel);
-                }
-            }
-
-            if visible_x + 1 >= desired_prefix_pixels {
-                self.runtime
-                    .bg_pipeline_state
-                    .dmg_wx0_window_disable_prefix_state = None;
-                return;
-            }
-        } else if visible_x >= 8 {
-            let retro_shift = 8 - desired_prefix_pixels;
-            if visible_x < 8 + retro_shift {
-                let target_visible_x = visible_x - retro_shift;
-                self.repaint_current_scanline_background_dot(target_visible_x, bg_pixel);
-            }
-
-            if visible_x + 1 >= 8 + retro_shift {
-                self.runtime
-                    .bg_pipeline_state
-                    .dmg_wx0_window_disable_prefix_state = None;
-                return;
-            }
-        }
-
-        self.runtime
-            .bg_pipeline_state
-            .dmg_wx0_window_disable_prefix_state = Some(seam);
     }
 
     pub(super) fn repaint_current_scanline_background_dot(
@@ -780,15 +687,6 @@ impl Ppu {
         vram: &VramBusView<'_>,
     ) {
         self.apply_dmg_late_window_enable_override_repaint_up_to(visible_limit, vram);
-    }
-
-    #[cfg(test)]
-    pub(in crate::ppu) fn test_apply_dmg_wx0_window_disable_prefix_override(
-        &mut self,
-        visible_x: usize,
-        bg_pixel: u8,
-    ) {
-        self.apply_dmg_wx0_window_disable_prefix_override(visible_x, bg_pixel);
     }
 
     #[cfg(test)]

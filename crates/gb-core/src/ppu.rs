@@ -124,6 +124,8 @@ const MODE0_START_DOT: u16 = MODE2_DOTS + MODE3_BASELINE_DOTS;
 const PALETTE_WRITE_LEAD_DOTS: usize = 4;
 /// The modeled pipeline outputs pixels this many dots ahead of the point where CGB hardware running DMG software applies `LCDC.0`.
 const CGB_LCDC_BG_ENABLE_LEAD_DOTS: usize = 2;
+/// Same lead on DMG-family models. The first pixel of a line stays reachable for `PALETTE_WRITE_LEAD_DOTS`, as it does for a palette write.
+const DMG_LCDC_BG_ENABLE_LEAD_DOTS: usize = 3;
 const OAM_ENTRY_BYTES: usize = 4;
 const OAM_SPRITE_COUNT: u8 = 40;
 const MODE2_T_CYCLES_PER_OAM_ENTRY: u16 = 2;

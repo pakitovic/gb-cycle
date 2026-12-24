@@ -86,7 +86,6 @@ fn mode3_fetch_and_window_helper_contexts_keep_addressing_rules_explicit() {
         ConsoleModel::GameBoy,
     );
     assert!(activation.runtime_enabled());
-    assert!(activation.is_wx_zero());
     assert!(!activation.wx166_defers_to_next_line());
     assert_eq!(
         activation.trigger_x(),

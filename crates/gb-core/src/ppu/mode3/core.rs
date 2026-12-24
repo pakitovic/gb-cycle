@@ -1,7 +1,6 @@
 use super::*;
 
 impl Ppu {
-    pub(super) const DMG_WX0_WINDOW_DISABLE_PREFIX_PIXELS: u8 = 9;
     pub(super) const DMG_LATE_WINDOW_ENABLE_SEGMENT_PIXELS: u8 = 24;
     pub(super) const DMG_VISIBLE_WINDOW_ORIGIN_WX: u8 = 7;
     pub(super) const DMG_LOW_WX_CANCEL_ONLY_PREVIOUS_WX_MIN: u8 = 6;

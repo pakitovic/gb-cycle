@@ -166,16 +166,7 @@ impl Ppu {
             || self.console_model.is_cgb_family()
                 && self.operating_mode.uses_dmg_software_contract()
         {
-            self.apply_dmg_wx0_window_disable_prefix_override(visible_x_index, bg_pixel.color);
-        }
-        if dmg_family
-            || self.console_model.is_cgb_family()
-                && self.operating_mode.uses_dmg_software_contract()
-        {
             self.apply_dmg_late_window_enable_override_repaint_up_to(visible_x_index + 1, vram);
-        }
-        if self.operating_mode.uses_dmg_software_contract() {
-            self.consume_dmg_lcdc0_bg_enable_visible_hold();
         }
         if self.operating_mode.uses_dmg_software_contract() {
             self.consume_dmg_lcdc1_obj_enable_visible_hold();

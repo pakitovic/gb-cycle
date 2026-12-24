@@ -263,10 +263,6 @@ impl PpuMode3WindowActivationState {
         self.wx0_matched
     }
 
-    pub(in crate::ppu) const fn is_wx_zero(self) -> bool {
-        self.wx == 0
-    }
-
     /// DMG-family hardware matches `WX = 166` too late for the current line and keeps the match for the next one. The CGB family starts the window on the last pixel of the current line, as for any other `WX`.
     pub(in crate::ppu) const fn wx166_defers_to_next_line(self) -> bool {
         self.wx166_starts_next_line && self.wx == 166
