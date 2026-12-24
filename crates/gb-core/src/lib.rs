@@ -25,7 +25,7 @@ pub use apu::{
     ApuCh4Nr43LiveWriteCategory, ApuCh4Nr43LiveWriteTrace, ApuCh4Nr43PassKind, ApuCh4Nr43PassTrace,
     ApuHostDcBlocker, ApuHostHpf, ApuHostSample, ApuRecordedChannel, ApuRecordedChannelMask,
     ApuRecordedChannelMixTap, ApuRegisterWriteObservation, ApuRegisterWriteState, ApuSampleCapture,
-    ApuSampleCaptureError, ApuSnapshot, ApuStartupState, ApuStatus,
+    ApuSampleCaptureError, ApuSnapshot, ApuStartupState, ApuStatus, BootChimePhase,
     DMG_FAMILY_APU_CAPTURE_CLOCK_HZ, WaveRamStartupPolicy,
 };
 pub use boot::{

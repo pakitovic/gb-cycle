@@ -140,7 +140,7 @@ fn live_nr43_writes_pass_through_ff_only_before_cgb_d() {
                 console_model,
                 revision,
                 CgbSpeedMode::Normal,
-                0,
+                FrameSequencerPhase::far_from_edge(0),
             );
         }
         last_channel_4_nr43_trace(&channel).old_to_ff.is_some()
@@ -195,7 +195,7 @@ fn early_cgb_double_speed_changes_the_noise_start_countdown() {
             ConsoleModel::GameBoyColor,
             revision,
             speed_mode,
-            0,
+            FrameSequencerPhase::far_from_edge(0),
         );
         channel.nr43_live_write.counter_timer
     };

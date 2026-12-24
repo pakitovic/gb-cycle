@@ -43,7 +43,7 @@ fn skip_boot_exposes_the_published_post_boot_audio_readback() {
     assert!(snapshot.powered);
     assert_eq!(snapshot.channel_active_mask, 0x01);
     assert_eq!(snapshot.channel_dac_mask, 0x01);
-    assert_eq!(snapshot.div_apu, 0x05);
+    assert_eq!(snapshot.div_apu, 0x01);
     assert_eq!(
         snapshot.wave_ram_startup_policy,
         WaveRamStartupPolicy::DeterministicZeroed

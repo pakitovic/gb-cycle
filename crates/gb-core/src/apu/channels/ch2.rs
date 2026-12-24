@@ -6,6 +6,7 @@ use super::super::common::{
     NR14_READ_MASK, NR23_WRITE_ONLY_READ_VALUE, NRX4_WRITABLE_MASK, PULSE_DUTY_MASK,
     begin_nrx4_write, pulse_period_from_registers,
 };
+use super::super::frame_sequencer::FrameSequencerPhase;
 use super::super::registers::Channel2Register;
 use super::pulse::PulseChannelState;
 
@@ -35,7 +36,7 @@ impl Channel2State {
         console_model: ConsoleModel,
         revision: HardwareRevision,
         speed_mode: CgbSpeedMode,
-        next_frame_sequencer_step: u8,
+        frame_sequencer_phase: FrameSequencerPhase,
     ) {
         match register {
             Channel2Register::Nr21 => self.write_nr21(value),
@@ -46,7 +47,7 @@ impl Channel2State {
                 console_model,
                 revision,
                 speed_mode,
-                next_frame_sequencer_step,
+                frame_sequencer_phase,
             ),
         }
     }
@@ -100,19 +101,18 @@ impl Channel2State {
         console_model: ConsoleModel,
         revision: HardwareRevision,
         speed_mode: CgbSpeedMode,
-        next_frame_sequencer_step: u8,
+        frame_sequencer_phase: FrameSequencerPhase,
     ) {
         let mut write_plan = begin_nrx4_write(
             &mut self.nr24,
             value,
             NRX4_WRITABLE_MASK,
-            next_frame_sequencer_step,
+            frame_sequencer_phase,
             self.pulse.length_enabled,
         );
 
         if write_plan.context.trigger {
             write_plan.observe_trigger_reloaded_zero_length(self.trigger(
-                console_model,
                 revision,
                 speed_mode,
                 write_plan.context.next_step_clocks_envelope,
@@ -189,13 +189,11 @@ impl Channel2State {
 
     fn trigger(
         &mut self,
-        console_model: ConsoleModel,
         revision: HardwareRevision,
         speed_mode: CgbSpeedMode,
         next_step_clocks_envelope: bool,
     ) -> bool {
         self.pulse.trigger(
-            console_model,
             revision,
             speed_mode,
             self.period_value(),

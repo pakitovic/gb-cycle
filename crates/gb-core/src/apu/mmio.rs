@@ -3,6 +3,7 @@ use super::common::{
     APU_UNMAPPED_READ_VALUE, CHANNEL_ACTIVE_CH1, CHANNEL_ACTIVE_CH2, CHANNEL_ACTIVE_CH3,
     CHANNEL_ACTIVE_CH4, CHANNEL_TRIGGER_BIT,
 };
+use super::frame_sequencer::{DivApuSignal, FrameSequencerPhase};
 use super::registers::{
     ApuMmioRegister, ApuRegister, ApuRegisterOwner, Channel1Register, Channel2Register,
     Channel3Register, Channel4Register, MasterRegister,
@@ -31,7 +32,12 @@ impl Apu {
         value: u8,
         speed_mode: CgbSpeedMode,
     ) {
-        self.write_register_for_speed_with_div_apu_signal(address, value, speed_mode, false);
+        self.write_register_for_speed_with_div_apu_signal(
+            address,
+            value,
+            speed_mode,
+            DivApuSignal::default(),
+        );
     }
 
     pub(crate) fn write_register_for_speed_with_div_apu_signal(
@@ -39,7 +45,7 @@ impl Apu {
         address: u16,
         value: u8,
         speed_mode: CgbSpeedMode,
-        div_apu_signal_high: bool,
+        div_apu_signal: DivApuSignal,
     ) {
         self.last_register_write = None;
         let decoded_register = ApuMmioRegister::decode(address);
@@ -56,7 +62,7 @@ impl Apu {
                     .should_observe_register_write()
                     .then(|| self.register_write_state());
 
-                self.write_apu_register(register, value, speed_mode, div_apu_signal_high);
+                self.write_apu_register(register, value, speed_mode, div_apu_signal);
 
                 self.preview_output_path();
                 self.record_register_write_observation(address, value, before_register_write);
@@ -91,35 +97,35 @@ impl Apu {
         register: ApuRegister,
         value: u8,
         speed_mode: CgbSpeedMode,
-        div_apu_signal_high: bool,
+        div_apu_signal: DivApuSignal,
     ) {
         match register.owner() {
             ApuRegisterOwner::Channel1(register) => {
-                self.write_channel_1_register(register, value, speed_mode);
+                self.write_channel_1_register(register, value, speed_mode, div_apu_signal);
                 if matches!(register, Channel1Register::Nr14) && value & CHANNEL_TRIGGER_BIT != 0 {
                     self.clear_startup_silent_channel_mask(CHANNEL_ACTIVE_CH1);
                 }
             }
             ApuRegisterOwner::Channel2(register) => {
-                self.write_channel_2_register(register, value, speed_mode);
+                self.write_channel_2_register(register, value, speed_mode, div_apu_signal);
                 if matches!(register, Channel2Register::Nr24) && value & CHANNEL_TRIGGER_BIT != 0 {
                     self.clear_startup_silent_channel_mask(CHANNEL_ACTIVE_CH2);
                 }
             }
             ApuRegisterOwner::Channel3(register) => {
-                self.write_channel_3_register(register, value);
+                self.write_channel_3_register(register, value, speed_mode, div_apu_signal);
                 if matches!(register, Channel3Register::Nr34) && value & CHANNEL_TRIGGER_BIT != 0 {
                     self.clear_startup_silent_channel_mask(CHANNEL_ACTIVE_CH3);
                 }
             }
             ApuRegisterOwner::Channel4(register) => {
-                self.write_channel_4_register(register, value, speed_mode);
+                self.write_channel_4_register(register, value, speed_mode, div_apu_signal);
                 if matches!(register, Channel4Register::Nr44) && value & CHANNEL_TRIGGER_BIT != 0 {
                     self.clear_startup_silent_channel_mask(CHANNEL_ACTIVE_CH4);
                 }
             }
             ApuRegisterOwner::Master(register) => {
-                self.write_master_register(register, value, div_apu_signal_high)
+                self.write_master_register(register, value, div_apu_signal)
             }
             ApuRegisterOwner::Unused => {}
         }
@@ -133,21 +139,44 @@ impl Apu {
         }
     }
 
+    fn frame_sequencer_phase(
+        &self,
+        speed_mode: CgbSpeedMode,
+        div_apu_signal: DivApuSignal,
+    ) -> FrameSequencerPhase {
+        let t_cycles_to_edge = if self.late_frame_edge_countdown > 0 {
+            u16::from(self.late_frame_edge_countdown)
+        } else if speed_mode == CgbSpeedMode::Double && self.double_speed_frame_edge_late {
+            div_apu_signal.t_cycles_to_edge + u16::from(super::LATE_FRAME_EDGE_T_CYCLES)
+        } else {
+            div_apu_signal.t_cycles_to_edge
+        };
+
+        FrameSequencerPhase {
+            next_step: self.effective_frame_sequencer_step(),
+            apu_clocks_to_edge: match speed_mode {
+                CgbSpeedMode::Normal => t_cycles_to_edge,
+                CgbSpeedMode::Double => t_cycles_to_edge.div_ceil(2),
+            },
+        }
+    }
+
     fn write_channel_1_register(
         &mut self,
         register: Channel1Register,
         value: u8,
         speed_mode: CgbSpeedMode,
+        div_apu_signal: DivApuSignal,
     ) {
         if self.master.powered {
-            let step = self.effective_frame_sequencer_step();
+            let phase = self.frame_sequencer_phase(speed_mode, div_apu_signal);
             self.channels.channel_1.write_register(
                 register,
                 value,
                 self.console_model,
                 self.revision,
                 speed_mode,
-                step,
+                phase,
             );
         } else {
             self.channels
@@ -161,16 +190,17 @@ impl Apu {
         register: Channel2Register,
         value: u8,
         speed_mode: CgbSpeedMode,
+        div_apu_signal: DivApuSignal,
     ) {
         if self.master.powered {
-            let step = self.effective_frame_sequencer_step();
+            let phase = self.frame_sequencer_phase(speed_mode, div_apu_signal);
             self.channels.channel_2.write_register(
                 register,
                 value,
                 self.console_model,
                 self.revision,
                 speed_mode,
-                step,
+                phase,
             );
         } else {
             self.channels
@@ -179,15 +209,21 @@ impl Apu {
         }
     }
 
-    fn write_channel_3_register(&mut self, register: Channel3Register, value: u8) {
+    fn write_channel_3_register(
+        &mut self,
+        register: Channel3Register,
+        value: u8,
+        speed_mode: CgbSpeedMode,
+        div_apu_signal: DivApuSignal,
+    ) {
         if self.master.powered {
-            let step = self.effective_frame_sequencer_step();
+            let phase = self.frame_sequencer_phase(speed_mode, div_apu_signal);
             self.channels.channel_3.write_register(
                 register,
                 value,
                 self.console_model,
                 self.revision,
-                step,
+                phase,
             );
         } else {
             self.channels
@@ -201,16 +237,17 @@ impl Apu {
         register: Channel4Register,
         value: u8,
         speed_mode: CgbSpeedMode,
+        div_apu_signal: DivApuSignal,
     ) {
         if self.master.powered {
-            let step = self.effective_frame_sequencer_step();
+            let phase = self.frame_sequencer_phase(speed_mode, div_apu_signal);
             self.channels.channel_4.write_register(
                 register,
                 value,
                 self.console_model,
                 self.revision,
                 speed_mode,
-                step,
+                phase,
             );
         } else {
             self.channels
@@ -223,7 +260,7 @@ impl Apu {
         &mut self,
         register: MasterRegister,
         value: u8,
-        div_apu_signal_high: bool,
+        div_apu_signal: DivApuSignal,
     ) {
         match register {
             MasterRegister::Nr50 => {
@@ -236,7 +273,7 @@ impl Apu {
                     self.master.nr51 = value;
                 }
             }
-            MasterRegister::Nr52 => self.write_nr52(value, div_apu_signal_high),
+            MasterRegister::Nr52 => self.write_nr52(value, div_apu_signal),
         }
     }
 }

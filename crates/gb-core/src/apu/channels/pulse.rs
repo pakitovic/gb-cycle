@@ -5,10 +5,12 @@ use super::super::common::{
     CGB_PULSE_GENERATOR_PHASE_MASK, ChannelRuntimeState, EnvelopeState, ExtraLengthClockingContext,
     LENGTH_ENABLE_BIT, PULSE_DUTY_MASK, PULSE_DUTY_SHIFT, PULSE_DUTY_STEP_MASK,
     PULSE_LENGTH_COUNTER_RELOAD, apply_extra_length_clocking_u8,
-    cgb_pulse_interrupted_period_clocks, cgb_pulse_trigger_delay_t_cycles, clock_length_counter_u8,
-    pulse_length_counter_from_load, pulse_reload_min_clocks_remaining, pulse_timer_reload,
-    pulse_timer_reload_preserving_trigger_phase, pulse_waveform_high,
+    cgb_pulse_interrupted_period_clocks, clock_length_counter_u8, pulse_length_counter_from_load,
+    pulse_reload_min_clocks_remaining, pulse_timer_reload,
+    pulse_timer_reload_preserving_trigger_phase, pulse_trigger_delay_t_cycles, pulse_waveform_high,
 };
+
+use super::super::control::BootChimePhase;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(in crate::apu) struct PulseChannelState {
@@ -159,6 +161,12 @@ impl PulseChannelState {
         self.just_sampled_reload_clocks_remaining = 0;
     }
 
+    pub(in crate::apu) fn apply_boot_chime(&mut self, chime: BootChimePhase) {
+        self.duty_step = chime.duty_step & PULSE_DUTY_STEP_MASK;
+        self.period_timer = chime.period_timer;
+        self.envelope.finish_decay();
+    }
+
     pub(in crate::apu) fn apply_channel_startup(
         &mut self,
         length_duty_value: u8,
@@ -191,7 +199,6 @@ impl PulseChannelState {
 
     pub(in crate::apu) fn trigger(
         &mut self,
-        console_model: ConsoleModel,
         revision: HardwareRevision,
         speed_mode: CgbSpeedMode,
         period_value: u16,
@@ -213,8 +220,7 @@ impl PulseChannelState {
         };
         self.period_timer =
             pulse_timer_reload_preserving_trigger_phase(period_value, self.period_timer);
-        self.trigger_delay_t_cycles = cgb_pulse_trigger_delay_t_cycles(
-            console_model,
+        self.trigger_delay_t_cycles = pulse_trigger_delay_t_cycles(
             revision,
             speed_mode,
             was_active,

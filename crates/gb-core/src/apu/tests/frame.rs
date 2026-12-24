@@ -46,6 +46,7 @@ fn div_apu_event_fans_out_to_all_channel_length_units() {
         channel_active_mask: CHANNEL_ACTIVE_MASK,
         startup_silent_channel_mask: 0x00,
         div_apu: 0,
+        ch1_boot_chime: None,
         wave_ram_startup_policy: WaveRamStartupPolicy::DeterministicZeroed,
     });
 
@@ -93,6 +94,7 @@ fn powering_on_keeps_waiting_for_the_next_live_div_apu_edge() {
         channel_active_mask: 0x00,
         startup_silent_channel_mask: 0x00,
         div_apu: 0x05,
+        ch1_boot_chime: None,
         wave_ram_startup_policy: WaveRamStartupPolicy::DeterministicZeroed,
     });
 
@@ -108,7 +110,12 @@ fn powering_on_keeps_waiting_for_the_next_live_div_apu_edge() {
 fn powering_on_while_div_apu_signal_is_high_starts_on_the_high_half_phase() {
     let mut apu = Apu::new(ConsoleModel::GameBoyColor);
 
-    apu.write_register_for_speed_with_div_apu_signal(0xFF26, 0x80, CgbSpeedMode::Normal, true);
+    apu.write_register_for_speed_with_div_apu_signal(
+        0xFF26,
+        0x80,
+        CgbSpeedMode::Normal,
+        high_div_apu_signal(),
+    );
 
     assert!(apu.snapshot().powered);
     assert_eq!(apu.snapshot().div_apu, POWER_ON_DIV_APU_SIGNAL_HIGH_PHASE);
@@ -124,7 +131,12 @@ fn powering_on_while_div_apu_signal_is_high_starts_on_the_high_half_phase() {
 fn dmg_power_on_while_div_apu_signal_is_high_suppresses_the_first_fs_edge() {
     let mut apu = Apu::new(ConsoleModel::GameBoy);
 
-    apu.write_register_for_speed_with_div_apu_signal(0xFF26, 0x80, CgbSpeedMode::Normal, true);
+    apu.write_register_for_speed_with_div_apu_signal(
+        0xFF26,
+        0x80,
+        CgbSpeedMode::Normal,
+        high_div_apu_signal(),
+    );
 
     assert!(apu.snapshot().powered);
     assert_eq!(apu.snapshot().div_apu, 0x00);
@@ -144,7 +156,12 @@ fn dmg_power_on_while_div_apu_signal_is_high_suppresses_the_first_fs_edge() {
 fn startup_state_clears_runtime_power_on_edge_skip_and_subcycle_phase() {
     let mut apu = Apu::new(ConsoleModel::GameBoy);
 
-    apu.write_register_for_speed_with_div_apu_signal(0xFF26, 0x80, CgbSpeedMode::Normal, true);
+    apu.write_register_for_speed_with_div_apu_signal(
+        0xFF26,
+        0x80,
+        CgbSpeedMode::Normal,
+        high_div_apu_signal(),
+    );
     assert!(apu.skip_next_frame_sequencer_edge);
 
     tick_apu_with_edges(&mut apu, 0, &[]);
@@ -177,6 +194,7 @@ fn startup_state_clears_runtime_power_on_edge_skip_and_subcycle_phase() {
         channel_active_mask: 0x00,
         startup_silent_channel_mask: 0x00,
         div_apu: 0x00,
+        ch1_boot_chime: None,
         wave_ram_startup_policy: WaveRamStartupPolicy::DeterministicZeroed,
     });
 
@@ -268,4 +286,74 @@ fn div_apu_edges_arrive_late_after_an_odd_number_of_switches_to_double_speed() {
     apu.write_register(0xFF26, 0x00);
     apu.write_register(0xFF26, 0x80);
     assert_eq!(div_apu_edge_delay(&mut apu, CgbSpeedMode::Double), 0);
+}
+
+fn write_before_edge(apu: &mut Apu, address: u16, value: u8, t_cycles_to_edge: u16) {
+    apu.write_register_for_speed_with_div_apu_signal(
+        address,
+        value,
+        CgbSpeedMode::Normal,
+        div_apu_signal_before_edge(t_cycles_to_edge),
+    );
+}
+
+#[test]
+fn power_on_sees_a_div_apu_signal_that_rises_inside_its_last_m_cycle() {
+    for (t_cycles_to_edge, high) in [(0x1000, true), (0x1004, true), (0x1005, false)] {
+        let mut dmg = Apu::new(ConsoleModel::GameBoy);
+        write_before_edge(&mut dmg, 0xFF26, 0x80, t_cycles_to_edge);
+        assert_eq!(dmg.skip_next_frame_sequencer_edge, high);
+
+        let mut cgb = Apu::new(ConsoleModel::GameBoyColor);
+        write_before_edge(&mut cgb, 0xFF26, 0x80, t_cycles_to_edge);
+        let expected_step = if high {
+            POWER_ON_DIV_APU_SIGNAL_HIGH_PHASE
+        } else {
+            0
+        };
+        assert_eq!(cgb.snapshot().div_apu, expected_step);
+    }
+}
+
+#[test]
+fn trigger_just_before_a_div_apu_edge_reaches_the_envelope_after_it() {
+    for (t_cycles_to_edge, expected_timer) in [(4, 2), (8, 1)] {
+        let mut apu = Apu::new(ConsoleModel::GameBoy);
+        apu.write_register(0xFF26, 0x80);
+        apu.frame_sequencer.step = 6;
+        apu.write_register(0xFF17, 0x09);
+        write_before_edge(&mut apu, 0xFF19, 0x80, t_cycles_to_edge);
+
+        // The edge at hand is step 6, so the next one clocks the envelope.
+        assert_eq!(
+            apu.channels.channel_2.pulse.envelope.timer, expected_timer,
+            "{t_cycles_to_edge} T-cycles before the edge"
+        );
+    }
+}
+
+#[test]
+fn trigger_just_before_a_sweep_clock_misses_it() {
+    for (console_model, t_cycles_to_edge, misses) in [
+        (ConsoleModel::GameBoy, 4, true),
+        (ConsoleModel::GameBoy, 8, false),
+        (ConsoleModel::GameBoyColor, 8, true),
+        (ConsoleModel::GameBoyColor, 12, false),
+    ] {
+        let mut apu = Apu::new(console_model);
+        apu.write_register(0xFF26, 0x80);
+        apu.frame_sequencer.step = 2;
+        apu.write_register(0xFF10, 0x20);
+        apu.write_register(0xFF12, 0xF0);
+        write_before_edge(&mut apu, 0xFF14, 0x80, t_cycles_to_edge);
+        let timer = apu.channels.channel_1.sweep.timer;
+
+        tick_apu_with_edges(&mut apu, 0, &[DerivedEdge::ApuFrameSequencerEdge]);
+
+        assert_eq!(
+            apu.channels.channel_1.sweep.timer == timer,
+            misses,
+            "{console_model:?}, {t_cycles_to_edge} T-cycles before the edge"
+        );
+    }
 }
