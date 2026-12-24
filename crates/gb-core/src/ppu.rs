@@ -350,6 +350,10 @@ impl PpuDmaOamConflict {
         Self { address, value }
     }
 
+    pub(crate) const fn address(self) -> u16 {
+        self.address
+    }
+
     const fn word_address(self) -> u16 {
         self.address & !0x0001
     }
@@ -358,7 +362,7 @@ impl PpuDmaOamConflict {
         (self.address & 0x0001) as usize
     }
 
-    const fn value(self) -> u8 {
+    pub(crate) const fn value(self) -> u8 {
         self.value
     }
 }

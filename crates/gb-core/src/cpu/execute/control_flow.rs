@@ -261,9 +261,9 @@ impl CpuCore {
                 Some(StopPhase::ResolveEntry) => {
                     self.request_stop_div_reset();
                     if self.cgb_speed_switch_prepared(bus_operation) {
-                        let _ = self.read_pc_u8(bus_operation);
+                        let padding_byte = self.read_pc_u8(bus_operation);
                         self.request_cgb_speed_switch();
-                        self.enter_speed_switch_pause_state();
+                        self.enter_speed_switch_pause_state(padding_byte);
                         return;
                     }
 

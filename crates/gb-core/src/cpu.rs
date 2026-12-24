@@ -9,6 +9,7 @@ mod cycle;
 mod decode;
 mod execute;
 mod interrupt_control;
+mod prefetch;
 mod registers;
 mod state;
 mod trace;
@@ -213,6 +214,14 @@ enum HaltControlState {
     HaltBugPending,
 }
 
+/// An opcode that the CPU already read but has not executed yet, because VRAM DMA took the bus or the CPU slept in between.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct CpuPrefetchedOpcode {
+    opcode: u8,
+    /// Whether the CPU executes it on wake before it takes any interrupt. Otherwise an interrupt discards it.
+    committed: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CpuCore {
     console_model: ConsoleModel,
@@ -229,6 +238,8 @@ pub struct CpuCore {
     halt_bug_window_t_cycles: u8,
     #[serde(default)]
     late_halt_bug_fetch: bool,
+    #[serde(default)]
+    prefetched_opcode: Option<CpuPrefetchedOpcode>,
     last_bus_activity: Option<CpuTraceBusActivity>,
     last_address_event: Option<CpuAddressEvent>,
     stop_div_reset_requested: bool,
@@ -251,6 +262,8 @@ pub struct CpuSaveState {
     halt_bug_window_t_cycles: u8,
     #[serde(default)]
     late_halt_bug_fetch: bool,
+    #[serde(default)]
+    prefetched_opcode: Option<CpuPrefetchedOpcode>,
     last_bus_activity: Option<CpuTraceBusActivity>,
     last_address_event: Option<CpuAddressEvent>,
     stop_div_reset_requested: bool,
@@ -277,6 +290,7 @@ impl CpuCore {
             halt_idle_t_cycle: self.halt_idle_t_cycle,
             halt_bug_window_t_cycles: self.halt_bug_window_t_cycles,
             late_halt_bug_fetch: self.late_halt_bug_fetch,
+            prefetched_opcode: self.prefetched_opcode,
             last_bus_activity: self.last_bus_activity,
             last_address_event: self.last_address_event,
             stop_div_reset_requested: self.stop_div_reset_requested,
@@ -296,6 +310,7 @@ impl CpuCore {
         self.halt_idle_t_cycle = state.halt_idle_t_cycle;
         self.halt_bug_window_t_cycles = state.halt_bug_window_t_cycles;
         self.late_halt_bug_fetch = state.late_halt_bug_fetch;
+        self.prefetched_opcode = state.prefetched_opcode;
         self.last_bus_activity = state.last_bus_activity;
         self.last_address_event = state.last_address_event;
         self.stop_div_reset_requested = state.stop_div_reset_requested;
