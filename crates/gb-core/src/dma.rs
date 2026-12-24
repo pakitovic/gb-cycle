@@ -1,8 +1,13 @@
 use crate::bus::{DmaBusState, DmaMemoryRegionImpact};
 use crate::model::ConsoleModel;
-use crate::ppu::{PpuAccessMode, PpuBusState};
 use crate::scheduler::CycleContext;
 use crate::speed::CgbSpeedMode;
+
+mod vram;
+
+use vram::VramDmaRuntime;
+pub(crate) use vram::{VramDmaBurstStart, VramDmaHBlankWindow, VramDmaWork};
+pub use vram::{VramDmaRegisters, VramDmaState};
 
 const OAM_DMA_DESTINATION_START: u16 = 0xFE00;
 const OAM_DMA_TRANSFER_BYTES: u16 = 160;
@@ -16,21 +21,8 @@ const OAM_DMA_TOTAL_T_CYCLES: u16 = 648;
 // OAM DMA follows a speed-switch pause four T-cycles late.
 const OAM_DMA_PAUSE_REACTION_BIT: u8 = 1 << 3;
 const DMG_OAM_DMA_ECHO_ALIAS_OFFSET: u16 = 0x2000;
-const VRAM_DMA_BLOCK_BYTES: u16 = 0x10;
-const VRAM_DMA_NORMAL_SPEED_FIRST_BYTE_DELAY_T_CYCLES: u8 = 2;
-const VRAM_DMA_CPU_BUS_RESTRICTION_DELAY_T_CYCLES: u8 = 0;
-const VRAM_DMA_NORMAL_SPEED_T_CYCLES_PER_BYTE: u8 = 2;
-const VRAM_DMA_CPU_RELEASE_T_CYCLES: u8 = 5;
-const VRAM_DMA_PUBLICATION_T_CYCLES: u8 = 12;
-const VRAM_DMA_DESTINATION_END: u16 = 0x9FFF;
-const VRAM_DMA_INVALID_SOURCE_READ_VALUE: u8 = 0xFF;
 const OAM_DMA_ECHO_SOURCE_START: u16 = 0xE000;
 const CGB_OAM_DMA_UNDRIVEN_SOURCE_READ_VALUE: u8 = 0xFF;
-const HDMA5_TRANSFER_LENGTH_MASK: u8 = 0x7F;
-const HDMA5_MODE_BIT: u8 = 0x80;
-const HDMA5_INACTIVE_READ_BIT: u8 = 0x80;
-const HDMA5_COMPLETED_READ: u8 = 0xFF;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DmaStatus {
     Ready,
@@ -167,39 +159,6 @@ impl DmaTransfer {
         })
     }
 
-    const fn gdma_for_speed(transfer: VramDmaTransfer, speed_mode: CgbSpeedMode) -> Self {
-        let total_bytes = transfer.remaining_bytes();
-        Self::from_spec(DmaTransferSpec {
-            kind: DmaTransferKind::Gdma,
-            source_start: transfer.source_start(),
-            destination_start: transfer.destination_start(),
-            total_bytes,
-            block_size: VRAM_DMA_BLOCK_BYTES,
-            family: DmaTransferFamily::FullBurst,
-            timing: vram_dma_timing(total_bytes, speed_mode),
-            oam_speed_mode: speed_mode,
-            cpu_impact_policy: DmaCpuImpactPolicy::CpuFullyStalledUntilDone,
-            memory_region_impact: DmaMemoryRegionImpact::Vram,
-            advance_condition: DmaAdvanceCondition::EveryTCycle,
-        })
-    }
-
-    const fn hdma_block_for_speed(transfer: VramDmaTransfer, speed_mode: CgbSpeedMode) -> Self {
-        Self::from_spec(DmaTransferSpec {
-            kind: DmaTransferKind::Hdma,
-            source_start: transfer.source_start(),
-            destination_start: transfer.destination_start(),
-            total_bytes: VRAM_DMA_BLOCK_BYTES,
-            block_size: VRAM_DMA_BLOCK_BYTES,
-            family: DmaTransferFamily::BlockWindowed,
-            timing: vram_dma_timing(VRAM_DMA_BLOCK_BYTES, speed_mode),
-            oam_speed_mode: speed_mode,
-            cpu_impact_policy: DmaCpuImpactPolicy::CpuStalledPerBlock,
-            memory_region_impact: DmaMemoryRegionImpact::Vram,
-            advance_condition: DmaAdvanceCondition::HBlank,
-        })
-    }
-
     pub const fn kind(self) -> DmaTransferKind {
         self.kind
     }
@@ -298,48 +257,6 @@ impl DmaTransfer {
     }
 }
 
-const fn vram_dma_first_byte_delay_t_cycles(speed_mode: CgbSpeedMode) -> u8 {
-    match speed_mode {
-        CgbSpeedMode::Normal => VRAM_DMA_NORMAL_SPEED_FIRST_BYTE_DELAY_T_CYCLES,
-        CgbSpeedMode::Double => VRAM_DMA_NORMAL_SPEED_FIRST_BYTE_DELAY_T_CYCLES * 2,
-    }
-}
-
-const fn vram_dma_t_cycles_per_byte(speed_mode: CgbSpeedMode) -> u8 {
-    match speed_mode {
-        CgbSpeedMode::Normal => VRAM_DMA_NORMAL_SPEED_T_CYCLES_PER_BYTE,
-        CgbSpeedMode::Double => VRAM_DMA_NORMAL_SPEED_T_CYCLES_PER_BYTE * 2,
-    }
-}
-
-const fn vram_dma_body_t_cycles(total_bytes: u16, speed_mode: CgbSpeedMode) -> u16 {
-    let first_byte_delay_t_cycles = vram_dma_first_byte_delay_t_cycles(speed_mode);
-    let t_cycles_per_byte = vram_dma_t_cycles_per_byte(speed_mode);
-
-    if total_bytes == 0 {
-        0
-    } else {
-        first_byte_delay_t_cycles as u16 + (total_bytes - 1) * t_cycles_per_byte as u16
-    }
-}
-
-const fn vram_dma_timing(total_bytes: u16, speed_mode: CgbSpeedMode) -> DmaTransferTiming {
-    let first_byte_delay_t_cycles = vram_dma_first_byte_delay_t_cycles(speed_mode);
-    let t_cycles_per_byte = vram_dma_t_cycles_per_byte(speed_mode);
-    let total_t_cycles = if total_bytes == 0 {
-        0
-    } else {
-        vram_dma_body_t_cycles(total_bytes, speed_mode) + VRAM_DMA_CPU_RELEASE_T_CYCLES as u16
-    };
-
-    DmaTransferTiming {
-        total_t_cycles,
-        first_byte_delay_t_cycles,
-        cpu_bus_restriction_delay_t_cycles: VRAM_DMA_CPU_BUS_RESTRICTION_DELAY_T_CYCLES,
-        t_cycles_per_byte,
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct DmaTransferProgress {
     transfer: DmaTransfer,
@@ -417,29 +334,6 @@ impl DmaTransferProgress {
         self.completed_bytes() / self.transfer.block_size()
     }
 
-    pub const fn published_completed_blocks(self) -> u16 {
-        let completed_blocks = self.completed_blocks();
-        if completed_blocks == 0 {
-            return 0;
-        }
-
-        let completed_bytes = completed_blocks * self.transfer.block_size();
-        let last_byte_elapsed_t_cycles = self.transfer.timing().first_byte_delay_t_cycles() as u16
-            + (completed_bytes - 1) * self.transfer.timing().t_cycles_per_byte() as u16;
-        let release_elapsed_t_cycles =
-            last_byte_elapsed_t_cycles + VRAM_DMA_PUBLICATION_T_CYCLES as u16;
-
-        if self.elapsed_t_cycles >= release_elapsed_t_cycles {
-            completed_blocks
-        } else {
-            completed_blocks - 1
-        }
-    }
-
-    pub const fn has_unpublished_completed_blocks(self) -> bool {
-        self.completed_blocks() > self.published_completed_blocks()
-    }
-
     pub const fn remaining_blocks(self) -> u16 {
         self.transfer.total_blocks() - self.completed_blocks()
     }
@@ -485,331 +379,6 @@ enum DmaSourceBus {
     External,
     VideoRam,
     WorkRam,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum VramDmaMode {
-    GeneralPurpose,
-    HBlank,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub struct VramDmaRegisters {
-    source_high: u8,
-    source_low: u8,
-    destination_high: u8,
-    destination_low: u8,
-}
-
-impl Default for VramDmaRegisters {
-    fn default() -> Self {
-        Self {
-            source_high: 0xFF,
-            source_low: 0xF0,
-            destination_high: 0x1F,
-            destination_low: 0xF0,
-        }
-    }
-}
-
-impl VramDmaRegisters {
-    pub const fn source_high(self) -> u8 {
-        self.source_high
-    }
-
-    pub const fn source_low(self) -> u8 {
-        self.source_low
-    }
-
-    pub const fn destination_high(self) -> u8 {
-        self.destination_high
-    }
-
-    pub const fn destination_low(self) -> u8 {
-        self.destination_low
-    }
-
-    pub const fn source_start(self) -> u16 {
-        ((self.source_high as u16) << 8) | self.source_low as u16
-    }
-
-    pub const fn destination_start(self) -> u16 {
-        0x8000 | ((self.destination_high as u16) << 8) | self.destination_low as u16
-    }
-
-    fn write_hdma1(&mut self, value: u8) {
-        self.source_high = value;
-    }
-
-    fn write_hdma2(&mut self, value: u8) {
-        self.source_low = value & 0xF0;
-    }
-
-    fn write_hdma3(&mut self, value: u8) {
-        self.destination_high = value & 0x1F;
-    }
-
-    fn write_hdma4(&mut self, value: u8) {
-        self.destination_low = value & 0xF0;
-    }
-
-    fn set_endpoints(&mut self, source: u16, destination: u16) {
-        self.source_high = (source >> 8) as u8;
-        self.source_low = (source as u8) & 0xF0;
-        self.destination_high = ((destination >> 8) as u8) & 0x1F;
-        self.destination_low = (destination as u8) & 0xF0;
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub struct VramDmaTransfer {
-    mode: VramDmaMode,
-    source_start: u16,
-    destination_start: u16,
-    total_blocks: u16,
-    remaining_blocks: u16,
-}
-
-impl VramDmaTransfer {
-    const fn new(mode: VramDmaMode, registers: VramDmaRegisters, blocks: u16) -> Self {
-        let total_blocks =
-            clip_vram_dma_blocks_for_destination(registers.destination_start(), blocks);
-        Self {
-            mode,
-            source_start: registers.source_start(),
-            destination_start: registers.destination_start(),
-            total_blocks,
-            remaining_blocks: total_blocks,
-        }
-    }
-
-    pub const fn mode(self) -> VramDmaMode {
-        self.mode
-    }
-
-    pub const fn source_start(self) -> u16 {
-        self.source_start
-    }
-
-    pub const fn destination_start(self) -> u16 {
-        self.destination_start
-    }
-
-    pub const fn total_blocks(self) -> u16 {
-        self.total_blocks
-    }
-
-    pub const fn remaining_blocks(self) -> u16 {
-        self.remaining_blocks
-    }
-
-    pub const fn remaining_bytes(self) -> u16 {
-        self.remaining_blocks * VRAM_DMA_BLOCK_BYTES
-    }
-
-    pub const fn total_bytes(self) -> u16 {
-        self.total_blocks * VRAM_DMA_BLOCK_BYTES
-    }
-
-    pub const fn remaining_blocks_minus_one(self) -> u8 {
-        self.remaining_blocks.saturating_sub(1) as u8
-    }
-
-    const fn advance_completed_blocks(self, completed_blocks: u16) -> Self {
-        let completed_blocks = if completed_blocks > self.remaining_blocks {
-            self.remaining_blocks
-        } else {
-            completed_blocks
-        };
-        let completed_bytes = completed_blocks * VRAM_DMA_BLOCK_BYTES;
-        Self {
-            mode: self.mode,
-            source_start: self.source_start.wrapping_add(completed_bytes),
-            destination_start: self.destination_start.wrapping_add(completed_bytes),
-            total_blocks: self.total_blocks,
-            remaining_blocks: self.remaining_blocks - completed_blocks,
-        }
-    }
-}
-
-const fn clip_vram_dma_blocks_for_destination(
-    destination_start: u16,
-    requested_blocks: u16,
-) -> u16 {
-    let bytes_until_overflow = VRAM_DMA_DESTINATION_END + 1 - destination_start;
-    let blocks_until_overflow = bytes_until_overflow / VRAM_DMA_BLOCK_BYTES;
-    if requested_blocks > blocks_until_overflow {
-        blocks_until_overflow
-    } else {
-        requested_blocks
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum VramDmaState {
-    Inactive { hdma5_read_low: u8 },
-    GeneralPurposeActive(VramDmaTransfer),
-    GeneralPurposeComplete(VramDmaTransfer),
-    HBlankActive(VramDmaTransfer),
-}
-
-impl Default for VramDmaState {
-    fn default() -> Self {
-        Self::Inactive {
-            hdma5_read_low: HDMA5_TRANSFER_LENGTH_MASK,
-        }
-    }
-}
-
-impl VramDmaState {
-    pub const fn is_active(self) -> bool {
-        matches!(self, Self::GeneralPurposeActive(_) | Self::HBlankActive(_))
-    }
-
-    pub const fn active_transfer(self) -> Option<VramDmaTransfer> {
-        match self {
-            Self::GeneralPurposeActive(transfer) | Self::HBlankActive(transfer) => Some(transfer),
-            Self::Inactive { .. } | Self::GeneralPurposeComplete(_) => None,
-        }
-    }
-
-    pub const fn hblank_active_transfer(self) -> Option<VramDmaTransfer> {
-        match self {
-            Self::HBlankActive(transfer) => Some(transfer),
-            Self::Inactive { .. }
-            | Self::GeneralPurposeActive(_)
-            | Self::GeneralPurposeComplete(_) => None,
-        }
-    }
-
-    const fn read_hdma5(self) -> u8 {
-        match self {
-            Self::Inactive { hdma5_read_low } => {
-                HDMA5_INACTIVE_READ_BIT | (hdma5_read_low & HDMA5_TRANSFER_LENGTH_MASK)
-            }
-            Self::GeneralPurposeActive(transfer) => transfer.remaining_blocks_minus_one(),
-            Self::GeneralPurposeComplete(_) => HDMA5_COMPLETED_READ,
-            Self::HBlankActive(transfer) => transfer.remaining_blocks_minus_one(),
-        }
-    }
-}
-
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
-)]
-pub(crate) enum VramDmaHBlankWindow {
-    #[default]
-    None,
-    LcdDisabled,
-    VisibleHBlank {
-        ly: u8,
-    },
-}
-
-impl VramDmaHBlankWindow {
-    const fn from_ppu_bus_state(
-        ppu: PpuBusState,
-        ly: u8,
-        line_dot: u16,
-        mode0_start_dot: u16,
-        speed_mode: CgbSpeedMode,
-    ) -> Self {
-        if !ppu.is_lcd_enabled() {
-            return Self::LcdDisabled;
-        }
-
-        let trigger_delay_dots = match speed_mode {
-            CgbSpeedMode::Normal => 2,
-            CgbSpeedMode::Double => 1,
-        };
-
-        if ly < 144
-            && matches!(ppu.mode(), PpuAccessMode::HBlank)
-            && line_dot > mode0_start_dot + trigger_delay_dots
-        {
-            Self::VisibleHBlank { ly }
-        } else {
-            Self::None
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct VramDmaRuntimeContext {
-    ppu_bus_state: PpuBusState,
-    ppu_ly: u8,
-    ppu_line_dot: u16,
-    ppu_mode0_start_dot: u16,
-    cpu_halted: bool,
-    cpu_speed_switch_paused: bool,
-    speed_mode: CgbSpeedMode,
-}
-
-impl VramDmaRuntimeContext {
-    pub(crate) const fn new(ppu_bus_state: PpuBusState, ppu_ly: u8, cpu_halted: bool) -> Self {
-        Self::new_for_speed(ppu_bus_state, ppu_ly, cpu_halted, CgbSpeedMode::Normal)
-    }
-
-    pub(crate) const fn new_for_speed(
-        ppu_bus_state: PpuBusState,
-        ppu_ly: u8,
-        cpu_halted: bool,
-        speed_mode: CgbSpeedMode,
-    ) -> Self {
-        Self::new_for_speed_at_dot(ppu_bus_state, ppu_ly, 3, 0, cpu_halted, speed_mode)
-    }
-
-    pub(crate) const fn new_for_speed_at_dot(
-        ppu_bus_state: PpuBusState,
-        ppu_ly: u8,
-        ppu_line_dot: u16,
-        ppu_mode0_start_dot: u16,
-        cpu_halted: bool,
-        speed_mode: CgbSpeedMode,
-    ) -> Self {
-        Self {
-            ppu_bus_state,
-            ppu_ly,
-            ppu_line_dot,
-            ppu_mode0_start_dot,
-            cpu_halted,
-            cpu_speed_switch_paused: false,
-            speed_mode,
-        }
-    }
-
-    pub(crate) const fn with_cpu_speed_switch_paused(mut self, paused: bool) -> Self {
-        self.cpu_speed_switch_paused = paused;
-        self
-    }
-
-    const fn hblank_window(self) -> VramDmaHBlankWindow {
-        VramDmaHBlankWindow::from_ppu_bus_state(
-            self.ppu_bus_state,
-            self.ppu_ly,
-            self.ppu_line_dot,
-            self.ppu_mode0_start_dot,
-            self.speed_mode,
-        )
-    }
-
-    const fn cpu_halted(self) -> bool {
-        self.cpu_halted
-    }
-
-    const fn cpu_speed_switch_paused(self) -> bool {
-        self.cpu_speed_switch_paused
-    }
-
-    const fn speed_mode(self) -> CgbSpeedMode {
-        self.speed_mode
-    }
-}
-
-impl Default for VramDmaRuntimeContext {
-    fn default() -> Self {
-        Self::new(PpuBusState::lcd_disabled(), 0, false)
-    }
 }
 
 #[derive(
@@ -952,6 +521,21 @@ impl DmaTransferStatusView {
     }
 }
 
+/// State of the CPU clock, which also drives OAM DMA.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DmaCpuClock {
+    Running,
+    Halted,
+    SpeedSwitchPause,
+}
+
+/// Bytes that both DMA units move on one T-cycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct DmaTickWork {
+    pub(crate) oam: Option<DmaTransferWork>,
+    pub(crate) vram: Option<VramDmaWork>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub(crate) struct DmaTransferWork {
     transfer: DmaTransfer,
@@ -985,12 +569,6 @@ impl DmaTransferWork {
     pub(crate) const fn source_read_value_override(self) -> Option<u8> {
         if self.source_undriven {
             Some(CGB_OAM_DMA_UNDRIVEN_SOURCE_READ_VALUE)
-        } else if matches!(
-            self.transfer.kind(),
-            DmaTransferKind::Gdma | DmaTransferKind::Hdma
-        ) && !vram_dma_source_address_is_supported(self.source_address())
-        {
-            Some(VRAM_DMA_INVALID_SOURCE_READ_VALUE)
         } else {
             None
         }
@@ -999,10 +577,6 @@ impl DmaTransferWork {
     pub(crate) const fn destination_address(self) -> u16 {
         self.transfer.destination_address_for_byte(self.byte_index)
     }
-}
-
-const fn vram_dma_source_address_is_supported(address: u16) -> bool {
-    matches!(address, 0x0000..=0x7FFF | 0xA000..=0xDFFF)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -1051,6 +625,8 @@ pub struct DmaController {
     vram_dma_state: VramDmaState,
     #[serde(default)]
     vram_dma_last_served_window: VramDmaHBlankWindow,
+    #[serde(default)]
+    vram_dma_runtime: VramDmaRuntime,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -1068,6 +644,8 @@ pub struct DmaSaveState {
     vram_dma_state: VramDmaState,
     #[serde(default)]
     vram_dma_last_served_window: VramDmaHBlankWindow,
+    #[serde(default)]
+    vram_dma_runtime: VramDmaRuntime,
 }
 
 impl DmaSaveState {
@@ -1091,6 +669,8 @@ pub struct DmaSnapshot {
     pub vram_dma_state: VramDmaState,
     #[serde(default)]
     pub(crate) vram_dma_last_served_window: VramDmaHBlankWindow,
+    #[serde(default)]
+    pub(crate) vram_dma_runtime: VramDmaRuntime,
 }
 
 impl DmaController {
@@ -1105,6 +685,7 @@ impl DmaController {
             vram_dma_registers: VramDmaRegisters::default(),
             vram_dma_state: VramDmaState::default(),
             vram_dma_last_served_window: VramDmaHBlankWindow::default(),
+            vram_dma_runtime: VramDmaRuntime::default(),
         }
     }
 
@@ -1127,6 +708,7 @@ impl DmaController {
             vram_dma_registers: self.vram_dma_registers,
             vram_dma_state: self.vram_dma_state,
             vram_dma_last_served_window: self.vram_dma_last_served_window,
+            vram_dma_runtime: self.vram_dma_runtime,
         }
     }
 
@@ -1134,12 +716,19 @@ impl DmaController {
         self.console_model = state.console_model;
         self.status = state.status;
         self.source_page_latch = state.source_page_latch;
-        self.transfer_state = state.transfer_state;
+        // Older save states ran VRAM DMA through this state too.
+        self.transfer_state = match state.transfer_state.current_transfer() {
+            Some(transfer) if !matches!(transfer.kind(), DmaTransferKind::Oam) => {
+                DmaTransferState::Idle
+            }
+            _ => state.transfer_state,
+        };
         self.pending_restart = state.pending_restart;
         self.oam_clock_gate = state.oam_clock_gate;
         self.vram_dma_registers = state.vram_dma_registers;
         self.vram_dma_state = state.vram_dma_state;
         self.vram_dma_last_served_window = state.vram_dma_last_served_window;
+        self.vram_dma_runtime = state.vram_dma_runtime;
     }
 
     pub fn source_page_latch(&self) -> u8 {
@@ -1169,7 +758,7 @@ impl DmaController {
     pub(crate) fn requires_t_cycle_tick(&self) -> bool {
         self.transfer_state.is_in_flight()
             || self.pending_restart.is_some()
-            || self.vram_dma_state.is_active()
+            || self.vram_dma_burst_active()
     }
 
     pub fn transfer_status(&self) -> DmaTransferStatusView {
@@ -1181,15 +770,16 @@ impl DmaController {
         )
     }
 
-    pub fn vram_dma_registers(&self) -> VramDmaRegisters {
-        self.vram_dma_registers
-    }
-
-    pub fn vram_dma_state(&self) -> VramDmaState {
-        self.vram_dma_state
-    }
-
+    /// Bus restrictions of the running transfer. A VRAM DMA burst stops the CPU, so it hides an OAM DMA that runs at the same time.
     pub fn bus_state(&self) -> DmaBusState {
+        if self.vram_dma_burst_active() {
+            DmaBusState::video_bus_blocked(Some(DmaMemoryRegionImpact::Vram))
+        } else {
+            self.oam_bus_state()
+        }
+    }
+
+    pub(crate) fn oam_bus_state(&self) -> DmaBusState {
         match self.transfer_state {
             DmaTransferState::Idle | DmaTransferState::Completed(_) => DmaBusState::unrestricted(),
             DmaTransferState::Starting(progress) | DmaTransferState::Active(progress)
@@ -1198,15 +788,6 @@ impl DmaController {
                 DmaBusState::unrestricted()
             }
             DmaTransferState::Starting(progress) | DmaTransferState::Active(progress) => {
-                if matches!(
-                    progress.transfer().kind(),
-                    DmaTransferKind::Gdma | DmaTransferKind::Hdma
-                ) {
-                    return DmaBusState::video_bus_blocked(Some(
-                        progress.transfer().memory_region_impact(),
-                    ));
-                }
-
                 let cpu_conflict_source_address = (progress.completed_bytes() > 0).then(|| {
                     progress
                         .transfer()
@@ -1252,25 +833,6 @@ impl DmaController {
         }
     }
 
-    pub(crate) fn cpu_stall_active(&self) -> bool {
-        if !self.transfer_state.is_in_flight() {
-            return false;
-        }
-
-        let Some(progress) = self.transfer_state.progress() else {
-            return false;
-        };
-
-        if !progress.is_cpu_bus_restriction_active() {
-            return false;
-        }
-
-        matches!(
-            progress.transfer().cpu_impact_policy(),
-            DmaCpuImpactPolicy::CpuFullyStalledUntilDone | DmaCpuImpactPolicy::CpuStalledPerBlock
-        )
-    }
-
     pub fn read_ff46(&self) -> u8 {
         self.source_page_latch
     }
@@ -1300,68 +862,6 @@ impl DmaController {
         }
     }
 
-    pub fn read_hdma5(&self) -> u8 {
-        self.vram_dma_state.read_hdma5()
-    }
-
-    pub fn write_hdma1(&mut self, value: u8) {
-        self.vram_dma_registers.write_hdma1(value);
-    }
-
-    pub fn write_hdma2(&mut self, value: u8) {
-        self.vram_dma_registers.write_hdma2(value);
-    }
-
-    pub fn write_hdma3(&mut self, value: u8) {
-        self.vram_dma_registers.write_hdma3(value);
-    }
-
-    pub fn write_hdma4(&mut self, value: u8) {
-        self.vram_dma_registers.write_hdma4(value);
-    }
-
-    pub fn write_hdma5(&mut self, value: u8) {
-        self.write_hdma5_for_speed(value, CgbSpeedMode::Normal);
-    }
-
-    pub(crate) fn write_hdma5_for_speed(&mut self, value: u8, speed_mode: CgbSpeedMode) {
-        if matches!(self.vram_dma_state, VramDmaState::HBlankActive(_)) {
-            if value & HDMA5_MODE_BIT == 0 {
-                self.vram_dma_state = VramDmaState::Inactive {
-                    hdma5_read_low: value & HDMA5_TRANSFER_LENGTH_MASK,
-                };
-                if matches!(
-                    self.transfer_state
-                        .current_transfer()
-                        .map(|transfer| transfer.kind()),
-                    Some(DmaTransferKind::Hdma)
-                ) {
-                    self.transfer_state = DmaTransferState::Idle;
-                }
-            }
-            return;
-        }
-
-        let blocks = u16::from(value & HDMA5_TRANSFER_LENGTH_MASK) + 1;
-        if value & HDMA5_MODE_BIT == 0 {
-            let transfer =
-                VramDmaTransfer::new(VramDmaMode::GeneralPurpose, self.vram_dma_registers, blocks);
-            self.vram_dma_state = VramDmaState::GeneralPurposeActive(transfer);
-            self.vram_dma_last_served_window = VramDmaHBlankWindow::default();
-            self.transfer_state = DmaTransferState::Starting(DmaTransferProgress::new(
-                DmaTransfer::gdma_for_speed(transfer, speed_mode),
-            ));
-            self.pending_restart = None;
-        } else {
-            self.vram_dma_state = VramDmaState::HBlankActive(VramDmaTransfer::new(
-                VramDmaMode::HBlank,
-                self.vram_dma_registers,
-                blocks,
-            ));
-            self.vram_dma_last_served_window = VramDmaHBlankWindow::default();
-        }
-    }
-
     pub fn apply_startup_state(&mut self, startup_state: DmaStartupState) {
         self.source_page_latch = startup_state.source_page_latch;
         self.transfer_state = DmaTransferState::Idle;
@@ -1370,6 +870,7 @@ impl DmaController {
         self.vram_dma_registers = VramDmaRegisters::default();
         self.vram_dma_state = VramDmaState::default();
         self.vram_dma_last_served_window = VramDmaHBlankWindow::default();
+        self.vram_dma_runtime = VramDmaRuntime::default();
     }
 
     pub fn snapshot(&self) -> DmaSnapshot {
@@ -1383,6 +884,7 @@ impl DmaController {
             vram_dma_registers: self.vram_dma_registers,
             vram_dma_state: self.vram_dma_state,
             vram_dma_last_served_window: self.vram_dma_last_served_window,
+            vram_dma_runtime: self.vram_dma_runtime,
         }
     }
 
@@ -1438,24 +940,19 @@ impl DmaController {
 
     #[cfg(test)]
     pub(crate) fn tick_t_cycle(&mut self, context: &mut CycleContext) -> Option<DmaTransferWork> {
-        self.tick_t_cycle_with_vram_dma_context(context, VramDmaRuntimeContext::default())
+        let _ = context;
+        self.tick_t_cycle_with_cpu_clock(DmaCpuClock::Running).oam
     }
 
-    pub(crate) fn tick_t_cycle_with_vram_dma_context(
-        &mut self,
-        _context: &mut CycleContext,
-        vram_dma_context: VramDmaRuntimeContext,
-    ) -> Option<DmaTransferWork> {
-        if vram_dma_context.cpu_speed_switch_paused()
-            && self.transfer_state.oam_progress().is_none()
-            && self.pending_restart.is_none()
-        {
-            return None;
+    pub(crate) fn tick_t_cycle_with_cpu_clock(&mut self, cpu_clock: DmaCpuClock) -> DmaTickWork {
+        DmaTickWork {
+            vram: self.tick_vram_dma_burst(),
+            oam: self.tick_oam_transfer(cpu_clock),
         }
+    }
 
-        self.start_hdma_block_if_eligible(vram_dma_context);
-
-        if self.hold_oam_transfer(vram_dma_context) {
+    fn tick_oam_transfer(&mut self, cpu_clock: DmaCpuClock) -> Option<DmaTransferWork> {
+        if self.hold_oam_transfer(cpu_clock) {
             return None;
         }
 
@@ -1478,14 +975,6 @@ impl DmaController {
 
         self.transfer_state = match self.transfer_state {
             DmaTransferState::Idle => DmaTransferState::Idle,
-            DmaTransferState::Completed(progress)
-                if matches!(
-                    progress.transfer().kind(),
-                    DmaTransferKind::Gdma | DmaTransferKind::Hdma
-                ) && progress.has_unpublished_completed_blocks() =>
-            {
-                DmaTransferState::Completed(progress.advance_one_t_cycle())
-            }
             DmaTransferState::Completed(progress) => DmaTransferState::Completed(progress),
             DmaTransferState::Starting(progress) => {
                 let advanced_progress = progress.advance_one_t_cycle();
@@ -1507,14 +996,11 @@ impl DmaController {
             }
         };
 
-        let transfer_work =
-            self.transfer_work_for_current_t_cycle(previous_state, self.transfer_state);
-        self.apply_vram_dma_progress_side_effects(previous_state, self.transfer_state);
-        transfer_work
+        self.transfer_work_for_current_t_cycle(previous_state, self.transfer_state)
     }
 
     /// Stops a running OAM DMA while the CPU clock is stopped. Returns whether this T-cycle moves nothing.
-    fn hold_oam_transfer(&mut self, context: VramDmaRuntimeContext) -> bool {
+    fn hold_oam_transfer(&mut self, cpu_clock: DmaCpuClock) -> bool {
         let running = self.transfer_state.oam_progress();
         let Some(grid) = self.pending_restart.or(running) else {
             self.oam_clock_gate = OamDmaClockGate::default();
@@ -1523,14 +1009,14 @@ impl DmaController {
 
         if self
             .oam_clock_gate
-            .hold_for_speed_switch_pause(context.cpu_speed_switch_paused())
+            .hold_for_speed_switch_pause(cpu_clock == DmaCpuClock::SpeedSwitchPause)
         {
             return true;
         }
         if !grid.advance_one_t_cycle().ends_oam_m_cycle()
             || !self
                 .oam_clock_gate
-                .hold_m_cycle_for_halt(context.cpu_halted())
+                .hold_m_cycle_for_halt(cpu_clock == DmaCpuClock::Halted)
         {
             return false;
         }
@@ -1544,85 +1030,6 @@ impl DmaController {
                 .with_progress(progress.rewind_oam_m_cycle());
         }
         true
-    }
-
-    fn start_hdma_block_if_eligible(&mut self, vram_dma_context: VramDmaRuntimeContext) {
-        if self.transfer_state.is_in_flight() || vram_dma_context.cpu_halted() {
-            return;
-        }
-
-        let VramDmaState::HBlankActive(transfer) = self.vram_dma_state else {
-            return;
-        };
-
-        let window = vram_dma_context.hblank_window();
-        if matches!(window, VramDmaHBlankWindow::None) || self.vram_dma_last_served_window == window
-        {
-            return;
-        }
-
-        self.vram_dma_last_served_window = window;
-        self.transfer_state = DmaTransferState::Starting(DmaTransferProgress::new(
-            DmaTransfer::hdma_block_for_speed(transfer, vram_dma_context.speed_mode()),
-        ));
-    }
-
-    fn apply_vram_dma_progress_side_effects(
-        &mut self,
-        previous_state: DmaTransferState,
-        current_state: DmaTransferState,
-    ) {
-        let previous_progress = previous_state.progress();
-        let Some(current_progress) = current_state.progress() else {
-            return;
-        };
-        let transfer = current_progress.transfer();
-        if !matches!(
-            transfer.kind(),
-            DmaTransferKind::Gdma | DmaTransferKind::Hdma
-        ) {
-            return;
-        }
-
-        let completed_blocks = current_progress.published_completed_blocks()
-            - previous_progress.map_or(0, DmaTransferProgress::published_completed_blocks);
-        if completed_blocks == 0 {
-            return;
-        }
-
-        match self.vram_dma_state {
-            VramDmaState::GeneralPurposeActive(active_transfer)
-                if transfer.kind() == DmaTransferKind::Gdma =>
-            {
-                let updated_transfer = active_transfer.advance_completed_blocks(completed_blocks);
-                self.vram_dma_registers.set_endpoints(
-                    updated_transfer.source_start(),
-                    updated_transfer.destination_start(),
-                );
-                self.vram_dma_state = if updated_transfer.remaining_blocks() == 0 {
-                    VramDmaState::GeneralPurposeComplete(updated_transfer)
-                } else {
-                    VramDmaState::GeneralPurposeActive(updated_transfer)
-                };
-            }
-            VramDmaState::HBlankActive(active_transfer)
-                if transfer.kind() == DmaTransferKind::Hdma =>
-            {
-                let updated_transfer = active_transfer.advance_completed_blocks(completed_blocks);
-                self.vram_dma_registers.set_endpoints(
-                    updated_transfer.source_start(),
-                    updated_transfer.destination_start(),
-                );
-                self.vram_dma_state = if updated_transfer.remaining_blocks() == 0 {
-                    VramDmaState::Inactive {
-                        hdma5_read_low: HDMA5_TRANSFER_LENGTH_MASK,
-                    }
-                } else {
-                    VramDmaState::HBlankActive(updated_transfer)
-                };
-            }
-            _ => {}
-        }
     }
 
     fn transfer_work_for_current_t_cycle(

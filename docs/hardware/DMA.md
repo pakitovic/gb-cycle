@@ -2,7 +2,7 @@
 
 ## Scope
 
-Own OAM DMA behavior now and leave architectural room for CGB HDMA and related access blocking rules later.
+Own OAM DMA, CGB VRAM DMA (GDMA and HDMA), and the access blocking rules of both.
 
 ## Hardware model
 
@@ -18,7 +18,7 @@ Treat DMA as another bus actor competing for access over time, not as a side eff
 - DMA kind selection and future per-kind timing policy
 - source-page latch and per-step transfer progress
 - DMA-side state and policy inputs for bus blocking and visibility rules during transfer
-- future HDMA integration points
+- CGB VRAM DMA (`HDMA1-5`) requests, bursts, and HBlank gating
 
 ## Common transfer-architecture baseline
 
@@ -36,7 +36,7 @@ The abstraction must keep these dimensions explicit:
 - advance condition
 - lifecycle state
 
-Do not flatten DMA into a generic `memcpy_async(src, dst, len)` helper. OAM DMA, future CGB GDMA, and future CGB HDMA differ in bus ownership, CPU visibility, transfer granularity, and stop/resume rules even when all of them ultimately copy bytes.
+Do not flatten DMA into a generic `memcpy_async(src, dst, len)` helper. OAM DMA, CGB GDMA, and CGB HDMA differ in bus ownership, CPU visibility, transfer granularity, and stop/resume rules even when all of them ultimately copy bytes.
 
 ## Transfer-family baseline
 
@@ -45,8 +45,7 @@ Do not flatten DMA into a generic `memcpy_async(src, dst, len)` helper. OAM DMA,
   - windowed or block transfers that only advance in eligible windows such as HBlank
 - The shared API must distinguish a fixed total-duration transfer from one that is composed of repeated periodic blocks.
 - Current DMG OAM DMA is a full-burst transfer.
-- Future CGB GDMA should fit the same full-burst family without redesigning the scheduler.
-- Future CGB HDMA should fit the windowed or block-transfer family without redesigning the scheduler.
+- CGB VRAM DMA has its own state in `dma/vram.rs`, next to the OAM DMA lifecycle, because both can run at the same time. GDMA is one burst of every block, and HDMA is one burst per HBlank.
 
 ## Transfer-state and lifecycle baseline
 
@@ -73,15 +72,14 @@ Do not flatten DMA into a generic `memcpy_async(src, dst, len)` helper. OAM DMA,
   - `CpuFullyStalledUntilDone`
   - `CpuStalledPerBlock`
 - Current DMG OAM DMA maps to `NoCpuStallButBusRestriction`: the CPU keeps executing on the shared T-cycle timeline while DMA publishes the current bus-family conflict that arbitration should apply.
-- Future CGB GDMA should be modelable as `CpuFullyStalledUntilDone`.
-- Future CGB HDMA should be modelable as `CpuStalledPerBlock`.
+- CGB GDMA behaves as `CpuFullyStalledUntilDone` and HDMA as `CpuStalledPerBlock`.
 - The CPU must not hard-code these policies locally; it should observe the result of central arbitration plus DMA-published state.
 
 ## Source and destination contract baseline
 
 - DMA-owned register handling should validate and normalize transfer endpoints inside the DMA subsystem rather than leaving that work to bus call sites.
 - OAM DMA should continue to validate the latched source page so the effective source range remains `XX00-XX9F` with `XX` in the documented `00-DF` range.
-- The common transfer contract should already leave room for future aligned or forced endpoints, such as CGB VRAM DMA source and destination alignment to `0x10` and a destination forced into VRAM.
+- CGB VRAM DMA aligns its source and destination to `0x10` and forces the destination into VRAM.
 - Source and destination restrictions belong to the transfer kind and its controller state, not to frontend register wrappers.
 
 ## Registers / MMIO
@@ -89,22 +87,37 @@ Do not flatten DMA into a generic `memcpy_async(src, dst, len)` helper. OAM DMA,
 - `FF46` / `DMA`
 - `FF51-FF55` / `HDMA1-5` CGB VRAM DMA register surface
 
-## CGB VRAM DMA register baseline
+## CGB VRAM DMA registers
 
-- `HDMA1` and `HDMA2` latch the VRAM-DMA source address, with `HDMA2` bits `0-3` ignored so the effective source is aligned to `$10`.
-- `HDMA3` and `HDMA4` latch the VRAM-DMA destination address, with `HDMA3` bits `5-7` ignored, `HDMA4` bits `0-3` ignored, and the effective destination forced into `$8000-9FF0`.
-- `HDMA1-4` are CPU write-only; CPU reads return the unavailable/open value through the shared MMIO contract, but the DMA controller retains the latched normalized endpoints internally.
-- `HDMA5` bit `7` selects General-Purpose DMA when clear and HBlank DMA when set; bits `0-6` encode block count minus one, so writes request `$10-$800` bytes.
-- General-Purpose DMA starts a full-burst VRAM DMA transfer immediately; the CPU is stalled while the burst copies bytes through the shared DMA work path, the destination VRAM bus is published as occupied, and `HDMA5` reads active until completion returns `$FF`.
-- HBlank DMA starts a latched block transfer; the controller copies one `$10`-byte block per eligible visible HBlank window on lines `0-143`, treats visible Mode `0` as eligible only after the first three dots (two at double speed) of that HBlank window are externally observable, completes an already-started block even if the PPU leaves HBlank, does not rearm a second block for the same visible line, and treats the LCD-disabled state as a single eligible window that copies one block until a later distinct window appears.
-- VRAM DMA timing lives in the CGB LCD/real-time domain rather than in a fixed CPU-M-cycle domain: one `$10`-byte block copies over `32` scheduler T-cycles at normal speed and `64` scheduler T-cycles at double speed, matching Pan Docs' `8` normal M-cycles versus `16` fast M-cycles for the same approximately `8µs` block.
-- VRAM DMA separates the last byte copy, CPU-stall release, and register publication: CPU execution is released `5` scheduler T-cycles after the final byte of the active GDMA burst or HDMA block, while block completion, endpoint advancement, and `HDMA5` remaining-count or `$FF` completion publication lag the block's last byte by `12` scheduler T-cycles; this keeps `hdma_timing-C.gb` able to observe the final active/stalled cycle and the later `HDMA5` transition separately.
-- HBlank DMA is paused while the CPU is in `HALT`; the active `HDMA5` readback remains stable while halted and the next eligible block starts only after CPU execution resumes.
-- Writing `HDMA5` with bit `7` clear while HBlank DMA is active cancels the active transfer, preserves `HDMA1-4`, and leaves `HDMA5` reading bit `7` set plus the low seven bits from the cancel write; the promoted SameSuite DMA fixtures lock the `$00` cancel case as `$80` rather than preserving the pre-cancel remaining count.
-- Writing `HDMA5` with bit `7` set while HBlank DMA is active is currently an explicit no-restart policy until hardware-backed mid-transfer restart behavior is modeled; this prevents accidental relatching while block progress is active.
-- VRAM DMA source ranges are explicitly limited to ROM, SRAM, and WRAM (`$0000-7FFF` and `$A000-DFFF`) for this slice; unsupported ranges such as VRAM/OAM/MMIO/HRAM copy the explicit garbage value `$FF` until hardware-backed edge behavior is refined.
-- VRAM DMA destination overflow is clipped at `$9FFF` so requests starting near `$9FF0` stop at the end of VRAM instead of wrapping into a second address domain.
-- Active HDMA latches the CPU-visible source and destination addresses inside DMA state, while the shared bus resolves the live source ROM bank, SRAM bank, WRAM bank, and destination `VBK` mapping for each copied byte; internal tests lock between-block bank/`VBK` changes as live-bus behavior, while the promoted SameSuite DMA rows keep those mappings stable and use upstream framebuffer fixtures as the blocking oracle.
+- [hardware fact] `HDMA1`/`HDMA2` and `HDMA3`/`HDMA4` are live 16-bit source and destination counters. The low four bits of each are ignored. Every copied block advances them, and a CPU write changes them even while HBlank DMA is active.
+- [hardware fact] Only the low 13 bits of the destination counter reach VRAM, so the VRAM address wraps from `9FFF` to `8000`. The transfer ends early only when the 16-bit counter overflows from `FFFF`, and `HDMA5` then keeps the length that was left.
+- `HDMA1-4` are CPU write-only; CPU reads return the unavailable/open value through the shared MMIO contract.
+- `HDMA5` bit `7` selects General-Purpose DMA (GDMA) when clear and HBlank DMA (HDMA) when set; bits `0-6` encode block count minus one, so writes request `$10-$800` bytes.
+- [hardware fact] Writing `HDMA5` with bit `7` clear while HDMA is active stops it. `HDMA5` then reads bit `7` set plus the low seven bits of that write, as the SameSuite DMA fixtures show. A block that was already requested still runs.
+- [hardware fact] Writing `HDMA5` with bit `7` set while HDMA is active only replaces the remaining length.
+- The shared bus resolves the live source ROM, SRAM, and WRAM bank and the destination `VBK` bank for each copied byte.
+
+## CGB VRAM DMA timing
+
+Unless another source is named, Gambatte's `dma/*` ROMs, measured on a CPU CGB C, pin the facts in this section. Gambatte and SameBoy implement the same rules.
+
+- [hardware fact] A GDMA write or an HBlank only *requests* a transfer. The CPU gives up the bus when it ends the first M-cycle of an instruction or of an interrupt dispatch. The opcode of that M-cycle has already been read, so the CPU executes it after the transfer. An interrupt that arrives meanwhile discards that read. [`CPU.md`](CPU.md) owns the latch.
+- [hardware fact] A block takes `32` T-cycles at normal speed and `64` at double speed, about `8` µs in both. Each GDMA burst or HDMA block also stops the CPU for one more M-cycle. The counters and `HDMA5` change when the CPU gets the bus back.
+- [hardware fact] Each HBlank of lines `0-143` requests one block. With the LCD off, enabling HDMA requests one block and no more follow until the LCD is on again.
+- [hardware fact] Enabling HDMA inside an HBlank requests a block at once. The check sees the HBlank as it is one M-cycle after the write.
+- [inference] The DMA sees the HBlank from `3` dots after the start of mode `0` (`2` at double speed) through dot `0` of the next line. These dots are the values that pass the most Gambatte `dma` ROMs; they are not a direct measurement.
+- [hardware fact] An HBlank that starts while a transfer is still copying requests nothing.
+- [hardware fact] `HALT` stops HDMA. What happens on the wake depends on the moment the CPU fell asleep:
+  - A request that was already pending is held. `HALT` had read the next opcode in its first idle M-cycle, so on the wake the block runs first, then that opcode, and only then an interrupt. That read did not advance `PC`, so the same byte is fetched again, as in the `HALT` bug.
+  - If the CPU fell asleep outside an HBlank and wakes inside one, the wake requests one block.
+  - If the CPU fell asleep inside an HBlank, the wake requests nothing.
+- [hardware fact] The pause of a speed switch follows the same three cases, except when a request is pending:
+  - On a switch to double speed the block runs inside the pause. It ends HDMA: `HDMA5` reads bit `7` set and a length that does not count that block.
+  - On a switch to normal speed the block is held until the pause ends.
+  - In both cases the padding byte of `STOP` becomes the next opcode.
+- [hardware fact] VRAM and `E000-FFFF` are not valid sources, so nothing drives the bus. The transfer copies the last byte that a ROM read left on the cartridge bus, which is normally the opcode that the CPU just fetched, until the pull-ups turn it into `FF`. That takes `8` T-cycles at normal speed and `16` at double speed.
+- [hardware fact] OAM DMA keeps running during a burst. Both units share one source address and one data path, so on an M-cycle in which both move a byte, OAM receives the byte of the VRAM DMA at the low byte of the VRAM DMA source address.
+- A running burst blocks CPU access to VRAM through the shared arbitration contract.
 
 ## DMG OAM DMA baseline
 
@@ -159,9 +172,9 @@ Do not flatten DMA into a generic `memcpy_async(src, dst, len)` helper. OAM DMA,
 
 - [hardware fact] On CGB-family hardware, a cartridge-source burst does not take the WRAM bus away from the CPU, but it does drive WRAM address line A12. A CPU access to `C000-FDFF` then reads or writes the `C000` half when bit 4 of the source page is clear and the selected `D000` bank when it is set.
 - [inference] The CGB effects were measured on a CPU CGB C and apply here to every CGB and AGB revision. SameBoy (`Core/memory.c`, `GB_write_memory`) disagrees for cartridge-source writes: it leaves OAM alone on CPU CGB C, D, and E, and on CPU CGB E and AGB it forwards ROM-source writes to the cartridge at the DMA source address. No ROM oracle in the repo covers those revisions.
-- Current model decision and inference: CGB OAM DMA in double speed must not become a generic peripheral multiplier. Internal tests lock that active OAM DMA leaves LCD timing on the CGB LCD-domain gate, leaves VRAM DMA in the CGB LCD/real-time domain with `32` normal-speed scheduler T-cycles or `64` double-speed scheduler T-cycles per `$10`-byte block body plus separate `5`-T CPU-release and `12`-T `HDMA5` publication tails, and leaves the APU frame sequencer on the speed-domain `DIV-APU` edge instead of gating or accelerating those domains.
+- Current model decision and inference: CGB OAM DMA in double speed must not become a generic peripheral multiplier. Internal tests lock that active OAM DMA leaves LCD timing on the CGB LCD-domain gate, leaves the block length of VRAM DMA to the CGB VRAM DMA timing section above, and leaves the APU frame sequencer on the speed-domain `DIV-APU` edge instead of gating or accelerating those domains.
 - [hardware fact] OAM DMA runs on the CPU clock, so it stops while the CPU is halted and continues when the CPU wakes, still holding its bus and OAM. It loses one M-cycle less than the CPU idles, because `HALT` already reads the next opcode in its first idle M-cycle. Gambatte `oamdma/oamdmasrc80_halt_*_read8000` measures the total, and `oamdma_late_halt_stat_*` shows that the transfer reacts late: it moves two more M-cycles after `HALT` and stays held for one M-cycle after the wake.
-- [hardware fact] The CPU pause of a CGB speed switch also freezes OAM DMA and VRAM DMA, and the transfer continues when the CPU resumes. OAM DMA reacts one M-cycle late at both ends (Gambatte `oamdma_late_speedchange_stat_*`). DocBoy `double_speed/dma` covers both transfers.
+- [hardware fact] The CPU pause of a CGB speed switch also freezes OAM DMA, and the transfer continues when the CPU resumes. OAM DMA reacts one M-cycle late at both ends (Gambatte `oamdma_late_speedchange_stat_*`). DocBoy `double_speed/dma` covers it too.
 - Current model decision: conflicting CPU accesses resolve against the OAM byte written last instead of rereading the DMA source. Rereading would repeat cartridge side effects, and it would miss earlier CPU writes that already changed the byte. Before the first byte lands there is nothing to share, so conflicting reads return `0xFF` and writes are ignored. `ashiepaws/bully` also requires reads to see the transferred byte instead of a generic open-bus value.
 - The public bus-resolution contract should therefore expose both the CPU's nominal requested target, the effective target (the OAM byte or the steered WRAM address), and the effect on that byte for those accesses; the executed bus path must consume that same resolution instead of re-implementing the redirect as a hidden fast path.
 - Current model decision: the DMA view published to the rest of the machine should include the current OAM destination address together with the byte being transferred on that same T-cycle, because the PPU's late Mode `3` metadata reads can observe that destination word during the DMA write window. The PPU may then reconstruct the aligned destination word by combining the live OAM sibling byte with that current DMA byte. This is required by curated cases such as `ashiepaws/strikethrough`.
@@ -180,7 +193,7 @@ Do not flatten DMA into a generic `memcpy_async(src, dst, len)` helper. OAM DMA,
   - whether CPU access is currently impacted
   - which memory region is currently impacted, such as `Oam`, `Vram`, or no special region
   - whether the transfer performs source or destination work on this T-cycle
-- The bus should consult DMA-owned state, not `FF46` or future `HDMA1-5` register contents, when deciding live arbitration behavior.
+- The bus should consult DMA-owned state, not `FF46` or `HDMA1-5` register contents, when deciding live arbitration behavior.
 - A split such as `dma_controller.tick(ctx)`, `dma_controller.bus_constraints(ctx)`, and `dma_controller.commit_memory_writes(ctx)` is a good fit for keeping transfer progress, arbitration publication, and writeback explicit on the T-cycle timeline.
 
 ## OAM DMA as the first concrete transfer
@@ -222,7 +235,7 @@ Do not flatten DMA into a generic `memcpy_async(src, dst, len)` helper. OAM DMA,
 - focused OAM-blocking tests
 - DMG timing-window tests that keep the documented `160`-M-cycle burst body visible while also locking the current post-`FF46` CPU-visible start/end seam
 - CGB OAM DMA normal-speed versus double-speed tests that keep the `160` CPU M-cycle body stable, show the LCD-domain dot duration difference, keep HRAM accessible during the CGB source-bus restriction, preserve restart speed-profile latching, and prove LCD/APU domains do not inherit OAM-DMA speed handling while VRAM DMA remains separately speed-aware in the LCD/real-time domain
-- CGB GDMA/HDMA tests covering blocking SameSuite framebuffer fixtures, cancel readback, live source ROM/SRAM bank and destination `VBK` mapping between HDMA blocks, visible-HBlank line gating, LCD-off one-block gating, HBlank exit/seam behavior, double-speed LCD-domain block timing, and the split between the last copied byte, CPU-stall release, and `HDMA5`/endpoint publication
+- CGB GDMA/HDMA tests covering blocking SameSuite framebuffer fixtures, cancel readback, live source ROM/SRAM bank and destination `VBK` mapping between HDMA blocks, visible-HBlank line gating, LCD-off one-block gating, HBlank exit/seam behavior, double-speed block timing, the bus grant at the end of an opcode fetch, `HALT` and speed-switch holds, destination wrap and overflow, and undriven sources
 - source-bus-aware CPU-access tests during active DMG OAM DMA
 - transfer-progress and completion-order tests
 - tests that DMA-visible blocking for a T-cycle matches the DMA state produced by that same cycle's scheduler step
@@ -235,7 +248,7 @@ Do not flatten DMA into a generic `memcpy_async(src, dst, len)` helper. OAM DMA,
 ## Implementation notes for this repo
 
 - Model transfer progress explicitly.
-- Keep DMG OAM DMA and future CGB HDMA conceptually separated.
+- Keep OAM DMA and CGB VRAM DMA conceptually separated.
 - Prefer designs where DMA consumes bus activity over time so CPU-visible restrictions arise naturally from arbitration rather than a one-shot special case.
 - Keep bus arbitration centralized: DMA should request transfer work, while the bus should expose the resulting blocked-access semantics.
 - Keep the first-byte start-up seam explicit in the DMA-owned progress model rather than burying it in bus code or by inflating the overall burst duration.

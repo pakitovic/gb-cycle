@@ -18,6 +18,7 @@ impl CpuCore {
             halt_idle_t_cycle: 0,
             halt_bug_window_t_cycles: 0,
             late_halt_bug_fetch: false,
+            prefetched_opcode: None,
             last_bus_activity: None,
             last_address_event: None,
             stop_div_reset_requested: false,
@@ -84,6 +85,7 @@ impl CpuCore {
         self.execution_state = CpuExecutionState::fetch_opcode();
         self.ime_state = ImeState::Disabled;
         self.halt_control = HaltControlState::Idle;
+        self.prefetched_opcode = None;
         self.clear_in_flight_instruction_state();
         self.last_bus_activity = None;
         self.last_address_event = None;

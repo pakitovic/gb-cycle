@@ -10,7 +10,7 @@ use crate::bus::{
 use crate::cartridge::CartridgeSlot;
 use crate::cpu::{CpuBusOperation, CpuCore, CpuExecutionState, CpuExternalOperation};
 use crate::debugger::{TraceLevel, TraceSink, TraceSubsystem, Tracer};
-use crate::dma::{DmaController, VramDmaRuntimeContext};
+use crate::dma::{DmaController, DmaCpuClock, VramDmaBurstStart, VramDmaHBlankWindow};
 use crate::external_port::{ExternalPort, ExternalPortAttachmentKind};
 use crate::interrupts::InterruptController;
 use crate::joypad::Joypad;
@@ -192,6 +192,7 @@ fn cpu_write_arbitration_state(
 }
 
 #[inline]
+#[expect(clippy::too_many_arguments)]
 fn finalize_cpu_micro_operation(
     cpu: &mut CpuCore,
     bus: &mut Bus,
@@ -199,6 +200,7 @@ fn finalize_cpu_micro_operation(
     ppu: &mut Ppu,
     timer: &mut Timer,
     speed: &mut SpeedController,
+    dma: &mut DmaController,
     arbitration_state: &BusArbitrationState,
 ) {
     if let Some(event) = cpu.last_address_event() {
@@ -224,10 +226,32 @@ fn finalize_cpu_micro_operation(
         apu.on_speed_switch(selected_speed);
         if pauses_cpu {
             cpu.set_speed_switch_pause(selected_speed.speed_switch_pause_t_cycles());
+            pause_vram_dma_for_speed_switch(cpu, dma, selected_speed);
         }
     } else if stop_div_reset {
         apply_stop_div_reset(apu, timer, speed.current_speed());
     }
+}
+
+/// Gambatte `hdma_transition_speedchange_*` measures both directions. A pending request makes the CPU execute the `STOP` padding byte after the pause. A switch to double speed still runs the block, inside the pause. A switch to normal speed holds it until the pause ends.
+fn pause_vram_dma_for_speed_switch(
+    cpu: &mut CpuCore,
+    dma: &mut DmaController,
+    selected_speed: CgbSpeedMode,
+) {
+    if !dma.vram_dma_engaged() {
+        return;
+    }
+    if !dma.vram_dma_requested() {
+        dma.enter_cpu_sleep();
+        return;
+    }
+    let holds_request = selected_speed == CgbSpeedMode::Normal;
+    cpu.prefetch_stop_padding_byte(holds_request);
+    if !holds_request {
+        dma.begin_vram_dma_burst(selected_speed, None, VramDmaBurstStart::SpeedSwitchPause);
+    }
+    dma.enter_cpu_sleep();
 }
 
 pub(super) fn cpu_write_targets_ppu_mmio(bus: &Bus, address: u16) -> bool {
@@ -328,6 +352,16 @@ struct MachinePhaseRunner<'a> {
     cached_cpu_bus_arbitration_states: Option<CpuBusArbitrationStates>,
 }
 
+/// What DMA does on one T-cycle. The writes land after the PPU ticks.
+struct DmaStep {
+    bus_state: DmaBusState,
+    oam_active: bool,
+    oam_write: Option<PpuDmaOamConflict>,
+    oam_arbitration_state: BusArbitrationState,
+    vram_write: Option<(u16, u8)>,
+    vram_arbitration_state: BusArbitrationState,
+}
+
 #[derive(Debug, Clone, Copy)]
 struct CpuBusArbitrationStates {
     pre_cpu: BusArbitrationState,
@@ -336,6 +370,8 @@ struct CpuBusArbitrationStates {
 }
 
 impl MachinePhaseRunner<'_> {
+    // Every T-cycle runs this once per phase, and an outlined call costs about 8% more instructions.
+    #[inline(always)]
     fn step_phase<S, O>(
         &mut self,
         context: &mut CycleContext,
@@ -467,95 +503,34 @@ impl MachinePhaseRunner<'_> {
                     .tick_t_cycle_for_speed(context, self.speed.current_speed());
             });
 
-            let dma_requires_tick = self.dma.requires_t_cycle_tick();
-            let (dma_bus_state, dma_arbitration_state, dma_transfer_work, dma_transfer_byte) =
-                if dma_requires_tick {
-                    let boot_bus_state = self.boot.bus_state();
-                    let ppu_owner_bus_state_before = self.ppu.owner_bus_state();
-                    let dma_transfer_work =
-                        observe_machine_step_region(observer, MachineStepRegion::Dma, || {
-                            self.dma.tick_t_cycle_with_vram_dma_context(
-                                context,
-                                VramDmaRuntimeContext::new_for_speed_at_dot(
-                                    ppu_owner_bus_state_before,
-                                    self.ppu.ly(),
-                                    self.ppu.line_dot(),
-                                    self.ppu.mode0_start_dot(),
-                                    self.cpu.execution_state() == CpuExecutionState::Halted,
-                                    self.speed.current_speed(),
-                                )
-                                .with_cpu_speed_switch_paused(self.cpu.speed_switch_pause_active()),
-                            )
-                        });
-                    let dma_bus_state = self.dma.bus_state();
-                    let dma_arbitration_state = BusArbitrationState::default()
-                        .with_boot_rom(boot_bus_state)
-                        .with_ppu(ppu_owner_bus_state_before)
-                        .with_dma(dma_bus_state);
-                    let dma_transfer_byte =
-                        observe_machine_step_region(observer, MachineStepRegion::Dma, || {
-                            dma_transfer_work.map(|transfer_work| {
-                                transfer_work
-                                    .source_read_value_override()
-                                    .unwrap_or_else(|| {
-                                        self.bus.read_with_t_cycle_context(
-                                            transfer_work.source_address(),
-                                            BusRequester::Dma,
-                                            &dma_arbitration_state,
-                                            context.t_cycle(),
-                                            Some(&mut self.cartridge),
-                                            BusIoReadView {
-                                                apu: Some(self.apu),
-                                                timer: Some(self.timer),
-                                                serial: Some(self.serial),
-                                                dma: Some(self.dma),
-                                                boot: Some(self.boot),
-                                                interrupts: Some(self.interrupts),
-                                                interrupt_flag_pending_mask: 0,
-                                                joypad: Some(self.joypad),
-                                                ppu: Some(self.ppu),
-                                                speed: Some(self.speed),
-                                                ppu_cpu_visible_read: false,
-                                            },
-                                        )
-                                    })
-                            })
-                        });
-                    (
-                        dma_bus_state,
-                        Some(dma_arbitration_state),
-                        dma_transfer_work,
-                        dma_transfer_byte,
-                    )
-                } else {
-                    (DmaBusState::unrestricted(), None, None, None)
-                };
-            let dma_oam_active = dma_bus_state.active_region() == Some(DmaMemoryRegionImpact::Oam);
-            let dma_oam_conflict = dma_transfer_work
-                .zip(dma_transfer_byte)
-                .and_then(|(transfer_work, value)| {
-                    let destination_address = transfer_work.destination_address();
-                    address_hits_cpu_oam_window(destination_address)
-                        .then_some(PpuDmaOamConflict::new(destination_address, value))
+            let dma_step = self.dma.requires_t_cycle_tick().then(|| {
+                observe_machine_step_region(observer, MachineStepRegion::Dma, || {
+                    self.step_dma_transfers(context)
                 })
-                .or_else(|| {
-                    if !dma_oam_active {
-                        return None;
-                    }
-                    let progress = self.dma.transfer_progress()?;
-                    let completed_bytes = progress.completed_bytes();
-                    if completed_bytes == 0 {
-                        return None;
-                    }
-                    let address = progress
-                        .transfer()
-                        .destination_address_for_byte(completed_bytes - 1);
-                    address_hits_cpu_oam_window(address).then(|| {
-                        let value = self.bus.debug_oam_bytes()
-                            [usize::from(address - CPU_OAM_ADDRESS_START)];
-                        PpuDmaOamConflict::new(address, value)
-                    })
-                });
+            });
+            let dma_bus_state = dma_step
+                .as_ref()
+                .map_or(DmaBusState::unrestricted(), |step| step.bus_state);
+            let dma_oam_active = dma_step.as_ref().is_some_and(|step| step.oam_active);
+            let dma_oam_write = dma_step.as_ref().and_then(|step| step.oam_write);
+            let dma_oam_conflict = dma_oam_write.or_else(|| {
+                if !dma_oam_active {
+                    return None;
+                }
+                let progress = self.dma.transfer_progress()?;
+                let completed_bytes = progress.completed_bytes();
+                if completed_bytes == 0 {
+                    return None;
+                }
+                let address = progress
+                    .transfer()
+                    .destination_address_for_byte(completed_bytes - 1);
+                address_hits_cpu_oam_window(address).then(|| {
+                    let value =
+                        self.bus.debug_oam_bytes()[usize::from(address - CPU_OAM_ADDRESS_START)];
+                    PpuDmaOamConflict::new(address, value)
+                })
+            });
 
             if self
                 .speed
@@ -608,18 +583,11 @@ impl MachinePhaseRunner<'_> {
                 self.serial.tick_idle_t_cycle(divider);
             }
 
-            if let Some((transfer_work, value)) = dma_transfer_work.zip(dma_transfer_byte) {
-                let dma_arbitration_state = dma_arbitration_state
-                    .expect("DMA transfer work should have a matching arbitration state");
+            if let Some(dma_step) = dma_step
+                && (dma_step.oam_write.is_some() || dma_step.vram_write.is_some())
+            {
                 observe_machine_step_region(observer, MachineStepRegion::Dma, || {
-                    self.bus.write_with_context(
-                        transfer_work.destination_address(),
-                        value,
-                        BusRequester::Dma,
-                        &dma_arbitration_state,
-                        None,
-                        BusIoWriteView::default(),
-                    );
+                    self.commit_dma_writes(&dma_step);
                 });
             }
         }
@@ -636,6 +604,215 @@ impl MachinePhaseRunner<'_> {
         tracer.emit_with(TraceSubsystem::Serial, TraceLevel::Trace, || {
             self.serial.scheduler_trace_message(context)
         });
+    }
+
+    /// Advances both DMA units and reads the bytes that they move on this T-cycle.
+    #[inline(never)]
+    fn step_dma_transfers(&mut self, context: &CycleContext) -> DmaStep {
+        let arbitration_state = BusArbitrationState::default()
+            .with_boot_rom(self.boot.bus_state())
+            .with_ppu(self.ppu.owner_bus_state());
+        let cpu_clock = match self.cpu.execution_state() {
+            CpuExecutionState::Halted => DmaCpuClock::Halted,
+            CpuExecutionState::SpeedSwitchPause { .. } => DmaCpuClock::SpeedSwitchPause,
+            _ => DmaCpuClock::Running,
+        };
+        let vram_bus_state = self.dma.bus_state();
+        let work = self.dma.tick_t_cycle_with_cpu_clock(cpu_clock);
+
+        let vram_arbitration_state = arbitration_state.with_dma(vram_bus_state);
+        let vram_byte = work.vram.map(|vram_work| {
+            let value = vram_work.undriven_source_value().unwrap_or_else(|| {
+                self.read_dma_source(context, vram_work.source_address(), &vram_arbitration_state)
+            });
+            self.dma.record_vram_dma_source_byte(vram_work, value);
+            (vram_work, value)
+        });
+
+        let oam_bus_state = self.dma.oam_bus_state();
+        let oam_arbitration_state = arbitration_state.with_dma(oam_bus_state);
+        let oam_write = work.oam.and_then(|oam_work| {
+            // Both units share one source address and one data path, and the VRAM DMA wins.
+            let (address, value) = if let Some((vram_work, value)) = vram_byte {
+                (
+                    CPU_OAM_ADDRESS_START | (vram_work.source_address() & 0x00FF),
+                    value,
+                )
+            } else {
+                let value = oam_work.source_read_value_override().unwrap_or_else(|| {
+                    self.read_dma_source(context, oam_work.source_address(), &oam_arbitration_state)
+                });
+                (oam_work.destination_address(), value)
+            };
+            address_hits_cpu_oam_window(address).then(|| PpuDmaOamConflict::new(address, value))
+        });
+
+        DmaStep {
+            bus_state: self.dma.bus_state(),
+            oam_active: oam_bus_state.active_region() == Some(DmaMemoryRegionImpact::Oam),
+            oam_write,
+            oam_arbitration_state,
+            vram_write: vram_byte
+                .map(|(vram_work, value)| (vram_work.destination_address(), value)),
+            vram_arbitration_state,
+        }
+    }
+
+    fn read_dma_source(
+        &mut self,
+        context: &CycleContext,
+        address: u16,
+        arbitration_state: &BusArbitrationState,
+    ) -> u8 {
+        self.bus.read_with_t_cycle_context(
+            address,
+            BusRequester::Dma,
+            arbitration_state,
+            context.t_cycle(),
+            Some(&mut *self.cartridge),
+            BusIoReadView {
+                apu: Some(&*self.apu),
+                timer: Some(&*self.timer),
+                serial: Some(&*self.serial),
+                dma: Some(&*self.dma),
+                boot: Some(&*self.boot),
+                interrupts: Some(&*self.interrupts),
+                interrupt_flag_pending_mask: 0,
+                joypad: Some(&*self.joypad),
+                ppu: Some(&*self.ppu),
+                speed: Some(&*self.speed),
+                ppu_cpu_visible_read: false,
+            },
+        )
+    }
+
+    #[inline(never)]
+    fn commit_dma_writes(&mut self, step: &DmaStep) {
+        let writes = [
+            (step.vram_write, &step.vram_arbitration_state),
+            (
+                step.oam_write.map(|write| (write.address(), write.value())),
+                &step.oam_arbitration_state,
+            ),
+        ];
+        for (write, arbitration_state) in writes {
+            if let Some((address, value)) = write {
+                self.bus.write_with_context(
+                    address,
+                    value,
+                    BusRequester::Dma,
+                    arbitration_state,
+                    None,
+                    BusIoWriteView::default(),
+                );
+            }
+        }
+    }
+
+    /// Follows the HBlank periods and hands the bus to a requested VRAM DMA when the CPU can give it up. Returns whether the CPU loses this T-cycle.
+    #[inline(never)]
+    fn step_vram_dma_request(
+        &mut self,
+        context: &CycleContext,
+        arbitration_states: CpuBusArbitrationStates,
+    ) -> bool {
+        self.dma.observe_hblank_window(VramDmaHBlankWindow::at_dot(
+            self.ppu.owner_bus_state(),
+            self.ppu.ly(),
+            self.ppu.line_dot(),
+            self.ppu.mode0_start_dot(),
+            self.speed.current_speed(),
+        ));
+        if self.dma.vram_dma_burst_active() {
+            return self.dma.cpu_stall_active();
+        }
+
+        if self.cpu.ends_halt_opcode_read() && self.dma.vram_dma_requested() {
+            self.prefetch_cpu_opcode(context, arbitration_states);
+            return false;
+        }
+        if !self.cpu.yields_bus_to_vram_dma() {
+            return false;
+        }
+        if self.dma.cpu_sleep_tracked() {
+            self.dma.leave_cpu_sleep();
+        }
+        if !self.dma.vram_dma_requested() {
+            return false;
+        }
+
+        let fetched_rom_byte = self
+            .prefetch_cpu_opcode(context, arbitration_states)
+            .filter(|&(address, _)| address < 0x8000)
+            .map(|(_, opcode)| opcode);
+        self.dma.begin_vram_dma_burst(
+            self.speed.current_speed(),
+            fetched_rom_byte,
+            VramDmaBurstStart::OpcodeFetch,
+        );
+        true
+    }
+
+    /// Reads the next opcode ahead of its execution. Returns the address and the value of the read, if the CPU fetches on this M-cycle.
+    fn prefetch_cpu_opcode(
+        &mut self,
+        context: &CycleContext,
+        arbitration_states: CpuBusArbitrationStates,
+    ) -> Option<(u16, u8)> {
+        let address = self.cpu.prefetch_address()?;
+        let arbitration_state = cpu_read_arbitration_state(address, arbitration_states, self.ppu);
+        let interrupt_flag_pending_mask =
+            cpu_interrupt_mask_for_if_read(address, context, self.ppu, self.joypad);
+        let opcode = self.bus.read_with_t_cycle_context(
+            address,
+            BusRequester::Cpu,
+            &arbitration_state,
+            context.t_cycle(),
+            Some(&mut *self.cartridge),
+            BusIoReadView {
+                apu: Some(&*self.apu),
+                timer: Some(&*self.timer),
+                serial: Some(&*self.serial),
+                dma: Some(&*self.dma),
+                boot: Some(&*self.boot),
+                interrupts: Some(&*self.interrupts),
+                interrupt_flag_pending_mask,
+                joypad: Some(&*self.joypad),
+                ppu: Some(&*self.ppu),
+                speed: Some(&*self.speed),
+                ppu_cpu_visible_read: true,
+            },
+        );
+        self.cpu.store_prefetched_opcode(opcode);
+        Some((address, opcode))
+    }
+
+    /// A request that `HALT` or a speed switch held back runs as soon as the CPU clock is back, because the CPU already read its next opcode.
+    fn start_held_vram_dma_on_wake(&mut self) {
+        if self.dma.cpu_sleep_holds_request()
+            && !matches!(
+                self.cpu.execution_state(),
+                CpuExecutionState::Halted | CpuExecutionState::SpeedSwitchPause { .. }
+            )
+        {
+            self.dma.leave_cpu_sleep();
+            self.dma.begin_vram_dma_burst(
+                self.speed.current_speed(),
+                None,
+                VramDmaBurstStart::HeldSinceSleep,
+            );
+        }
+    }
+
+    fn track_vram_dma_halt_entry(&mut self) {
+        if self.dma.cpu_sleep_tracked() || self.dma.vram_dma_burst_active() {
+            return;
+        }
+        if self.cpu.halt_sleep_started() {
+            self.dma.enter_cpu_sleep();
+        } else if self.cpu.execution_state() != CpuExecutionState::Halted {
+            self.cpu.discard_halt_opcode();
+        }
     }
 
     fn tick_ppu_video_domain<O>(
@@ -759,7 +936,9 @@ impl MachinePhaseRunner<'_> {
         let arbitration_states = self.cpu_bus_arbitration_states();
         let stop_active_before = self.cpu_stop_active();
         observe_machine_step_region(observer, MachineStepRegion::Cpu, || {
-            if self.dma.cpu_stall_active() {
+            if self.dma.vram_dma_engaged()
+                && self.step_vram_dma_request(context, arbitration_states)
+            {
                 self.cpu.tick_dma_stall_t_cycle();
                 return;
             }
@@ -919,8 +1098,10 @@ impl MachinePhaseRunner<'_> {
                 ppu,
                 timer,
                 speed,
+                dma,
                 &arbitration_states.pre_cpu,
             );
+            self.start_held_vram_dma_on_wake();
         });
 
         let stop_active_after = self.cpu_stop_active();
@@ -1033,7 +1214,8 @@ impl MachinePhaseRunner<'_> {
     {
         let stop_active_before = self.cpu_stop_active();
         observe_machine_step_region(observer, MachineStepRegion::Cpu, || {
-            if self.dma.cpu_stall_active() {
+            // The CPU samples interrupts again on the T-cycle before it gets the bus back.
+            if self.dma.cpu_stall_active() && !self.dma.cpu_stall_ends_next_t_cycle() {
                 self.cpu.tick_dma_stall_t_cycle();
                 return;
             }
@@ -1057,6 +1239,10 @@ impl MachinePhaseRunner<'_> {
                     || ppu.dmg_mode2_oam_halt_wake_deferred()
                     || ppu.dmg_mode2_vblank_entry_halt_wake_deferred());
             cpu.evaluate_wake_and_interrupts(interrupts, joypad, halt_wake_deferred);
+            if self.dma.vram_dma_engaged() {
+                self.track_vram_dma_halt_entry();
+                self.start_held_vram_dma_on_wake();
+            }
         });
 
         let stop_active_after = self.cpu_stop_active();

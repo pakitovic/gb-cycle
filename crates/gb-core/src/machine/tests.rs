@@ -1466,9 +1466,9 @@ fn cgb_gdma_copies_wram_to_vram_and_stalls_cpu_until_complete() {
     );
     machine
         .load_cartridge(build_cgb_native_test_rom(&[
-            0x00, // NOP
-            0x00, // NOP
-            0x00, // NOP
+            0x04, // INC B
+            0x04, // INC B
+            0x04, // INC B
         ]))
         .expect("CGB native test ROM should load");
     machine.write_bus(0xFF40, 0x00);
@@ -1482,14 +1482,15 @@ fn cgb_gdma_copies_wram_to_vram_and_stalls_cpu_until_complete() {
     machine.write_bus(0xFF52, 0x20);
     machine.write_bus(0xFF53, 0x08);
     machine.write_bus(0xFF54, 0x00);
-    let pc_before_gdma = machine.cpu().registers().pc;
+    let before_gdma = machine.cpu().registers();
     machine.write_bus(0xFF55, 0x01);
 
     step_t_cycles(&mut machine, 16);
+    assert!(machine.dma().cpu_stall_active());
     assert_eq!(
-        machine.cpu().registers().pc,
-        pc_before_gdma,
-        "GDMA must stall CPU execution while the burst is active"
+        (machine.cpu().registers().pc, machine.cpu().registers().b),
+        (before_gdma.pc + 1, before_gdma.b),
+        "the burst starts after the opcode fetch and before that opcode executes"
     );
 
     step_until(&mut machine, 128, "GDMA completion", |machine| {
@@ -1500,7 +1501,109 @@ fn cgb_gdma_copies_wram_to_vram_and_stalls_cpu_until_complete() {
     let vram = machine.debug_vram_bytes();
     let expected: Vec<_> = (0x80u8..0xA0).collect();
     assert_eq!(&vram[0x0800..0x0820], expected.as_slice());
-    assert_ne!(machine.cpu().registers().pc, pc_before_gdma);
+    assert_ne!(machine.cpu().registers().b, before_gdma.b);
+}
+
+/// Requests a one-block GDMA to `8800` from the seeded page `C0`.
+fn request_gdma_block(machine: &mut Machine) {
+    machine.write_bus(0xFF51, 0xC0);
+    machine.write_bus(0xFF52, 0x00);
+    machine.write_bus(0xFF53, 0x08);
+    machine.write_bus(0xFF54, 0x00);
+    machine.write_bus(0xFF55, 0x00);
+}
+
+fn cgb_gdma_test_machine(program: &[u8]) -> Machine {
+    let mut machine = Machine::new(
+        MachineConfig::new(ConsoleModel::GameBoyColor).with_startup_mode(StartupMode::SkipBoot),
+    );
+    machine
+        .load_cartridge(build_cgb_native_test_rom(program))
+        .expect("CGB native test ROM should load");
+    machine.write_bus(0xFF40, 0x00);
+    seed_dma_source_page(&mut machine, 0xC0, 0x35);
+    for offset in 0..0x10u16 {
+        machine.write_bus(0x8800 + offset, 0x00);
+    }
+    machine
+}
+
+fn seeded_vram_block() -> Vec<u8> {
+    (0..0x10).map(|index| dma_seed_value(0x35, index)).collect()
+}
+
+#[test]
+fn cgb_halt_holds_a_requested_gdma_and_runs_the_next_opcode_twice_after_it() {
+    let mut machine = cgb_gdma_test_machine(&[
+        0x76, // HALT
+        0x04, // INC B
+        0x18, 0xFE, // JR -2
+    ]);
+    machine.write_bus(0xFFFF, 0x04);
+    machine.write_bus(0xFF0F, 0x00);
+    step_until(&mut machine, 64, "HALT", |machine| {
+        machine.cpu().execution_state() == CpuExecutionState::Halted
+    });
+    request_gdma_block(&mut machine);
+    let b_before = machine.cpu().registers().b;
+
+    step_t_cycles(&mut machine, 200);
+    assert_eq!(&machine.debug_vram_bytes()[0x0800..0x0810], &[0; 0x10]);
+
+    machine.write_bus(0xFF0F, 0x04);
+    step_until(&mut machine, 64, "held GDMA", |machine| {
+        machine.debug_vram_bytes()[0x0801] != 0
+    });
+    assert_eq!(machine.cpu().registers().b, b_before);
+    step_t_cycles(&mut machine, 32);
+
+    assert_eq!(
+        &machine.debug_vram_bytes()[0x0800..0x0810],
+        seeded_vram_block().as_slice()
+    );
+    assert_eq!(machine.cpu().registers().b, b_before.wrapping_add(2));
+}
+
+#[test]
+fn cgb_speed_switch_with_a_requested_gdma_executes_the_stop_padding_byte() {
+    for (speed_mode, copies_in_pause) in
+        [(CgbSpeedMode::Normal, true), (CgbSpeedMode::Double, false)]
+    {
+        let mut machine = cgb_gdma_test_machine(&[
+            0x10, 0x04, // STOP with INC B as its padding byte
+            0x18, 0xFE, // JR -2
+        ]);
+        force_cgb_speed_mode(&mut machine, speed_mode);
+        machine.write_bus(0xFFFF, 0x00);
+        machine.write_bus(0xFF4D, 0x01);
+        let stop_address = machine.cpu().registers().pc;
+        step_until(&mut machine, 64, "STOP fetch", |machine| {
+            machine.cpu().registers().pc == stop_address + 1
+        });
+        request_gdma_block(&mut machine);
+        let b_before = machine.cpu().registers().b;
+
+        step_until(&mut machine, 64, "speed-switch pause", |machine| {
+            machine.cpu().speed_switch_pause_active()
+        });
+        step_t_cycles(&mut machine, 200);
+        assert!(machine.cpu().speed_switch_pause_active());
+        assert_eq!(
+            machine.debug_vram_bytes()[0x080F] != 0,
+            copies_in_pause,
+            "{speed_mode:?}"
+        );
+
+        // A pending interrupt ends the pause early.
+        machine.write_bus(0xFFFF, 0x04);
+        machine.write_bus(0xFF0F, 0x04);
+        step_t_cycles(&mut machine, 100);
+        assert_eq!(
+            &machine.debug_vram_bytes()[0x0800..0x0810],
+            seeded_vram_block().as_slice()
+        );
+        assert_eq!(machine.cpu().registers().b, b_before.wrapping_add(1));
+    }
 }
 
 #[test]
@@ -1794,12 +1897,12 @@ fn cgb_hdma_uses_live_destination_vbk_between_blocks() {
 }
 
 #[test]
-fn cgb_vram_dma_from_vram_source_copies_the_explicit_garbage_value() {
+fn cgb_vram_dma_from_vram_source_copies_the_last_rom_byte_and_then_open_bus() {
     let mut machine = Machine::new(
         MachineConfig::new(ConsoleModel::GameBoyColor).with_startup_mode(StartupMode::SkipBoot),
     );
     machine
-        .load_cartridge(build_cgb_native_test_rom(&[0x00]))
+        .load_cartridge(build_cgb_native_test_rom(&[0x3C]))
         .expect("CGB native test ROM should load");
     machine.write_bus(0xFF40, 0x00);
 
@@ -1817,7 +1920,9 @@ fn cgb_vram_dma_from_vram_source_copies_the_explicit_garbage_value() {
         machine.dma().read_hdma5() == 0xFF
     });
 
-    assert_eq!(&machine.debug_vram_bytes()[0x0820..0x0830], &[0xFF; 0x10]);
+    let mut expected = [0xFF; 0x10];
+    expected[..2].fill(0x3C); // The opcode that the CPU fetched before the burst.
+    assert_eq!(&machine.debug_vram_bytes()[0x0820..0x0830], &expected);
 }
 
 #[test]
@@ -1900,37 +2005,29 @@ fn cgb_double_speed_does_not_shorten_hdma_block_timing() {
     machine.write_bus(0xFF54, 0x40);
     machine.write_bus(0xFF55, 0x80);
 
+    step_until(&mut machine, 16, "HDMA block start", |machine| {
+        machine.dma().cpu_stall_active()
+    });
     step_t_cycles(&mut machine, 32);
-    assert_eq!(machine.dma().read_hdma5(), 0x00);
-    assert!(machine.dma().cpu_stall_active());
     let first_half_expected: Vec<_> = (0xE0u8..0xE8).collect();
     assert_eq!(
-        &machine.debug_vram_bytes()[0x0840..0x0848],
-        first_half_expected.as_slice(),
-        "double-speed HDMA must not copy a full 16-byte LCD-domain block after only 32 fast T-cycles"
+        &machine.debug_vram_bytes()[0x0840..0x0849],
+        [first_half_expected.as_slice(), &[0]].concat(),
+        "a double-speed block must take 64 T-cycles, not 32"
     );
 
     step_t_cycles(&mut machine, 32);
-    assert_eq!(machine.dma().read_hdma5(), 0x00);
-    assert!(machine.dma().cpu_stall_active());
     let expected: Vec<_> = (0xE0u8..0xF0).collect();
     assert_eq!(
         &machine.debug_vram_bytes()[0x0840..0x0850],
         expected.as_slice()
     );
-    step_t_cycles(&mut machine, 5);
     assert_eq!(machine.dma().read_hdma5(), 0x00);
-    assert!(
-        !machine.dma().cpu_stall_active(),
-        "HDMA should release the CPU before the public HDMA5 completion edge"
-    );
+    assert!(machine.dma().cpu_stall_active());
 
-    step_t_cycles(&mut machine, 7);
+    step_t_cycles(&mut machine, 4);
     assert_eq!(machine.dma().read_hdma5(), 0xFF);
-    assert!(
-        !machine.dma().cpu_stall_active(),
-        "HDMA block timing must stay in the VRAM-DMA domain and publish completion after the final active cycle"
-    );
+    assert!(!machine.dma().cpu_stall_active());
 }
 
 #[test]

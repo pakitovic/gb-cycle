@@ -69,8 +69,8 @@ pub use debugger::{
 pub use dma::{
     DmaAdvanceCondition, DmaController, DmaCpuImpactPolicy, DmaSnapshot, DmaStartupState,
     DmaStatus, DmaTransfer, DmaTransferFamily, DmaTransferKind, DmaTransferLifecycle,
-    DmaTransferProgress, DmaTransferState, DmaTransferStatusView, DmaTransferTiming, VramDmaMode,
-    VramDmaRegisters, VramDmaState, VramDmaTransfer,
+    DmaTransferProgress, DmaTransferState, DmaTransferStatusView, DmaTransferTiming,
+    VramDmaRegisters, VramDmaState,
 };
 pub use external_port::{
     ExternalPort, ExternalPortAttachmentKind, ExternalPortAttachmentSnapshot,

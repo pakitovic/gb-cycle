@@ -104,7 +104,7 @@ impl CpuCore {
 
     fn advance_speed_switch_pause(&mut self, remaining_t_cycles: u32) {
         if remaining_t_cycles <= 1 {
-            self.execution_state = CpuExecutionState::fetch_opcode();
+            self.execution_state = self.first_fetch_after_sleep(0);
         } else {
             self.execution_state = CpuExecutionState::SpeedSwitchPause {
                 remaining_t_cycles: remaining_t_cycles - 1,
@@ -113,7 +113,10 @@ impl CpuCore {
     }
 
     fn complete_fetch_opcode(&mut self, bus_operation: &mut CpuExternalCallback<'_>) {
-        let opcode = self.read_opcode_u8(bus_operation);
+        let opcode = match self.prefetched_opcode.take() {
+            Some(prefetched) => prefetched.opcode,
+            None => self.read_opcode_u8(bus_operation),
+        };
         self.in_flight.opcode = Some(opcode);
 
         // STOP can collapse into a one-byte NOP-like path directly on the fetch
@@ -355,8 +358,10 @@ impl CpuCore {
         self.execution_state = CpuExecutionState::ZombieStopped;
     }
 
-    pub(super) fn enter_speed_switch_pause_state(&mut self) {
+    /// `STOP` leaves its padding byte in the operand latch, because a VRAM DMA request turns that byte into the next opcode.
+    pub(super) fn enter_speed_switch_pause_state(&mut self, padding_byte: u8) {
         self.clear_in_flight_instruction_state();
+        self.in_flight.operand8_latch = padding_byte;
         self.advance_delayed_ime_enable();
         self.execution_state = CpuExecutionState::SpeedSwitchPause {
             remaining_t_cycles: CGB_SPEED_SWITCH_PAUSE_T_CYCLES,

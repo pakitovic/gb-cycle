@@ -126,9 +126,8 @@ impl CpuCore {
             }
 
             // The idle M-cycle that observes the request becomes the first fetch or service M-cycle, so its elapsed T-cycles carry over.
-            let t_cycle = self.halt_idle_t_cycle;
-            self.execution_state = CpuExecutionState::FetchOpcode { t_cycle };
-            if self.ime() {
+            self.execution_state = self.first_fetch_after_sleep(self.halt_idle_t_cycle);
+            if self.ime() && self.can_accept_interrupt() {
                 self.accept_pending_interrupt(interrupts);
             }
             return;
@@ -204,6 +203,9 @@ impl CpuCore {
 
     fn begin_interrupt_service(&mut self, source: InterruptSource) {
         let t_cycle = self.discarded_fetch_t_cycle();
+        if self.prefetched_opcode.take().is_some() {
+            self.registers.pc = self.registers.pc.wrapping_sub(1);
+        }
         self.set_ime_disabled();
         self.cancel_delayed_ime_enable();
         self.clear_in_flight_instruction_state();
@@ -354,6 +356,7 @@ impl CpuCore {
     fn can_accept_interrupt(&self) -> bool {
         matches!(self.execution_state, CpuExecutionState::FetchOpcode { .. })
             && self.in_flight.opcode.is_none()
+            && !self.has_committed_opcode()
     }
 
     fn accept_pending_interrupt(&mut self, interrupts: &mut InterruptController) {
