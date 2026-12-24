@@ -137,7 +137,7 @@ fn stat_line_blocks_new_requests_while_an_enabled_source_keeps_it_high() {
 }
 
 #[test]
-fn dmg_mode2_enable_requests_lcd_stat_at_line144_pretrigger_only() {
+fn dmg_mode2_enable_requests_lcd_stat_once_before_line144() {
     let mut ppu = PpuTestRig::dmg();
 
     ppu.apply_startup_state(PpuStartupState {
@@ -153,7 +153,7 @@ fn dmg_mode2_enable_requests_lcd_stat_at_line144_pretrigger_only() {
         obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
     });
     ppu.line_dot = DOTS_PER_SCANLINE - 5;
-    ppu.refresh_stat_irq_line(false);
+    ppu.refresh_stat_irq_line();
     assert!(!ppu.snapshot().stat_irq_line);
     assert!(drain_ppu_interrupts(&mut ppu).is_empty());
 
@@ -172,7 +172,7 @@ fn dmg_mode2_enable_requests_lcd_stat_at_line144_pretrigger_only() {
 
     assert_eq!(ppu.snapshot().ly, 143);
     assert_eq!(ppu.snapshot().line_dot, DOTS_PER_SCANLINE - 3);
-    assert!(!ppu.snapshot().stat_irq_line);
+    assert!(ppu.snapshot().stat_irq_line);
     assert!(drain_ppu_interrupts(&mut ppu).is_empty());
 
     for _ in 0..3 {
@@ -190,7 +190,7 @@ fn dmg_mode2_enable_requests_lcd_stat_at_line144_pretrigger_only() {
 }
 
 #[test]
-fn cgb_compat_mode2_enable_requests_lcd_stat_at_line144_pretrigger_only() {
+fn cgb_compat_mode2_enable_requests_lcd_stat_once_before_line144() {
     let mut ppu = PpuTestRig::with_model(ConsoleModel::GameBoyColor);
     ppu.apply_operating_mode_state(OperatingMode::GbCompatible);
 
@@ -207,7 +207,7 @@ fn cgb_compat_mode2_enable_requests_lcd_stat_at_line144_pretrigger_only() {
         obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
     });
     ppu.line_dot = DOTS_PER_SCANLINE - 5;
-    ppu.refresh_stat_irq_line(false);
+    ppu.refresh_stat_irq_line();
     assert!(!ppu.snapshot().stat_irq_line);
     assert!(drain_ppu_interrupts(&mut ppu).is_empty());
 
@@ -223,7 +223,7 @@ fn cgb_compat_mode2_enable_requests_lcd_stat_at_line144_pretrigger_only() {
 
     assert_eq!(ppu.snapshot().ly, 143);
     assert_eq!(ppu.snapshot().line_dot, DOTS_PER_SCANLINE - 3);
-    assert!(!ppu.snapshot().stat_irq_line);
+    assert!(ppu.snapshot().stat_irq_line);
     assert_eq!(
         drain_ppu_interrupts(&mut ppu),
         vec![InterruptSource::LcdStat],
@@ -265,7 +265,7 @@ fn mode2_enable_alone_does_not_hold_stat_high_past_vblank_entry() {
         obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
     });
     ppu.line_dot = 8;
-    ppu.refresh_stat_irq_line(false);
+    ppu.refresh_stat_irq_line();
     assert!(!ppu.snapshot().stat_irq_line);
     assert!(drain_ppu_interrupts(&mut ppu).is_empty());
 }
@@ -290,7 +290,7 @@ fn stat_write_quirk_requests_in_mode1_mode2_and_coincidence_but_not_plain_mode3(
 
     mode2.write_register(0xFF41, 0x00);
 
-    assert!(mode2.snapshot().stat_irq_line);
+    assert!(!mode2.snapshot().stat_irq_line);
     assert_eq!(
         drain_ppu_interrupts(&mut mode2),
         vec![InterruptSource::LcdStat]
@@ -315,7 +315,7 @@ fn stat_write_quirk_requests_in_mode1_mode2_and_coincidence_but_not_plain_mode3(
 
     mode1.write_register(0xFF41, 0x00);
 
-    assert!(mode1.snapshot().stat_irq_line);
+    assert!(!mode1.snapshot().stat_irq_line);
     assert_eq!(
         drain_ppu_interrupts(&mut mode1),
         vec![InterruptSource::LcdStat]
@@ -362,7 +362,7 @@ fn stat_write_quirk_requests_in_mode1_mode2_and_coincidence_but_not_plain_mode3(
 
     coincidence.write_register(0xFF41, 0x00);
 
-    assert!(coincidence.snapshot().stat_irq_line);
+    assert!(!coincidence.snapshot().stat_irq_line);
     assert_eq!(
         drain_ppu_interrupts(&mut coincidence),
         vec![InterruptSource::LcdStat]
@@ -393,7 +393,7 @@ fn dmg_stat_write_quirk_requests_for_nonzero_enable_writes_in_vblank() {
 
     ppu.write_register(0xFF41, STAT_LYC_INTERRUPT_ENABLE_BIT);
 
-    assert!(ppu.snapshot().stat_irq_line);
+    assert!(!ppu.snapshot().stat_irq_line);
     assert_eq!(
         drain_ppu_interrupts(&mut ppu),
         vec![InterruptSource::LcdStat]
@@ -430,7 +430,7 @@ fn dmg_lcd_restart_nonzero_stat_write_does_not_spuriously_request_before_lyc1() 
 
     ppu.ly = 1;
     ppu.line_dot = 1;
-    ppu.refresh_stat_irq_line(false);
+    ppu.refresh_stat_irq_line();
 
     assert!(ppu.snapshot().lyc_coincidence);
     assert!(ppu.snapshot().stat_irq_line);
@@ -469,7 +469,7 @@ fn dmg_vblank_stat_write_quirk_keeps_the_line153_lyc0_source() {
     ppu.stat_state.irq_line = false;
     ppu.ly = TOTAL_SCANLINES - 1;
     ppu.line_dot = LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT;
-    ppu.refresh_stat_irq_line(false);
+    ppu.refresh_stat_irq_line();
 
     assert!(ppu.snapshot().stat_irq_line);
     assert_eq!(
@@ -581,7 +581,7 @@ fn dmg_stat_write_quirk_uses_explicit_line_dot_windows() {
 
     hblank_quirk.write_register(0xFF41, 0x00);
 
-    assert!(hblank_quirk.snapshot().stat_irq_line);
+    assert!(!hblank_quirk.snapshot().stat_irq_line);
     assert_eq!(
         drain_ppu_interrupts(&mut hblank_quirk),
         vec![InterruptSource::LcdStat]
@@ -596,7 +596,7 @@ fn dmg_stat_write_quirk_uses_explicit_line_dot_windows() {
 
     oam_start.write_register(0xFF41, 0x00);
 
-    assert!(oam_start.snapshot().stat_irq_line);
+    assert!(!oam_start.snapshot().stat_irq_line);
     assert_eq!(
         drain_ppu_interrupts(&mut oam_start),
         vec![InterruptSource::LcdStat]
@@ -619,15 +619,12 @@ fn dmg_stat_write_quirk_uses_explicit_line_dot_windows() {
     frame_start.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     frame_start.blank_frame_active = false;
     frame_start.startup_mode_latch = None;
-    frame_start.line_dot = 12;
+    frame_start.line_dot = 4;
 
     frame_start.write_register(0xFF41, 0x00);
 
-    assert!(frame_start.snapshot().stat_irq_line);
-    assert_eq!(
-        drain_ppu_interrupts(&mut frame_start),
-        vec![InterruptSource::LcdStat]
-    );
+    assert!(!frame_start.snapshot().stat_irq_line);
+    assert!(drain_ppu_interrupts(&mut frame_start).is_empty());
 }
 
 #[test]
@@ -663,7 +660,7 @@ fn cgb_stat_write_does_not_inherit_the_dmg_spurious_interrupt_quirk() {
 }
 
 #[test]
-fn stat_write_arming_the_current_mode_source_latches_without_requesting_immediately() {
+fn stat_write_during_oam_scan_finds_the_mode2_source_already_low() {
     let mut ppu = PpuTestRig::dmg();
 
     ppu.apply_startup_state(PpuStartupState {
@@ -682,14 +679,14 @@ fn stat_write_arming_the_current_mode_source_latches_without_requesting_immediat
     ppu.blank_frame_active = false;
     ppu.startup_mode_latch = None;
     ppu.line_dot = 24;
-    ppu.refresh_stat_irq_line(false);
+    ppu.refresh_stat_irq_line();
     assert_eq!(ppu.snapshot().mode, PpuAccessMode::OamScan);
     assert!(!ppu.snapshot().stat_irq_line);
     assert!(drain_ppu_interrupts(&mut ppu).is_empty());
 
     ppu.write_register(0xFF41, STAT_MODE2_INTERRUPT_ENABLE_BIT);
 
-    assert!(ppu.snapshot().stat_irq_line);
+    assert!(!ppu.snapshot().stat_irq_line);
     assert!(drain_ppu_interrupts(&mut ppu).is_empty());
 
     ppu.tick_n(u64::from(MODE2_DOTS - 24));

@@ -2442,6 +2442,14 @@ impl WindowState {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct StatIrqLineDotEdge {
+    /// Level that the STAT line has for a CPU write on this dot.
+    pub(super) level_for_write: bool,
+    /// The dot queued a STAT request that such a write can still withdraw.
+    pub(super) request_queued: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct StatState {
     pub(super) irq_line: bool,
@@ -2463,8 +2471,18 @@ pub(super) struct StatState {
     pub(super) boot_power_on_ppu_phase_base_dot: u32,
     #[serde(default)]
     pub(super) line_153_lyc0_stat_irq_pretrigger_pending: bool,
+    /// How the last dot moved the STAT line, for a CPU write that lands on that same dot.
     #[serde(default)]
-    pub(super) dot0_lyc_stat_irq_edge_pending: bool,
+    pub(super) irq_line_dot_edge: Option<StatIrqLineDotEdge>,
+    /// Enables that replace the current ones on the next dot after a normal-speed CGB `STAT` write.
+    #[serde(default)]
+    pub(super) pending_interrupt_enable: Option<u8>,
+    /// Dots left during which the STAT line still sees the coincidence that a CGB-family `LYC` write ended.
+    #[serde(default)]
+    pub(super) lyc_coincidence_hold_dots: u8,
+    /// Dots left until the STAT request of a normal-speed CGB `LYC` write reaches `IF`, or `0` without one.
+    #[serde(default)]
+    pub(super) lyc_write_request_delay_dots: u8,
     #[serde(default)]
     pub(super) lyc_compare_latch: bool,
 }

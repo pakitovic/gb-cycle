@@ -1076,7 +1076,7 @@ impl MachinePhaseRunner<'_> {
                 }
                 CpuExternalOperation::CompleteInterruptAcknowledge { source } => {
                     interrupts.complete_acknowledge(source, context);
-                    ppu.drop_line_153_lyc0_stat_request_on_acknowledge(source);
+                    ppu.drop_early_request_on_acknowledge(source);
                     None
                 }
                 CpuExternalOperation::RequestInterrupt { source } => {

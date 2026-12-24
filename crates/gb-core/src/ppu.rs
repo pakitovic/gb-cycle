@@ -87,13 +87,25 @@ const CGB_LINE_153_LYC153_COMPARE_END_DOT: u16 = 5;
 const CGB_LINE_153_LYC0_COMPARE_START_DOT: u16 = 9;
 const CGB_LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT: u16 = CGB_LINE_153_LYC0_COMPARE_START_DOT - 1;
 const CGB_LINE_END_LYC_COMPARE_BLANK_DOTS: u16 = 3;
+/// A STAT interrupt that a normal-speed CGB `LYC` write causes starts one M-cycle later than one from a `STAT` write (Gambatte `lyc_ff45_trigger_delay_2`).
+const CGB_LYC_WRITE_STAT_REQUEST_DELAY_DOTS: u8 = 4;
+/// The Mode `2` STAT source is a pulse at the line start, not a level for the whole OAM scan (Gambatte `late_ff41_enable_after_m2int`).
+const MODE2_STAT_PULSE_DOTS: u16 = 1;
+/// Double-speed writes land half a dot later, and one on dot `1` still starts a request (Gambatte `m2enable/late_enable_ds_1`). A normal-speed write there does not (`late_enable_lcdoffset3_2`).
+const DOUBLE_SPEED_MODE2_STAT_PULSE_DOTS: u16 = 2;
 const LINE0_VBLANK_WRAP_STAT_READBACK_DELAY_DOTS: u16 = 4;
 const DOUBLE_SPEED_LINE0_VBLANK_WRAP_STAT_READBACK_DELAY_DOTS: u16 = 1;
-/// The Mode `2` STAT source rises one CPU M-cycle before the line starts, which is two dots at double speed. AGE `stat-mode-window-ds` pins the double-speed value.
+/// The DMG-family Mode `2` STAT source rises one CPU M-cycle before the line starts.
 const MODE2_STAT_PRETRIGGER_DOTS: u16 = 4;
-const DOUBLE_SPEED_MODE2_STAT_PRETRIGGER_DOTS: u16 = 2;
+/// AGE `stat-mode-window-ds` pins the CGB lead at double speed. At normal speed a `STAT` write four dots before the line still comes before the rise (Gambatte `m2enable/late_enable_m0disable_1`).
+const CGB_MODE2_STAT_PRETRIGGER_DOTS: u16 = 2;
+/// Dots during which the STAT line keeps the coincidence that a CGB-family `LYC` write ends (Gambatte `lycdisable_ff45_2`, `lycdisable_ff45_scx1_ds_2`).
+const CGB_LYC_COINCIDENCE_HOLD_DOTS: u8 = 4;
+const CGB_DOUBLE_SPEED_LYC_COINCIDENCE_HOLD_DOTS: u8 = 2;
 const DMG_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS: u16 = 4;
 const CGB_COMPAT_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS: u16 = 4;
+/// Gambatte `lyc143_late_m2enable_lycdisable_1` writes `STAT` four dots before VBlank and still sees the source rise, and `ly143_late_m2enable_2` at VBlank does not.
+const CGB_NATIVE_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS: u16 = 2;
 const MODE2_DOTS: u16 = 80;
 const MODE3_BASELINE_DOTS: u16 = 172;
 const MODE3_BG_FETCH_PRIMING_DOTS: u16 = 12;
