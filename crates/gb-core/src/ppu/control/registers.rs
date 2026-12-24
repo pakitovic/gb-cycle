@@ -97,7 +97,7 @@ impl Ppu {
             }
         }
 
-        self.refresh_stat_irq_line(false);
+        self.refresh_stat_irq_line();
     }
 
     pub(in crate::ppu) fn read_stat(&self, source: PpuRegisterReadSource) -> u8 {
@@ -145,38 +145,116 @@ impl Ppu {
             && self.line_dot < LINE0_VBLANK_WRAP_STAT_READBACK_DELAY_DOTS
     }
 
-    pub(in crate::ppu) fn write_stat(&mut self, value: u8) {
-        let previous_enable = std::mem::replace(
-            &mut self.stat_interrupt_enable,
-            value & STAT_WRITABLE_ENABLE_MASK,
-        );
-        // On DMG the Mode `2` source of line `0` rises after the line starts. A write that swaps the `LYC` source for it on the first dot leaves the STAT line low in between, so Mode `2` makes a new edge (Gambatte `lyc0_late_m2enable_lycdisable_2`).
+    pub(in crate::ppu) fn write_stat(&mut self, value: u8, source: PpuRegisterWriteSource) {
+        let mut enable = value & STAT_WRITABLE_ENABLE_MASK;
+        let mode0_rises_next_dot = self.cgb_mode0_stat_source_rises_next_dot();
+        if mode0_rises_next_dot
+            && self.stat_interrupt_enable & STAT_MODE0_INTERRUPT_ENABLE_BIT != 0
+            && !self.runtime.stat_state.irq_line
+        {
+            self.queue_stat_write_request();
+            self.runtime.stat_state.irq_line = true;
+        }
+        if source == PpuRegisterWriteSource::CpuMmioCommit
+            && self.console_model.is_cgb_family()
+            && !self.runtime.stat_state.cpu_double_speed
+            && self.is_lcd_enabled()
+        {
+            enable = self.delay_cgb_stat_interrupt_enable(enable);
+        } else {
+            self.rewind_stat_irq_line_for_write();
+        }
+        self.stat_interrupt_enable = enable;
+
+        if self.stat_write_quirk_active_for_write() {
+            if !self.runtime.stat_state.irq_line {
+                self.queue_stat_write_request();
+            }
+            self.runtime.stat_state.irq_line = true;
+        }
+        // On the DMG family the new enables meet the sources of the previous dot first, so a write that hands the line over to a source that starts on this dot leaves a gap (Gambatte `m1irq_m0disable_2`, `lyc0_m1disable_2`).
         if self.console_model.is_dmg_family()
-            && self.ly == 0
-            && previous_enable & STAT_MODE2_INTERRUPT_ENABLE_BIT == 0
-            && self.stat_interrupt_enable & STAT_LYC_INTERRUPT_ENABLE_BIT == 0
-            && self.mode2_stat_write_irq_source()
+            && self.is_lcd_enabled()
+            && !self.with_previous_dot(|ppu| ppu.ordinary_stat_irq_line())
         {
             self.runtime.stat_state.irq_line = false;
         }
-        if self.cancel_obsolete_line_153_lyc0_stat_irq_pretrigger() {
-            self.runtime.stat_state.irq_line = false;
-        }
-        let quirk_active = self.stat_write_quirk_active_for_write();
-        let ordinary_line = self.ordinary_stat_irq_line();
-        let new_line = ordinary_line || quirk_active;
-        let write_requests_ordinary_edge = ordinary_line
-            && (self.mode0_stat_write_irq_source()
+
+        let line = self.ordinary_stat_irq_line();
+        let requests_edge = line
+            && (!self.is_lcd_enabled()
+                || self.mode0_stat_write_irq_source()
                 || self.mode1_stat_write_irq_source()
                 || self.mode2_stat_write_irq_source()
                 || self.lyc_stat_write_irq_source());
-        if !self.runtime.stat_state.irq_line && (quirk_active || write_requests_ordinary_edge) {
-            self.queue_interrupt_request_with_cpu_if_visibility(
-                InterruptSource::LcdStat,
-                !self.stat_request_hidden_from_same_cycle_cpu_if(),
-            );
+        if !self.runtime.stat_state.irq_line && requests_edge {
+            self.queue_stat_write_request();
         }
-        self.runtime.stat_state.irq_line = new_line;
+        self.runtime.stat_state.irq_line = line
+            || (self.runtime.stat_state.irq_line
+                && mode0_rises_next_dot
+                && enable & STAT_MODE0_INTERRUPT_ENABLE_BIT != 0);
+    }
+
+    /// Leaves `enable` pending until the next dot and returns the enables that apply until then.
+    ///
+    /// At normal speed the CGB family keeps the old enables for a moment, so a source that is switched off still requests an edge that is under way (Gambatte `ff41_disable_2`, `disable_scx3_2`) and one that hands over to another leaves no gap (`lycstatwirq_trigger_ly94_10_40`). Modes `1` and `2` are the exception: they lose an edge that has not been published (`m1irq_disable_1`, `m2enable/disable_1`). New mode enables apply at once, and a new `LYC` enable waits (`lyc_ff41_enable_3`).
+    fn delay_cgb_stat_interrupt_enable(&mut self, enable: u8) -> u8 {
+        const HELD: u8 = STAT_MODE0_INTERRUPT_ENABLE_BIT | STAT_LYC_INTERRUPT_ENABLE_BIT;
+
+        let old = self.stat_interrupt_enable;
+        self.stat_interrupt_enable = (old & HELD) | (enable & !STAT_LYC_INTERRUPT_ENABLE_BIT);
+        if !self.ordinary_stat_irq_line() {
+            self.rewind_stat_irq_line_for_write();
+        }
+        self.runtime.stat_state.irq_line_dot_edge = None;
+        self.runtime.stat_state.pending_interrupt_enable = Some(enable);
+
+        if self.runtime.stat_state.irq_line {
+            self.stat_interrupt_enable | old
+        } else {
+            self.stat_interrupt_enable
+        }
+    }
+
+    fn queue_stat_write_request(&mut self) {
+        self.queue_interrupt_request_with_cpu_if_visibility(
+            InterruptSource::LcdStat,
+            !self.stat_request_hidden_from_same_cycle_cpu_if(),
+        );
+    }
+
+    pub(in crate::ppu) fn write_lyc(&mut self, value: u8) {
+        let had_coincidence = self.is_lcd_enabled() && self.lyc_coincidence_for_irq_line();
+        self.lyc = value;
+        if !self.is_lcd_enabled() {
+            return;
+        }
+
+        if had_coincidence && self.console_model.is_cgb_family() {
+            self.runtime.stat_state.lyc_coincidence_hold_dots =
+                if self.runtime.stat_state.cpu_double_speed {
+                    CGB_DOUBLE_SPEED_LYC_COINCIDENCE_HOLD_DOTS
+                } else {
+                    CGB_LYC_COINCIDENCE_HOLD_DOTS
+                };
+        }
+        if self.console_model.is_cgb_family() {
+            self.runtime.stat_state.irq_line_dot_edge = None;
+        } else {
+            self.rewind_stat_irq_line_for_write();
+        }
+        self.update_lyc_compare_latch();
+        let line = self.ordinary_stat_irq_line();
+        if line && (!self.runtime.stat_state.irq_line || self.stat_line_drops_at_line_start()) {
+            if self.console_model.is_cgb_family() && !self.runtime.stat_state.cpu_double_speed {
+                self.runtime.stat_state.lyc_write_request_delay_dots =
+                    CGB_LYC_WRITE_STAT_REQUEST_DELAY_DOTS;
+            } else {
+                self.queue_stat_write_request();
+            }
+        }
+        self.runtime.stat_state.irq_line = line;
     }
 
     pub(in crate::ppu) fn read_ly(&self, source: PpuRegisterReadSource) -> u8 {

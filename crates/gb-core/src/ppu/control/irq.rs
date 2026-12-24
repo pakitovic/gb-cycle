@@ -121,7 +121,8 @@ impl Ppu {
         }
 
         let coincidence_source = stat_interrupt_enable & STAT_LYC_INTERRUPT_ENABLE_BIT != 0
-            && self.lyc_coincidence_for_irq_line();
+            && (self.lyc_coincidence_for_irq_line()
+                || self.runtime.stat_state.lyc_coincidence_hold_dots != 0);
         let line_153_lyc0_pretrigger_source = self.line_153_lyc0_stat_irq_pretrigger_source();
 
         if !self.is_lcd_enabled() {
@@ -142,9 +143,20 @@ impl Ppu {
         let mode2_pretrigger_source = self.ordinary_mode2_stat_pretrigger_source();
         let mode2_vblank_entry_source = self.mode2_vblank_entry_stat_source();
         let mode_source = match self.current_stat_irq_access_mode() {
-            PpuAccessMode::HBlank => stat_interrupt_enable & STAT_MODE0_INTERRUPT_ENABLE_BIT != 0,
+            PpuAccessMode::HBlank => {
+                stat_interrupt_enable & STAT_MODE0_INTERRUPT_ENABLE_BIT != 0
+                    && !self.mode0_stat_source_ended()
+            }
+            _ if self.cgb_mode1_stat_source_lingers() => {
+                stat_interrupt_enable
+                    & (STAT_MODE1_INTERRUPT_ENABLE_BIT | STAT_MODE2_INTERRUPT_ENABLE_BIT)
+                    != 0
+            }
             PpuAccessMode::VBlank => stat_interrupt_enable & STAT_MODE1_INTERRUPT_ENABLE_BIT != 0,
-            PpuAccessMode::OamScan => stat_interrupt_enable & STAT_MODE2_INTERRUPT_ENABLE_BIT != 0,
+            PpuAccessMode::OamScan => {
+                stat_interrupt_enable & STAT_MODE2_INTERRUPT_ENABLE_BIT != 0
+                    && self.line_dot < self.mode2_stat_pulse_dots()
+            }
             PpuAccessMode::Drawing => false,
         };
 
@@ -154,6 +166,21 @@ impl Ppu {
             || mode0_pretrigger_source
             || mode2_pretrigger_source
             || mode2_vblank_entry_source
+    }
+
+    /// The Mode `0` STAT source ends within the last dot of the line. At normal speed a write on that dot still finds it high (Gambatte `late_enable_lcdoffset1_1`), and at double speed the write comes half a dot later and does not (Gambatte `late_enable_ds_2`, `lycstatwirq_trigger_m0_late_ly44_lyc44_08_40_ds_3`).
+    fn mode0_stat_source_ended(&self) -> bool {
+        self.runtime.stat_state.cpu_double_speed
+            && self.ly + 1 < VISIBLE_SCANLINES
+            && self.line_dot + 1 == self.current_scanline_length()
+    }
+
+    /// The CGB-family Mode `1` STAT source covers the first dot of line `0` (Gambatte `late_enable_m1disable_ly0_2`, `lycstatwirq_trigger_ly00_10_50_1`).
+    fn cgb_mode1_stat_source_lingers(&self) -> bool {
+        self.ly == 0
+            && self.line_dot == 0
+            && self.console_model.is_cgb_family()
+            && !self.lcd_restart_phase.is_first_line_after_enable_active(0)
     }
 
     /// The Mode `0` STAT request leads the visible HBlank boundary. The DMG-family lead is what places the `SCX&7` groups on the CPU M-cycle grid: `0..=2`, `3..=6`, and `7` for instruction boundaries, and `0`, `1..=4`, and `5..=7` for the earlier `HALT` sample.
@@ -247,6 +274,15 @@ impl Ppu {
         mode0_start_dot.saturating_add(DMG_LCD_RESTART_MODE0_STAT_IRQ_DELAY_DOTS)
     }
 
+    /// On the CGB family a `STAT` write that lands one dot before the Mode `0` source rises already finds it high (Gambatte `disable_2`, `disable_scx5_ds_2`, `lycdisable_ff41_scx1_ds_2`).
+    pub(in crate::ppu) fn cgb_mode0_stat_source_rises_next_dot(&self) -> bool {
+        self.console_model.is_cgb_family()
+            && self.is_lcd_enabled()
+            && self.current_access_mode() == PpuAccessMode::HBlank
+            && self.current_stat_irq_access_mode() == PpuAccessMode::Drawing
+            && self.line_dot + 1 == self.current_mode0_stat_irq_start_dot()
+    }
+
     fn lcd_reenable_line0_mode0_irq_dot(&self) -> u16 {
         let delay_dots = if self.console_model.is_dmg_family() {
             DMG_LCD_RESTART_MODE0_STAT_IRQ_DELAY_DOTS
@@ -295,8 +331,8 @@ impl Ppu {
     }
 
     fn mode2_stat_pretrigger_dots(&self) -> u16 {
-        if self.runtime.stat_state.cpu_double_speed {
-            DOUBLE_SPEED_MODE2_STAT_PRETRIGGER_DOTS
+        if self.console_model.is_cgb_family() {
+            CGB_MODE2_STAT_PRETRIGGER_DOTS
         } else {
             MODE2_STAT_PRETRIGGER_DOTS
         }
@@ -316,28 +352,34 @@ impl Ppu {
             && self.line_dot + self.mode2_stat_pretrigger_dots() == self.current_scanline_length()
     }
 
-    fn mode2_vblank_entry_stat_pretrigger_dots(&self) -> Option<u16> {
+    /// Dots of the line during which the Mode `2` STAT source stays high after its rise. The readable mode stays at `2` for much longer.
+    fn mode2_stat_pulse_dots(&self) -> u16 {
+        if self.runtime.stat_state.cpu_double_speed {
+            DOUBLE_SPEED_MODE2_STAT_PULSE_DOTS
+        } else {
+            MODE2_STAT_PULSE_DOTS
+        }
+    }
+
+    fn mode2_vblank_entry_stat_pretrigger_dots(&self) -> u16 {
         if self.console_model.is_dmg_family() {
-            return Some(DMG_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS);
+            return DMG_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS;
         }
 
         if self.console_model.is_cgb_family() && self.operating_mode.uses_dmg_software_contract() {
-            return Some(CGB_COMPAT_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS);
+            return CGB_COMPAT_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS;
         }
 
-        None
+        CGB_NATIVE_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS
     }
 
     fn mode2_vblank_entry_stat_source(&self) -> bool {
-        let Some(pretrigger_dots) = self.mode2_vblank_entry_stat_pretrigger_dots() else {
-            return false;
-        };
-
         self.stat_interrupt_enable & STAT_MODE2_INTERRUPT_ENABLE_BIT != 0
             && self.is_lcd_enabled()
             && self.ly + 1 == VISIBLE_SCANLINES
             && self.current_access_mode() == PpuAccessMode::HBlank
-            && self.line_dot + pretrigger_dots == self.current_scanline_length()
+            && self.line_dot + self.mode2_vblank_entry_stat_pretrigger_dots()
+                >= self.current_scanline_length()
     }
 
     fn line_153_lyc0_stat_irq_pretrigger_source(&self) -> bool {
@@ -408,8 +450,10 @@ impl Ppu {
         self.stat_interrupt_enable & STAT_MODE2_INTERRUPT_ENABLE_BIT != 0
             && self.is_lcd_enabled()
             && self.ly < VISIBLE_SCANLINES
-            && self.line_dot == 0
-            && self.current_access_mode() == PpuAccessMode::OamScan
+            && ((self.line_dot < self.mode2_stat_pulse_dots()
+                && self.current_access_mode() == PpuAccessMode::OamScan)
+                || self.ordinary_mode2_stat_pretrigger_edge()
+                || self.mode2_vblank_entry_stat_source())
     }
 
     pub(in crate::ppu) fn mode1_stat_write_irq_source(&self) -> bool {
@@ -423,13 +467,15 @@ impl Ppu {
             && self.is_lcd_enabled()
             && self.ly < VISIBLE_SCANLINES
             && self.current_stat_irq_access_mode() == PpuAccessMode::HBlank
+            && !self.mode0_stat_source_ended()
     }
 
     pub(in crate::ppu) fn lyc_stat_write_irq_source(&self) -> bool {
         self.stat_interrupt_enable & STAT_LYC_INTERRUPT_ENABLE_BIT != 0
             && self.is_lcd_enabled()
             && !self.regular_line_dot0_compare_window()
-            && self.lyc_coincidence_for_irq_line()
+            && (self.lyc_coincidence_for_irq_line()
+                || self.line_153_lyc0_stat_irq_pretrigger_source())
     }
 
     pub(crate) fn dmg_mode2_oam_halt_wake_deferred(&self) -> bool {
@@ -456,82 +502,123 @@ impl Ppu {
             && self.line_dot + self.mode2_stat_pretrigger_dots() >= self.current_scanline_length()
     }
 
-    pub(in crate::ppu) fn compute_stat_irq_line(&self, quirk_active: bool) -> bool {
-        self.ordinary_stat_irq_line() || quirk_active
-    }
-
-    pub(in crate::ppu) fn refresh_stat_irq_line(&mut self, quirk_active: bool) {
-        if !quirk_active && self.stat_interrupt_enable == 0 && !self.runtime.stat_state.irq_line {
+    /// Moves the STAT line to the level of the current dot and queues a request when it rises.
+    pub(in crate::ppu) fn refresh_stat_irq_line(&mut self) {
+        let before = self.runtime.stat_state.irq_line;
+        if self.stat_interrupt_enable == 0 && !before {
+            self.runtime.stat_state.irq_line_dot_edge = None;
             return;
         }
 
-        let new_line = self.compute_stat_irq_line(quirk_active);
-        if self.line_dot != self.line_entry_dot() {
-            self.runtime.stat_state.dot0_lyc_stat_irq_edge_pending = false;
-        }
-        let line_153_lyc0_pretrigger_request = !self.runtime.stat_state.irq_line
-            && new_line
-            && self.line_153_lyc0_stat_irq_pretrigger_source();
-        if !self.runtime.stat_state.irq_line && new_line {
+        let line = self.ordinary_stat_irq_line();
+        let rises = line && (!before || self.stat_line_drops_at_line_start());
+        if rises {
             self.queue_interrupt_request_with_cpu_if_visibility(
                 InterruptSource::LcdStat,
                 !self.stat_request_hidden_from_same_cycle_cpu_if(),
             );
-            if self.dot0_lyc_stat_irq_edge_is_cancellable() {
-                self.runtime.stat_state.dot0_lyc_stat_irq_edge_pending = true;
+            if self.line_153_lyc0_stat_irq_pretrigger_source() {
+                self.runtime
+                    .stat_state
+                    .line_153_lyc0_stat_irq_pretrigger_pending = true;
             }
         }
-        if line_153_lyc0_pretrigger_request {
+        self.runtime.stat_state.irq_line = line;
+        self.runtime.stat_state.irq_line_dot_edge = self.stat_irq_line_dot_edge(before, rises);
+    }
+
+    /// At double speed a CPU write never shares its T-cycle with a dot. Otherwise the DMG family applies the write before the edges of the dot, and the CGB family after a fall but before a rise.
+    fn stat_irq_line_dot_edge(&self, before: bool, rises: bool) -> Option<StatIrqLineDotEdge> {
+        if self.runtime.stat_state.cpu_double_speed
+            || (!rises && before == self.runtime.stat_state.irq_line)
+        {
+            return None;
+        }
+
+        Some(StatIrqLineDotEdge {
+            level_for_write: before && self.console_model.is_dmg_family(),
+            request_queued: rises,
+        })
+    }
+
+    /// A STAT line that is high on both sides of a line start still falls in between when the old source ends before the new one begins: `LYC` ends before Mode `1` (Gambatte `lycint143_m1irq_2`), and HBlank ends before `LYC` (Gambatte `ff41_disable_3`).
+    pub(in crate::ppu) fn stat_line_drops_at_line_start(&self) -> bool {
+        if self.line_dot != 0 || !self.is_lcd_enabled() {
+            return false;
+        }
+
+        let enabled = |mask: u8| self.stat_interrupt_enable & mask != 0;
+        let lyc_source = enabled(STAT_LYC_INTERRUPT_ENABLE_BIT) && self.ly == self.lyc;
+        if self.vblank_entry_dot() {
+            enabled(STAT_MODE1_INTERRUPT_ENABLE_BIT)
+                && !enabled(STAT_MODE0_INTERRUPT_ENABLE_BIT | STAT_MODE2_INTERRUPT_ENABLE_BIT)
+                && !lyc_source
+        } else {
+            self.ly < VISIBLE_SCANLINES
+                && self.ly != 0
+                && lyc_source
+                && enabled(STAT_MODE0_INTERRUPT_ENABLE_BIT)
+                && !enabled(STAT_MODE2_INTERRUPT_ENABLE_BIT)
+        }
+    }
+
+    pub(in crate::ppu) fn vblank_entry_dot(&self) -> bool {
+        self.is_lcd_enabled() && self.ly == VISIBLE_SCANLINES && self.line_dot == 0
+    }
+
+    /// Takes the STAT line back to the level it has for a CPU write on this dot, and withdraws the request that the dot queued.
+    pub(in crate::ppu) fn rewind_stat_irq_line_for_write(&mut self) {
+        let Some(edge) = self.runtime.stat_state.irq_line_dot_edge.take() else {
+            return;
+        };
+
+        self.runtime.stat_state.irq_line = edge.level_for_write;
+        if edge.request_queued {
+            self.runtime.pending_interrupts &= !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
+            self.runtime.interrupts_awaiting_next_dot &= !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
+            self.runtime.pending_interrupts_hidden_from_cpu_if &=
+                !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
             self.runtime
                 .stat_state
-                .line_153_lyc0_stat_irq_pretrigger_pending = true;
+                .line_153_lyc0_stat_irq_pretrigger_pending = false;
         }
-        self.runtime.stat_state.irq_line = new_line;
     }
 
-    fn dot0_lyc_stat_irq_edge_is_cancellable(&self) -> bool {
-        self.regular_line_dot0_compare_window()
-            && self.ly == self.lyc
-            && self.stat_interrupt_enable & STAT_LYC_INTERRUPT_ENABLE_BIT != 0
+    /// Evaluates `observe` with the raster one dot back.
+    pub(in crate::ppu) fn with_previous_dot<T>(&mut self, observe: impl FnOnce(&Self) -> T) -> T {
+        let (ly, line_dot) = (self.ly, self.line_dot);
+        if line_dot == 0 {
+            self.ly = ly.checked_sub(1).unwrap_or(TOTAL_SCANLINES - 1);
+            self.line_dot = DOTS_PER_SCANLINE - 1;
+        } else {
+            self.line_dot -= 1;
+        }
+        let result = observe(self);
+        (self.ly, self.line_dot) = (ly, line_dot);
+        result
     }
 
-    pub(in crate::ppu) fn cancel_obsolete_dot0_lyc_stat_irq_edge(&mut self) -> bool {
-        if !self.runtime.stat_state.dot0_lyc_stat_irq_edge_pending
-            || self.lyc_coincidence_for_irq_line()
-        {
-            return false;
+    pub(in crate::ppu) fn apply_pending_stat_interrupt_enable(&mut self) {
+        if let Some(enable) = self.runtime.stat_state.pending_interrupt_enable.take() {
+            self.stat_interrupt_enable = enable;
         }
-
-        self.runtime.pending_interrupts &= !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
-        self.runtime.interrupts_awaiting_next_dot &= !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
-        self.runtime.pending_interrupts_hidden_from_cpu_if &= !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
-        self.runtime.stat_state.dot0_lyc_stat_irq_edge_pending = false;
-        true
-    }
-
-    pub(in crate::ppu) fn cancel_obsolete_line_153_lyc0_stat_irq_pretrigger(&mut self) -> bool {
-        if !self
-            .runtime
-            .stat_state
-            .line_153_lyc0_stat_irq_pretrigger_pending
-            || self.line_153_lyc0_stat_irq_pretrigger_source()
-        {
-            return false;
-        }
-
-        self.runtime.pending_interrupts &= !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
-        self.runtime.interrupts_awaiting_next_dot &= !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
-        self.runtime.pending_interrupts_hidden_from_cpu_if &= !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
-        self.runtime
-            .stat_state
-            .line_153_lyc0_stat_irq_pretrigger_pending = false;
-        true
     }
 
     /// Publishes the CGB-family requests that the previous dot raised.
     pub(in crate::ppu) fn publish_interrupts_awaiting_dot(&mut self) {
         self.runtime.pending_interrupts |= self.runtime.interrupts_awaiting_next_dot;
         self.runtime.interrupts_awaiting_next_dot = 0;
+        self.runtime.stat_state.lyc_coincidence_hold_dots = self
+            .runtime
+            .stat_state
+            .lyc_coincidence_hold_dots
+            .saturating_sub(1);
+        if self.runtime.stat_state.lyc_write_request_delay_dots != 0 {
+            self.runtime.stat_state.lyc_write_request_delay_dots -= 1;
+            if self.runtime.stat_state.lyc_write_request_delay_dots == 0 {
+                self.runtime.pending_interrupts |= PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
+            }
+        }
     }
 
     /// Holds the requests that this dot raised until the next one. At normal speed, CGB-family interrupts reach `IF` one dot after the PPU event; at double speed they are in `IF` on their own dot. `already_pending` keeps the requests that were published before the dot ran.
@@ -579,8 +666,12 @@ impl Ppu {
     }
 
     pub(in crate::ppu) fn stat_write_quirk_active_for_write(&self) -> bool {
-        if !self.console_model.is_dmg_family() || !self.is_lcd_enabled() {
+        if !self.console_model.is_dmg_family() {
             return false;
+        }
+
+        if !self.is_lcd_enabled() {
+            return self.lyc_coincidence_for_irq_line();
         }
 
         if self.stat_write_quirk_vblank_window_active() || self.lyc_coincidence_for_irq_line() {
@@ -591,18 +682,12 @@ impl Ppu {
             .lcd_restart_phase
             .is_first_line_after_enable_active(self.ly);
 
-        (!lcd_restart_first_line
-            && (self.stat_write_quirk_line0_oam_window_active()
-                || self.stat_write_quirk_oam_start_window_active()))
+        (!lcd_restart_first_line && self.stat_write_quirk_oam_start_window_active())
             || self.stat_write_quirk_hblank_window_active()
     }
 
     fn stat_write_quirk_vblank_window_active(&self) -> bool {
         self.ly >= VISIBLE_SCANLINES
-    }
-
-    fn stat_write_quirk_line0_oam_window_active(&self) -> bool {
-        self.ly == 0 && self.line_dot < MODE2_DOTS
     }
 
     fn stat_write_quirk_oam_start_window_active(&self) -> bool {
@@ -635,11 +720,23 @@ impl Ppu {
     }
 
     pub(in crate::ppu) fn enter_lcd_disabled_state(&mut self) {
-        let retained_lyc_coincidence = self.lyc_coincidence_for_irq_line();
+        // The write wins over a STAT edge of its own dot, and keeps the coincidence from before it (Gambatte `ff40_disable_1`).
+        let edge_on_this_dot = self
+            .runtime
+            .stat_state
+            .irq_line_dot_edge
+            .is_some_and(|edge| edge.request_queued);
+        self.rewind_stat_irq_line_for_write();
+        let retained_lyc_coincidence = if edge_on_this_dot {
+            self.with_previous_dot(|ppu| ppu.lyc_coincidence_for_irq_line())
+        } else {
+            self.lyc_coincidence_for_irq_line()
+        };
         self.lcd_state = PpuLcdState::Disabled;
         self.lcd_enable_pending_delay_tcycles = 0;
         self.runtime.blank_frame_active = false;
         self.runtime.stat_state.lcd_disabled_lyc_coincidence = retained_lyc_coincidence;
+        self.runtime.stat_state.lyc_coincidence_hold_dots = 0;
         self.ly = 0;
         self.line_dot = 0;
         self.lcd_restart_phase = PpuLcdRestartPhase::Inactive;

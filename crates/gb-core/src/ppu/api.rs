@@ -318,7 +318,7 @@ impl Ppu {
 
         match register {
             PpuRegister::Lcdc => self.write_lcdc(value, source),
-            PpuRegister::Stat => self.write_stat(value),
+            PpuRegister::Stat => self.write_stat(value, source),
             PpuRegister::Scy => {
                 self.scy = value;
                 self.record_bg_fetch_register_write();
@@ -329,15 +329,7 @@ impl Ppu {
             }
             PpuRegister::Ly => {}
             PpuRegister::Lyc => {
-                self.lyc = value;
-                if self.is_lcd_enabled() {
-                    self.update_lyc_compare_latch();
-                    if self.cancel_obsolete_dot0_lyc_stat_irq_edge() {
-                        self.runtime.stat_state.irq_line = false;
-                    }
-                    self.refresh_stat_irq_line(false);
-                    self.cancel_obsolete_line_153_lyc0_stat_irq_pretrigger();
-                }
+                self.write_lyc(value);
             }
             PpuRegister::Wy => self.wy = value,
             PpuRegister::Wx => self.wx = value,
@@ -528,7 +520,7 @@ impl Ppu {
         self.stat_state.boot_power_on_ppu_phase_active = false;
         self.stat_state.boot_power_on_ppu_phase_base_dot = 0;
         self.stat_state.line_153_lyc0_stat_irq_pretrigger_pending = false;
-        self.stat_state.irq_line = self.compute_stat_irq_line(false);
+        self.stat_state.irq_line = self.ordinary_stat_irq_line();
     }
 
     pub(crate) fn apply_dmg_skip_boot_stat_irq_startup_phase(&mut self) {
@@ -538,7 +530,7 @@ impl Ppu {
             self.stat_state.boot_power_on_ppu_phase_base_dot =
                 DMG_BOOT_POWER_ON_CPU_READ_DELAY_DOTS;
             self.stat_state.startup_mode0_irq_phase_active = true;
-            self.stat_state.irq_line = self.compute_stat_irq_line(false);
+            self.stat_state.irq_line = self.ordinary_stat_irq_line();
         }
     }
 
@@ -550,7 +542,7 @@ impl Ppu {
             self.startup_mode_latch = None;
             // The boot ROM enabled the LCD, and its raster phase lasts until the LCD turns off.
             self.stat_state.lcd_restart_raster_phase_active = true;
-            self.stat_state.irq_line = self.compute_stat_irq_line(false);
+            self.stat_state.irq_line = self.ordinary_stat_irq_line();
         }
     }
 
@@ -605,6 +597,7 @@ impl Ppu {
         );
 
         self.publish_interrupts_awaiting_dot();
+        self.apply_pending_stat_interrupt_enable();
         let already_pending = self.pending_interrupts;
 
         let records_ppu_regions = observer.records_ppu_regions();
@@ -626,7 +619,7 @@ impl Ppu {
 
                     self.lcd_enable_pending_delay_tcycles -= 1;
                     if self.lcd_enable_pending_delay_tcycles == 2 {
-                        self.refresh_stat_irq_line(false);
+                        self.refresh_stat_irq_line();
                         return false;
                     }
 
@@ -634,7 +627,7 @@ impl Ppu {
                         && self.lcdc & LCDC_ENABLE_BIT != 0
                     {
                         self.enter_lcd_enabled_restart_state();
-                        self.refresh_stat_irq_line(false);
+                        self.refresh_stat_irq_line();
                         true
                     } else {
                         false
@@ -756,7 +749,7 @@ impl Ppu {
             PpuStepRegion::StatIrq,
             || {
                 self.update_lyc_compare_latch();
-                self.refresh_stat_irq_line(false);
+                self.refresh_stat_irq_line();
                 self.hold_cgb_interrupts_until_next_dot(already_pending);
             },
         );
@@ -1341,7 +1334,6 @@ impl Ppu {
         self.pending_interrupts = 0;
         self.pending_interrupts_hidden_from_cpu_if = 0;
         self.stat_state.line_153_lyc0_stat_irq_pretrigger_pending = false;
-        self.stat_state.dot0_lyc_stat_irq_edge_pending = false;
         requests
     }
 
@@ -1356,15 +1348,17 @@ impl Ppu {
         self.pending_interrupts_hidden_from_cpu_if &= !bit;
     }
 
-    /// The line `153` `LYC=0` STAT edge reaches `IF` before a dispatch that ends on the same T-cycle clears the bit, so the request is lost. The Mode `2` edge arrives after it and survives (Gambatte `lycint152_lyc0irq_late_retrigger_2`, `m2int_m2irq_late_retrigger_1`).
-    pub(crate) fn drop_line_153_lyc0_stat_request_on_acknowledge(
-        &mut self,
-        source: InterruptSource,
-    ) {
-        if source == InterruptSource::LcdStat
-            && self.stat_state.line_153_lyc0_stat_irq_pretrigger_pending
-        {
+    /// The VBlank entry edges and the line `153` `LYC=0` STAT edge reach `IF` before a dispatch that ends on the same T-cycle clears the bit, so the request is lost. The Mode `2` edge arrives after it and survives (Gambatte `lycint_vblankirq_late_retrigger_2`, `lycint143_m1irq_late_retrigger_2`, `lycint152_lyc0irq_late_retrigger_2`, `m2int_m2irq_late_retrigger_1`).
+    pub(crate) fn drop_early_request_on_acknowledge(&mut self, source: InterruptSource) {
+        let line_153_lyc0_edge = source == InterruptSource::LcdStat
+            && self.stat_state.line_153_lyc0_stat_irq_pretrigger_pending;
+        if line_153_lyc0_edge {
             self.take_interrupt_request(source);
+        }
+
+        if self.vblank_entry_dot() {
+            self.take_interrupt_request(source);
+            self.interrupts_awaiting_next_dot &= !source.mask();
         }
     }
 
