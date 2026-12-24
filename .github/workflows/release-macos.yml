@@ -21,6 +21,8 @@ jobs:
     env:
       MACOS_DESKTOP_FEATURES: gb-desktop/sdl3-build-from-source
       MACOS_PACKAGE_NAME: gb-cycle-macos-aarch64
+      # Without this, the bundled SDL3 requires the macOS version of the build machine.
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
 
     steps:
       - name: Checkout
@@ -30,9 +32,14 @@ jobs:
 
       - name: Setup Rust
         uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          # Its built-in cache ignores the deployment target and restores an SDL3 built for another one.
+          cache: false
 
       - name: Cache Rust artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-min-${{ env.MACOSX_DEPLOYMENT_TARGET }}
 
       - name: Build desktop release
         run: cargo build --profile release-max -p gb-desktop --features "${MACOS_DESKTOP_FEATURES}"
@@ -98,6 +105,14 @@ jobs:
             echo "gb-desktop dynamically links SDL3 but no bundled libSDL3 dylib was emitted" >&2
             exit 1
           fi
+
+          for binary in "${macos_dir}"/*; do
+            min_version="$(otool -l "${binary}" | awk '$1 == "minos" { print $2 }')"
+            if [[ "${min_version}" != "${MACOSX_DEPLOYMENT_TARGET}" ]]; then
+              echo "$(basename "${binary}") requires macOS ${min_version:-unknown}, expected ${MACOSX_DEPLOYMENT_TARGET}" >&2
+              exit 1
+            fi
+          done
 
           chmod +x "${macos_dir}/gb-desktop"
           codesign --force --deep --sign - "${app_root}"
