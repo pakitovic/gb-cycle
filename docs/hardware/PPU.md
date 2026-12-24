@@ -444,7 +444,7 @@ A CPU write can land on the dot on which a source starts or ends. The order of t
 - Future `CGB`, `AGB`, `AGS`, and `GBP` support must not inherit this DMG-family bug automatically, even when running monochrome software.
 - During Mode `2`, the PPU should expose the currently scanned OAM row as explicit state. That row is an `8`-byte slice, and Mode `2` should advance through the `20` rows at one row per `4` dots (`1` M-cycle as a descriptive grouping only).
 - OAM corruption logic must therefore consume both the current live PPU mode and the current Mode `2` row instead of relying only on a coarse "OAM blocked" flag.
-- The first OAM row, `FE00-FE07` (objects `0` and `1`), should remain immune to the ordinary patterns when it is the currently scanned row; the SameBoy-backed read mirror and the accepted-write pattern below are separate side effects.
+- The first OAM row, `FE00-FE07` (objects `0` and `1`), should remain immune to the ordinary patterns when it is the currently scanned row; reads on rows `1`, `2`, `4`, and `16` and the accepted-write pattern below still change it as a side effect.
 
 ## OAM corruption trigger baseline
 
@@ -463,13 +463,14 @@ A CPU write can land on the dot on which a source starts or ends. The order of t
   - copy the last three words of the previous row into the last three words of the current row
 - In that write pattern, `a` is the current row's first word before corruption, `b` is the previous row's first word, and `c` is the previous row's third word.
 - A read-triggered corruption should keep its own first-word formula, `b | (a & c)`, while preserving the same "copy the previous row's last three words" structure.
-- [inference] SameBoy's research-backed reference implementation also mirrors the read-corruption first-word result into the previous row's first word, but only on rows whose byte offset has bit `3` set (odd rows). Rows whose offset satisfies `& 0x18 == 0x10` or `& 0x18 == 0x00` take SameBoy's distinct secondary/tertiary read-corruption paths, which are not modeled here, so the mirror must stay gated to odd rows. Keep the mirror as a read-only refinement of the Pan Docs formula and do not apply it to write-triggered corruption.
+- On every row but `0`, a read first replaces the first word of the previous row and then copies the whole previous row over the current one. Which other rows take part depends on the current row. In the formulas below, `p` is the previous row's first word, `p1` and `p2` its second and third words, `c` the current row's first word, `t` and `t1` the first and second words two rows back, and `f` the first word four rows back:
+  - Odd rows: `p | (c & p2)`, and no other row changes. This is the Pan Docs read formula plus its mirror into the previous row.
+  - Rows `2`, `6`, `10`, `14`, and `18`: `(p & (t | c | p2)) | (t & c & p2)`, and the result is also copied two rows back.
+  - Row `4`: `(p & (c | p2 | t | f)) | (c & p2 & t & f)`. Row `8`: `(p & (f | t | (!p1 & t1) | p2 | c)) | (p2 & t & f)`. Row `12`: `(p & (c | p2 | t | f)) | (p2 & t & f)`. Row `16`: `p | (c & p2 & t & f)`. The result is also copied two and four rows back, and row `16` copies it into row `0` too.
+- [inference] The formulas for the even rows come from SameBoy, which warns that the multiples of four depend on the console revision and even on the individual unit. DocBoy `oam_bug_ld_a_hl*` and `oam_bug_ld_a_hli*` agree with them on rows `2`, `4`, `6`, `10`, `12`, `14`, and `18`, and disagree on rows `8` and `16` (`round11` and `round19`). The whole DMG family uses the DMG formulas here; there is no MGB, SGB, or SGB2 capture to check against.
 - [inference] OAM still accepts a CPU write on the first dot of a visible line while the scan already drives row `0`. That write lands and also corrupts row `0`: its last three words become the last three words of the written row, and its first word becomes `((a ^ c) & (b ^ c)) ^ c`, where `a` is row `0`'s first word, `b` is the written row's first word, and `c` is the written word after the write. AGE `oam-write-dmgC` and DocBoy `oam_bug_push_round1`/`round2` and `oam_bug_ld_hl*_a_round3*` agree on it.
 - `write + inc/dec` in the same effective CPU step should behave as one effective write corruption, not as two stacked write corruptions.
-- `read + inc/dec` should have its own dedicated path rather than being synthesized from "read corruption plus write corruption". That complex path should remain gated off for the first four rows and for the last row, matching the documented row exceptions.
-- In the complex `read + inc/dec` path, let `a` be the first word two rows before the current row, `b` the first word of the previous row, `c` the first word of the current row, and `d` the third word of the previous row. The first word of the previous row should first become `(b & (a | c | d)) | (a & c & d)`.
-- After that first-word mutation, the whole previous row should be copied both into the current row and into the row two rows before the current row.
-- After the row-restricted complex path resolves, the controller should still apply the ordinary read-corruption step for the current row in the same event sequence.
+- [inference] `read + inc/dec` in the same effective CPU step behaves as one read corruption. Pan Docs describes a separate pattern for it on rows `4` to `18`; its formula is the one above for rows `2`, `6`, `10`, `14`, and `18`, and the DocBoy `LD A,(HL+)` and `POP` rows show that the other rows follow the plain-read formulas instead.
 
 ## OAM corruption controller baseline
 
@@ -650,4 +651,4 @@ Boot / startup / model gating:
 - leaking the boot-facing `CustomBoot` PPU publication phase into `RealBoot` or `SkipBoot`
 - modeling OAM corruption as an opcode blacklist instead of as Mode `2` plus micro-event hardware behavior
 - treating all blocked OAM access the same and thereby triggering OAM corruption during Mode `3`
-- forgetting that the first OAM row is special: it is immune to the basic corruption patterns, but an accepted write on the first dot of a line corrupts it
+- forgetting that the first OAM row is special: it is immune while it is the scanned row, but reads on rows `1`, `2`, `4`, and `16` and an accepted write on the first dot of a line change it

@@ -586,12 +586,11 @@ impl OamCorruptionController {
         }
 
         match event {
-            OamCorruptionEventKind::Read => self.apply_read_corruption(current_row, oam_bytes),
+            OamCorruptionEventKind::Read | OamCorruptionEventKind::ReadWithIncDec => {
+                self.apply_read_corruption(current_row, oam_bytes)
+            }
             OamCorruptionEventKind::Write | OamCorruptionEventKind::WriteWithIncDec => {
                 self.apply_write_corruption(current_row, oam_bytes)
-            }
-            OamCorruptionEventKind::ReadWithIncDec => {
-                self.apply_read_with_incdec_corruption(current_row, oam_bytes)
             }
         }
 
@@ -632,44 +631,106 @@ impl OamCorruptionController {
         write_oam_word(oam_bytes, 0, 0, corrupted_first);
     }
 
+    /// A read drives several OAM rows at once, and which rows depends on the scanned row's position in its group of four.
+    ///
+    /// Every pattern first settles the previous row's first word and then copies the whole previous row over the other rows involved.
     pub(super) fn apply_read_corruption(self, current_row: u8, oam_bytes: &mut [u8]) {
         if current_row == 0 {
             return;
         }
 
-        let current_first = read_oam_word(oam_bytes, current_row, 0);
-        let previous_first = read_oam_word(oam_bytes, current_row - 1, 0);
-        let previous_third = read_oam_word(oam_bytes, current_row - 1, 2);
-        let corrupted_first = previous_first | (current_first & previous_third);
-        if read_corruption_mirrors_previous_row(current_row) {
-            write_oam_word(oam_bytes, current_row - 1, 0, corrupted_first);
+        let previous_row = current_row - 1;
+        let pattern = OamReadCorruptionPattern::for_row(current_row);
+        let previous_first = pattern.previous_row_first_word(current_row, oam_bytes);
+        write_oam_word(oam_bytes, previous_row, 0, previous_first);
+
+        let row = read_oam_row(oam_bytes, previous_row);
+        write_oam_row(oam_bytes, current_row, row);
+        match pattern {
+            OamReadCorruptionPattern::Adjacent => {}
+            OamReadCorruptionPattern::ThreeRows => write_oam_row(oam_bytes, current_row - 2, row),
+            OamReadCorruptionPattern::Row4
+            | OamReadCorruptionPattern::Row8
+            | OamReadCorruptionPattern::Row12
+            | OamReadCorruptionPattern::Row16 => {
+                write_oam_row(oam_bytes, current_row - 2, row);
+                write_oam_row(oam_bytes, current_row - 4, row);
+            }
         }
-        write_oam_word(oam_bytes, current_row, 0, corrupted_first);
-        copy_previous_row_tail(oam_bytes, current_row);
-    }
-
-    pub(super) fn apply_read_with_incdec_corruption(self, current_row: u8, oam_bytes: &mut [u8]) {
-        if (4..(OAM_CORRUPTION_ROW_COUNT - 1)).contains(&current_row) {
-            let row_minus_two = current_row - 2;
-            let previous_row = current_row - 1;
-            let a = read_oam_word(oam_bytes, row_minus_two, 0);
-            let b = read_oam_word(oam_bytes, previous_row, 0);
-            let c = read_oam_word(oam_bytes, current_row, 0);
-            let d = read_oam_word(oam_bytes, previous_row, 2);
-            let corrupted_previous_first = (b & (a | c | d)) | (a & c & d);
-            write_oam_word(oam_bytes, previous_row, 0, corrupted_previous_first);
-
-            let previous_row_bytes = read_oam_row(oam_bytes, previous_row);
-            write_oam_row(oam_bytes, current_row, previous_row_bytes);
-            write_oam_row(oam_bytes, row_minus_two, previous_row_bytes);
+        if pattern == OamReadCorruptionPattern::Row16 {
+            write_oam_row(oam_bytes, 0, row);
         }
-
-        self.apply_read_corruption(current_row, oam_bytes);
     }
 }
 
-const fn read_corruption_mirrors_previous_row(current_row: u8) -> bool {
-    current_row % 2 == 1
+/// Which OAM rows a read mixes while the scan drives a given row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OamReadCorruptionPattern {
+    /// Odd rows: the current row and the previous one.
+    Adjacent,
+    /// Rows `2`, `6`, `10`, `14`, and `18`: also the row two before.
+    ThreeRows,
+    /// Rows `4`, `8`, `12`, and `16` also reach the row four before, and each has its own formula.
+    Row4,
+    Row8,
+    Row12,
+    Row16,
+}
+
+impl OamReadCorruptionPattern {
+    const fn for_row(current_row: u8) -> Self {
+        match current_row {
+            4 => Self::Row4,
+            8 => Self::Row8,
+            12 => Self::Row12,
+            16 => Self::Row16,
+            row if row % 4 == 2 => Self::ThreeRows,
+            _ => Self::Adjacent,
+        }
+    }
+
+    fn previous_row_first_word(self, current_row: u8, oam_bytes: &[u8]) -> u16 {
+        let word =
+            |rows_back: u8, index: usize| read_oam_word(oam_bytes, current_row - rows_back, index);
+        let current = word(0, 0);
+        let previous = word(1, 0);
+        let previous_third = word(1, 2);
+
+        match self {
+            Self::Adjacent => previous | (current & previous_third),
+            Self::ThreeRows => {
+                let two_back = word(2, 0);
+                (previous & (two_back | current | previous_third))
+                    | (two_back & current & previous_third)
+            }
+            Self::Row4 => {
+                let (two_back, four_back) = (word(2, 0), word(4, 0));
+                (previous & (current | previous_third | two_back | four_back))
+                    | (current & previous_third & two_back & four_back)
+            }
+            Self::Row8 => {
+                let previous_second = word(1, 1);
+                let (two_back, two_back_second) = (word(2, 0), word(2, 1));
+                let four_back = word(4, 0);
+                (previous
+                    & (four_back
+                        | two_back
+                        | (!previous_second & two_back_second)
+                        | previous_third
+                        | current))
+                    | (previous_third & two_back & four_back)
+            }
+            Self::Row12 => {
+                let (two_back, four_back) = (word(2, 0), word(4, 0));
+                (previous & (current | previous_third | two_back | four_back))
+                    | (previous_third & two_back & four_back)
+            }
+            Self::Row16 => {
+                let (two_back, four_back) = (word(2, 0), word(4, 0));
+                previous | (current & previous_third & two_back & four_back)
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
