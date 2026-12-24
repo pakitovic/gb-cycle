@@ -23,12 +23,34 @@ impl Ppu {
             return None;
         }
 
+        if self.console_model.is_cgb_family()
+            && !self
+                .lcd_restart_phase
+                .is_first_line_after_enable_active(self.ly)
+        {
+            let double_speed = self.runtime.stat_state.cpu_double_speed;
+
+            // Line `144` still reads Mode `0` before Mode `1` shows (Gambatte `offset3_lyc8fint_m1stat_1`, `offset1_lyc8fint_m1stat_ds_1`).
+            if self.ly == VISIBLE_SCANLINES && self.line_dot < 2 - u16::from(double_speed) {
+                return None;
+            }
+
+            // At double speed Modes `2` and `3` show on their first dot (Gambatte `offset1_lyc99int_m3stat_count_ds_2`).
+            if double_speed
+                && self.ly < VISIBLE_SCANLINES
+                && matches!(self.line_dot, 0 | MODE2_DOTS)
+            {
+                return Some(self.line_dot);
+            }
+        }
+
         self.line_dot.checked_sub(1)
     }
 
+    /// Line `0` starts without its Mode `2`: for the first dot on the CGB family at normal speed (Gambatte `offset3_lyc99int_m2stat_count_2`), and not at all at double speed.
     fn vblank_wrap_line0_stat_readback_delay_active(&self) -> bool {
-        let delay_dots = if self.runtime.stat_state.cpu_double_speed {
-            DOUBLE_SPEED_LINE0_VBLANK_WRAP_STAT_READBACK_DELAY_DOTS
+        let delay_dots = if self.console_model.is_cgb_family() {
+            u16::from(!self.runtime.stat_state.cpu_double_speed)
         } else {
             LINE0_VBLANK_WRAP_STAT_READBACK_DELAY_DOTS
         };
@@ -38,13 +60,12 @@ impl Ppu {
             && self.line_dot < delay_dots
     }
 
-    /// The first dot of line `0` still reads Mode `1` on CGB, except at normal speed up to CPU-CGB-C, which reads Mode `0` as on every other line (AGE `stat-mode`).
+    /// At normal speed the first dot of line `0` still reads Mode `1` on CPU-CGB-D and later, and Mode `0` as on every other line up to CPU-CGB-C (AGE `stat-mode`).
     fn published_stat_mode_at_line_start(&self) -> PpuAccessMode {
         if self.ly > VISIBLE_SCANLINES
             || (self.console_model.is_cgb_family()
                 && self.vblank_wrap_line0_stat_readback_delay_active()
-                && (self.runtime.stat_state.cpu_double_speed
-                    || self.cgb_late_cpu_access_revision()))
+                && self.cgb_late_cpu_access_revision())
         {
             PpuAccessMode::VBlank
         } else {

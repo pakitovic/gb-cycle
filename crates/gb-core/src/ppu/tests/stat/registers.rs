@@ -219,20 +219,18 @@ fn cgb_compat_mode2_enable_requests_lcd_stat_once_before_line144() {
     assert!(ppu.snapshot().stat_irq_line);
     assert!(drain_ppu_interrupts(&mut ppu).is_empty());
 
-    ppu.tick();
+    ppu.tick_n(2);
 
     assert_eq!(ppu.snapshot().ly, 143);
-    assert_eq!(ppu.snapshot().line_dot, DOTS_PER_SCANLINE - 3);
+    assert_eq!(ppu.snapshot().line_dot, DOTS_PER_SCANLINE - 2);
     assert!(ppu.snapshot().stat_irq_line);
     assert_eq!(
         drain_ppu_interrupts(&mut ppu),
         vec![InterruptSource::LcdStat],
-        "CGB requests reach IF one dot after the PPU event"
+        "CGB requests reach IF two dots after the PPU event"
     );
 
-    for _ in 0..3 {
-        ppu.tick();
-    }
+    ppu.tick_n(2);
 
     assert_eq!(ppu.snapshot().ly, 144);
     assert_eq!(ppu.snapshot().line_dot, 0);
@@ -240,7 +238,7 @@ fn cgb_compat_mode2_enable_requests_lcd_stat_once_before_line144() {
     assert!(!ppu.snapshot().stat_irq_line);
     assert!(drain_ppu_interrupts(&mut ppu).is_empty());
 
-    ppu.tick();
+    ppu.tick_n(2);
 
     assert_eq!(
         drain_ppu_interrupts(&mut ppu),
@@ -784,7 +782,7 @@ fn cgb_lyc_zero_coincidence_rises_during_the_line_153_ly0_window() {
     assert!(!ppu.snapshot().lyc_coincidence);
 
     ppu.tick_n(u64::from(
-        CGB_LINE_153_LYC0_COMPARE_START_DOT - CGB_LINE_153_LY_READ_ZERO_DOT - 1,
+        CGB_LINE_153_LYC0_COMPARE_START_DOT - CGB_LINE_153_LY_READ_ZERO_DOT,
     ));
 
     assert_eq!(ppu.read_register(0xFF44), 0);
@@ -1031,12 +1029,12 @@ fn cgb_obj_palettes_read_back_zero_before_any_write() {
 }
 
 #[test]
-fn cgb_first_line_0_dot_after_vblank_reads_mode1_except_on_old_revisions_at_normal_speed() {
+fn cgb_first_line_0_dot_after_vblank_reads_mode2_only_at_double_speed() {
     for (revision, double_speed, expected_mode) in [
         (HardwareRevision::CpuCgbC, false, PpuAccessMode::HBlank),
-        (HardwareRevision::CpuCgbC, true, PpuAccessMode::VBlank),
+        (HardwareRevision::CpuCgbC, true, PpuAccessMode::OamScan),
         (HardwareRevision::CpuCgbE, false, PpuAccessMode::VBlank),
-        (HardwareRevision::CpuCgbE, true, PpuAccessMode::VBlank),
+        (HardwareRevision::CpuCgbE, true, PpuAccessMode::OamScan),
     ] {
         let mut ppu = PpuTestRig::with_model(ConsoleModel::GameBoyColor);
         ppu.hardware_revision = revision;

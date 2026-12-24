@@ -1,9 +1,11 @@
 use super::*;
 
-/// At normal speed the CPU loses VRAM access two dots after Mode `3` starts; at double speed it loses it on the first dot of the mode.
+/// At normal speed the CPU loses VRAM access two dots after Mode `3` starts; at double speed it loses it with the mode.
 const CGB_NORMAL_SPEED_VRAM_LOCK_DELAY_DOTS: u16 = 2;
 /// At double speed the next line's OAM scan locks OAM this many dots before the current line ends.
-const CGB_DOUBLE_SPEED_OAM_SCAN_PRE_LOCK_DOTS: u16 = 2;
+const CGB_DOUBLE_SPEED_OAM_SCAN_PRE_LOCK_DOTS: u16 = 1;
+/// First dot without palette access, counted from the start of the VRAM lock delay.
+const CGB_PALETTE_LOCK_DELAY_DOTS: u16 = 2;
 /// Line `0` after an LCD enable has no OAM scan, and Mode `3` locks OAM writes one dot before it locks OAM reads.
 const CGB_RESTART_LINE_OAM_WRITE_PRE_LOCK_DOTS: u16 = 1;
 
@@ -20,6 +22,22 @@ impl Ppu {
             } else {
                 PpuAccessMode::OamScan
             }
+        } else {
+            mode
+        }
+    }
+
+    /// Palette data locks one dot after VRAM (Gambatte `cgbpal_read_m3start_*`, `cgbpal_write_m3start_*`).
+    pub(in crate::ppu) fn cgb_palette_access_mode(&self) -> PpuAccessMode {
+        let mode = self.cgb_vram_access_mode();
+        let lock_dot = if self.runtime.stat_state.cpu_double_speed {
+            MODE2_DOTS + CGB_PALETTE_LOCK_DELAY_DOTS
+        } else {
+            MODE2_DOTS + CGB_NORMAL_SPEED_VRAM_LOCK_DELAY_DOTS + CGB_PALETTE_LOCK_DELAY_DOTS
+        };
+
+        if mode == PpuAccessMode::Drawing && self.line_dot < lock_dot {
+            PpuAccessMode::OamScan
         } else {
             mode
         }
@@ -68,18 +86,8 @@ impl Ppu {
             && self.line_dot <= MODE2_DOTS + CGB_NORMAL_SPEED_VRAM_LOCK_DELAY_DOTS
     }
 
-    /// At double speed the access lands on the raster dot itself when Mode `3` starts. Dot `0` already belongs to the line that starts there, so a visible line locks OAM from its first dot.
     fn cgb_observed_access_mode(&self) -> PpuAccessMode {
-        let mode3_starts_now = self.runtime.stat_state.cpu_double_speed
-            && self.line_dot == MODE2_DOTS
-            && !self.is_restart_first_line_active();
-        let observed_dot = if mode3_starts_now {
-            self.line_dot
-        } else {
-            self.line_dot.saturating_sub(1)
-        };
-
-        self.access_mode_for_line_dot(observed_dot)
+        self.access_mode_for_line_dot(self.line_dot.saturating_sub(1))
     }
 
     fn cgb_next_line_oam_scan_pre_lock_active(&self) -> bool {

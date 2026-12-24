@@ -105,7 +105,7 @@ Unless another source is named, Gambatte's `dma/*` ROMs, measured on a CPU CGB C
 - [hardware fact] A block takes `32` T-cycles at normal speed and `64` at double speed, about `8` µs in both. Each GDMA burst or HDMA block also stops the CPU for one more M-cycle. The counters and `HDMA5` change when the CPU gets the bus back.
 - [hardware fact] Each HBlank of lines `0-143` requests one block. With the LCD off, enabling HDMA requests one block and no more follow until the LCD is on again.
 - [hardware fact] Enabling HDMA inside an HBlank requests a block at once. The check sees the HBlank as it is one M-cycle after the write.
-- [inference] The DMA sees the HBlank from `3` dots after the start of mode `0` (`2` at double speed) through dot `0` of the next line. These dots are the values that pass the most Gambatte `dma` ROMs; they are not a direct measurement.
+- [inference] The DMA sees the HBlank from `3` dots after the start of mode `0` (`2` at double speed) to the end of the line, and at normal speed also on dot `0` of the next one. These dots are the values that pass the most Gambatte `dma` ROMs; they are not a direct measurement.
 - [hardware fact] An HBlank that starts while a transfer is still copying requests nothing.
 - [hardware fact] `HALT` stops HDMA. What happens on the wake depends on the moment the CPU fell asleep:
   - A request that was already pending is held. `HALT` had read the next opcode in its first idle M-cycle, so on the wake the block runs first, then that opcode, and only then an interrupt. That read did not advance `PC`, so the same byte is fetched again, as in the `HALT` bug.

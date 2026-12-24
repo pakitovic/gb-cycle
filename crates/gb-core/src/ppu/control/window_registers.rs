@@ -34,8 +34,12 @@ const CGB_DOUBLE_SPEED_WINDOW_COMPARATOR_LEADS: WindowComparatorLeads = WindowCo
 /// Line dots on which the frame latch compares `WY` with the current line and with the next one.
 const WINDOW_FRAME_LATCH_CURRENT_LINE_DOT: u16 = 450;
 const WINDOW_FRAME_LATCH_NEXT_LINE_DOT: u16 = 454;
+/// Dot of line `0` on which the CGB family reloads the frame latch.
+const CGB_WINDOW_FRAME_LATCH_RELOAD_DOT: u16 = 2;
 /// First line dot of the live `WY` comparison. On the dots before it the CGB family still sees the `WY` of the previous line.
 const WINDOW_LIVE_WY_FIRST_DOT: u16 = 3;
+/// On line `0` at normal speed the CGB family compares the live `WY` only once it no longer sees the value from before the frame latch reload (Gambatte `late_wy_lcdoffset1_1`).
+const CGB_LINE_0_LIVE_WY_FIRST_DOT: u16 = 6;
 
 impl Ppu {
     /// Tells the PPU about the write that the CPU is performing, so that the window comparators can see it before it commits. The value only holds for the next dot.
@@ -145,24 +149,30 @@ impl Ppu {
 
     /// Whether the live `WY` comparison runs on this dot. The frame latch takes over at the end of the line.
     fn window_live_wy_dot(&self) -> bool {
-        let speed_delay = u16::from(self.runtime.stat_state.cpu_double_speed);
-        (WINDOW_LIVE_WY_FIRST_DOT..WINDOW_FRAME_LATCH_CURRENT_LINE_DOT + speed_delay)
-            .contains(&self.line_dot)
+        let first_dot = if self.ly == 0 && self.window_comparator_leads().live_wy.is_none() {
+            CGB_LINE_0_LIVE_WY_FIRST_DOT
+        } else {
+            WINDOW_LIVE_WY_FIRST_DOT
+        };
+
+        (first_dot..WINDOW_FRAME_LATCH_CURRENT_LINE_DOT).contains(&self.line_dot)
     }
 
     /// The last two comparisons of a line see a write earlier than the live one: `WY` against the current line, and then against the next one.
     fn advance_window_frame_latch(&mut self) {
-        let speed_delay = u16::from(self.runtime.stat_state.cpu_double_speed);
-        if self.ly == 0 && self.console_model.is_cgb_family() && self.line_dot == 1 + speed_delay {
+        if self.ly == 0
+            && self.console_model.is_cgb_family()
+            && self.line_dot == CGB_WINDOW_FRAME_LATCH_RELOAD_DOT
+        {
             self.restart_window_frame_latch();
             return;
         }
         if self.ly >= VISIBLE_SCANLINES - 1 {
             return;
         }
-        let compare_ly = if self.line_dot == WINDOW_FRAME_LATCH_CURRENT_LINE_DOT + speed_delay {
+        let compare_ly = if self.line_dot == WINDOW_FRAME_LATCH_CURRENT_LINE_DOT {
             self.ly
-        } else if self.line_dot == WINDOW_FRAME_LATCH_NEXT_LINE_DOT + speed_delay {
+        } else if self.line_dot == WINDOW_FRAME_LATCH_NEXT_LINE_DOT {
             self.ly + 1
         } else {
             return;
@@ -172,7 +182,7 @@ impl Ppu {
         }
     }
 
-    /// Line `0` reloads the latch instead of adding to it: on the dot that starts the line for the DMG family, one dot later for the CGB family.
+    /// Line `0` reloads the latch instead of adding to it: on the dot that starts the line for the DMG family, two dots later for the CGB family.
     pub(in crate::ppu) fn restart_window_frame_latch(&mut self) {
         self.runtime.window_state.wy_triggered =
             self.window_comparator_enabled() && self.window_frame_latch_wy() == 0;

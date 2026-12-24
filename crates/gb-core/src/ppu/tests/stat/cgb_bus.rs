@@ -56,12 +56,12 @@ fn assert_oam_writes(ppu: &mut Ppu, expected: &[(u16, bool)]) {
 }
 
 #[test]
-fn cgb_vram_locks_two_dots_into_mode3_at_normal_speed_and_with_the_mode_at_double_speed() {
+fn cgb_vram_locks_two_dots_into_mode3_at_normal_speed_and_at_once_at_double_speed() {
     let revision = HardwareRevision::CpuCgbC;
     for (mut ppu, first_blocked_dot) in [
         (cgb_ppu(revision, false, 1), 83),
         (restart_line_ppu(revision, false), 83),
-        (cgb_ppu(revision, true, 1), 80),
+        (cgb_ppu(revision, true, 1), 81),
         (restart_line_ppu(revision, true), 81),
     ] {
         for line_dot in 76..=90 {

@@ -147,14 +147,6 @@ impl Ppu {
 
     pub(in crate::ppu) fn write_stat(&mut self, value: u8, source: PpuRegisterWriteSource) {
         let mut enable = value & STAT_WRITABLE_ENABLE_MASK;
-        let mode0_rises_next_dot = self.cgb_mode0_stat_source_rises_next_dot();
-        if mode0_rises_next_dot
-            && self.stat_interrupt_enable & STAT_MODE0_INTERRUPT_ENABLE_BIT != 0
-            && !self.runtime.stat_state.irq_line
-        {
-            self.queue_stat_write_request();
-            self.runtime.stat_state.irq_line = true;
-        }
         if source == PpuRegisterWriteSource::CpuMmioCommit
             && self.console_model.is_cgb_family()
             && !self.runtime.stat_state.cpu_double_speed
@@ -190,10 +182,7 @@ impl Ppu {
         if !self.runtime.stat_state.irq_line && requests_edge {
             self.queue_stat_write_request();
         }
-        self.runtime.stat_state.irq_line = line
-            || (self.runtime.stat_state.irq_line
-                && mode0_rises_next_dot
-                && enable & STAT_MODE0_INTERRUPT_ENABLE_BIT != 0);
+        self.runtime.stat_state.irq_line = line;
     }
 
     /// Leaves `enable` pending until the next dot and returns the enables that apply until then.
@@ -203,7 +192,16 @@ impl Ppu {
         const HELD: u8 = STAT_MODE0_INTERRUPT_ENABLE_BIT | STAT_LYC_INTERRUPT_ENABLE_BIT;
 
         let old = self.stat_interrupt_enable;
-        self.stat_interrupt_enable = (old & HELD) | (enable & !STAT_LYC_INTERRUPT_ENABLE_BIT);
+        // A coincidence that ends before the next dot still has to meet the new enable (Gambatte `late_ff41_enable_lcdoffset1_1`, `lyc153_late_ff41_enable_lcdoffset1_1`).
+        let coincidence_ends = self.line_dot + 1 == self.current_scanline_length()
+            || (self.ly == TOTAL_SCANLINES - 1
+                && self.line_dot + 1 == CGB_LINE_153_LYC0_COMPARE_START_DOT);
+        let waits = if coincidence_ends {
+            0
+        } else {
+            STAT_LYC_INTERRUPT_ENABLE_BIT
+        };
+        self.stat_interrupt_enable = (old & HELD) | (enable & !waits);
         if !self.ordinary_stat_irq_line() {
             self.rewind_stat_irq_line_for_write();
         }
@@ -225,6 +223,13 @@ impl Ppu {
     }
 
     pub(in crate::ppu) fn write_lyc(&mut self, value: u8) {
+        // At normal speed the old coincidence lasts into dot `0`, so a new one that a write starts there leaves no gap (Gambatte `ff45_enable_weirdpoint_lcdoffset1_2`, `ff45_enable_weirdpoint_ds_lcdoffset1_4`).
+        let replaces_coincidence_at_line_start = self.console_model.is_cgb_family()
+            && !self.runtime.stat_state.cpu_double_speed
+            && self.is_lcd_enabled()
+            && self.line_dot == 0
+            && self.runtime.stat_state.lyc_compare_latch
+            && self.stat_interrupt_enable & STAT_LYC_INTERRUPT_ENABLE_BIT != 0;
         let had_coincidence = self.is_lcd_enabled() && self.lyc_coincidence_for_irq_line();
         self.lyc = value;
         if !self.is_lcd_enabled() {
@@ -244,6 +249,7 @@ impl Ppu {
         } else {
             self.rewind_stat_irq_line_for_write();
         }
+        self.runtime.stat_state.irq_line |= replaces_coincidence_at_line_start;
         self.update_lyc_compare_latch();
         let line = self.ordinary_stat_irq_line();
         if line && (!self.runtime.stat_state.irq_line || self.stat_line_drops_at_line_start()) {

@@ -58,11 +58,17 @@ impl PpuRuntimeState {
         self.panel.clear_runtime_scanline_state();
     }
 
+    pub(in crate::ppu) fn drop_awaiting_interrupts(&mut self, mask: u8) {
+        for awaiting in &mut self.interrupts_awaiting_dots {
+            *awaiting &= !mask;
+        }
+    }
+
     pub(in crate::ppu) fn reset_for_startup(&mut self) {
         self.startup_mode_latch = None;
         self.pending_interrupts = 0;
         self.pending_interrupts_hidden_from_cpu_if = 0;
-        self.interrupts_awaiting_next_dot = 0;
+        self.interrupts_awaiting_dots = [0; 2];
         self.blank_frame_active = false;
         self.system_stop_active = false;
         self.oam_corruption_controller = OamCorruptionController;

@@ -459,10 +459,7 @@ impl Ppu {
     fn cgb_palette_data_read_blocked(&self, source: PpuRegisterReadSource) -> bool {
         let mode = match source {
             PpuRegisterReadSource::Immediate => self.current_access_mode(),
-            // The AGE VRAM read window is not evidence for palette RAM, so this keeps the shared edge.
-            PpuRegisterReadSource::CpuBusOperation => {
-                self.bus_access_mode_for_line_dot(self.line_dot.saturating_sub(1))
-            }
+            PpuRegisterReadSource::CpuBusOperation => self.cgb_palette_access_mode(),
         };
         mode == PpuAccessMode::Drawing
     }
@@ -470,9 +467,7 @@ impl Ppu {
     fn cgb_palette_data_write_blocked(&self, source: PpuRegisterWriteSource) -> bool {
         let mode = match source {
             PpuRegisterWriteSource::Immediate => self.current_access_mode(),
-            PpuRegisterWriteSource::CpuMmioCommit => {
-                self.current_published_video_write_access_mode()
-            }
+            PpuRegisterWriteSource::CpuMmioCommit => self.cgb_palette_access_mode(),
         };
         mode == PpuAccessMode::Drawing
     }
@@ -750,7 +745,7 @@ impl Ppu {
             || {
                 self.update_lyc_compare_latch();
                 self.refresh_stat_irq_line();
-                self.hold_cgb_interrupts_until_next_dot(already_pending);
+                self.delay_cgb_interrupts(already_pending);
             },
         );
     }
@@ -1348,8 +1343,16 @@ impl Ppu {
         self.pending_interrupts_hidden_from_cpu_if &= !bit;
     }
 
-    /// The VBlank entry edges and the line `153` `LYC=0` STAT edge reach `IF` before a dispatch that ends on the same T-cycle clears the bit, so the request is lost. The Mode `2` edge arrives after it and survives (Gambatte `lycint_vblankirq_late_retrigger_2`, `lycint143_m1irq_late_retrigger_2`, `lycint152_lyc0irq_late_retrigger_2`, `m2int_m2irq_late_retrigger_1`).
+    /// Drops the requests that a dispatch ending on this T-cycle clears with the `IF` bit it accepted.
+    ///
+    /// On the CGB family that is every request whose event has already happened, even while it is still on its way to `IF` (Gambatte `late_retrigger_*`). On the DMG family the VBlank entry edges and the line `153` `LYC=0` STAT edge reach `IF` before the bit is cleared, and the Mode `2` edge arrives after it and survives (Gambatte `lycint_vblankirq_late_retrigger_2`, `lycint143_m1irq_late_retrigger_2`, `lycint152_lyc0irq_late_retrigger_2`, `m2int_m2irq_late_retrigger_1`).
     pub(crate) fn drop_early_request_on_acknowledge(&mut self, source: InterruptSource) {
+        if self.console_model.is_cgb_family() {
+            self.take_interrupt_request(source);
+            self.drop_awaiting_interrupts(source.mask());
+            return;
+        }
+
         let line_153_lyc0_edge = source == InterruptSource::LcdStat
             && self.stat_state.line_153_lyc0_stat_irq_pretrigger_pending;
         if line_153_lyc0_edge {
@@ -1358,7 +1361,6 @@ impl Ppu {
 
         if self.vblank_entry_dot() {
             self.take_interrupt_request(source);
-            self.interrupts_awaiting_next_dot &= !source.mask();
         }
     }
 
