@@ -5,34 +5,6 @@ const LIGHT_TILE: u8 = 0x10;
 const DARK_TILE: u8 = 0x11;
 const MARK_TILE: u8 = 0x12;
 
-/// Runs one line and applies each write at the end of its line dot, where CPU writes land. As on the machine, the PPU also learns of each write up to four T-cycles before.
-fn run_line_with_writes(ppu: &mut PpuTestRig, writes: &[(u16, u16, u8)]) -> Vec<u8> {
-    ppu.advance_until_line_start(LINE);
-    let t_cycles_per_dot = if ppu.stat_state.cpu_double_speed {
-        2
-    } else {
-        1
-    };
-    while ppu.line_dot < 400 {
-        let line_dot = ppu.line_dot;
-        for &(_, address, value) in writes.iter().filter(|write| write.0 == line_dot) {
-            ppu.write_register(address, value);
-        }
-        let announced_write = writes.iter().find_map(|&(write_dot, address, value)| {
-            let dots_to_commit = write_dot.checked_sub(line_dot + 1)?;
-            let t_cycles_to_commit = dots_to_commit * t_cycles_per_dot;
-            (t_cycles_to_commit < 4).then_some(CpuAnnouncedWrite {
-                address,
-                value,
-                t_cycles_to_commit: t_cycles_to_commit as u8,
-            })
-        });
-        ppu.set_announced_cpu_write(announced_write);
-        ppu.tick();
-    }
-    ppu.current_scanline_bg_pixels.to_vec()
-}
-
 fn rig(model: ConsoleModel, lcdc: u8, wx: u8) -> PpuTestRig {
     let mut ppu = PpuTestRig::with_model(model);
     ppu.apply_startup_state(PpuStartupState {
@@ -67,7 +39,8 @@ fn dmg_window_tilemap_write_reaches_a_tile_index_read_up_to_four_dots_earlier() 
     // DocBoy `change_win_map_wx15` to `wx22`: LCDC.6 is set for eight dots and switches exactly one window tile.
     for (wx, expected_x) in (15..=22).zip([24, 25, 26, 27, 28, 29, 30, 23]) {
         let mut ppu = rig(ConsoleModel::GameBoy, 0xB1, wx);
-        let pixels = run_line_with_writes(&mut ppu, &[(116, 0xFF40, 0xF1), (124, 0xFF40, 0xB1)]);
+        let pixels =
+            run_line_with_writes(&mut ppu, LINE, &[(116, 0xFF40, 0xF1), (124, 0xFF40, 0xB1)]);
 
         assert_eq!(first_x(&pixels, 3), Some(expected_x), "wx={wx}");
         assert_eq!(
@@ -87,7 +60,7 @@ fn dmg_window_disable_keeps_a_committed_tile_and_resumes_at_the_lcd_column() {
     for (wx, expected_x) in (8..=25).zip(expected) {
         let mut ppu = rig(ConsoleModel::GameBoy, 0xF1, wx);
         ppu.write_bg_tilemap_entry(3, 0, MARK_TILE);
-        let pixels = run_line_with_writes(&mut ppu, &[(116, 0xFF40, 0xD1)]);
+        let pixels = run_line_with_writes(&mut ppu, LINE, &[(116, 0xFF40, 0xD1)]);
 
         assert_eq!(first_x(&pixels, 1), Some(expected_x), "wx={wx}");
         assert_eq!(pixels[expected_x - 1], 3, "wx={wx}");
@@ -109,7 +82,7 @@ fn cgb_wx_write_that_lands_right_after_the_match_dot_cancels_the_window() {
     ] {
         let mut ppu = rig(ConsoleModel::GameBoyColor, 0xF1, 7);
         ppu.set_cpu_double_speed(double_speed);
-        let pixels = run_line_with_writes(&mut ppu, &[(write_dot, 0xFF4B, 0xFF)]);
+        let pixels = run_line_with_writes(&mut ppu, LINE, &[(write_dot, 0xFF4B, 0xFF)]);
 
         let expected = if starts { 3 } else { 0 };
         assert!(
@@ -124,7 +97,7 @@ fn double_speed_window_match_keeps_its_mode3_length_without_a_write() {
     let mode0_start_dot = |double_speed| {
         let mut ppu = rig(ConsoleModel::GameBoyColor, 0xF1, 7);
         ppu.set_cpu_double_speed(double_speed);
-        let pixels = run_line_with_writes(&mut ppu, &[]);
+        let pixels = run_line_with_writes(&mut ppu, LINE, &[]);
         assert!(pixels.iter().all(|&pixel| pixel == 3));
         ppu.current_mode0_start_dot()
     };
@@ -147,7 +120,7 @@ fn double_speed_scx_write_reaches_the_tile_that_hardware_has_not_read_yet() {
         for column in 20..32 {
             ppu.write_bg_tilemap_entry(column, 0, DARK_TILE);
         }
-        let pixels = run_line_with_writes(&mut ppu, &[(write_dot, 0xFF43, scx)]);
+        let pixels = run_line_with_writes(&mut ppu, LINE, &[(write_dot, 0xFF43, scx)]);
 
         assert_eq!(
             first_x(&pixels, 3),

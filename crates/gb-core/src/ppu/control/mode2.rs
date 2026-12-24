@@ -241,7 +241,7 @@ impl Ppu {
             sprite
         };
 
-        if sprite_matches_line(sprite, self.ly, self.current_obj_height()) {
+        if sprite_matches_line(sprite, self.ly, self.mode2_scan_obj_height()) {
             self.runtime.mode2_scan_state.push(sprite);
         }
     }

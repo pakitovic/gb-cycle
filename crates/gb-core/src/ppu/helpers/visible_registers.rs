@@ -27,10 +27,6 @@ impl PpuVisibleRegisters {
         self.lcdc & LCDC_BG_ENABLE_BIT != 0
     }
 
-    pub(in crate::ppu) const fn obj_enabled(self) -> bool {
-        self.lcdc & LCDC_OBJ_ENABLE_BIT != 0
-    }
-
     pub(in crate::ppu) const fn window_enabled(self) -> bool {
         self.lcdc & LCDC_WINDOW_ENABLE_BIT != 0
     }

@@ -111,6 +111,10 @@ const MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT: u16 = MODE3_BG_FETCH_PRIMING_DOTS -
 /// Mode `3` dot that checks `LCDC.5` to start the line inside a window that matched `WX = 166` on the previous one.
 const MODE3_WINDOW_CARRY_SAMPLE_DOT: u16 = 4;
 const MODE3_INITIAL_SCX_CAPTURE_DOT: u16 = MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT - 1;
+/// Dots by which the modeled pipeline runs ahead of the comparator that ends the fine-scroll discard. Gambatte `scx_during_m3_ds_*` puts the first comparison on dot `86`.
+const FINE_SCROLL_COMPARE_DELAY_DOTS: u16 = 2;
+/// Dot on which a line starts to fetch its first BG slice.
+const FIRST_SLICE_FETCH_START_DOT: u16 = MODE2_DOTS + 4;
 const MODE3_ABSTRACT_SOURCE_WINDOW_DOTS: u8 =
     (MODE3_BG_FETCH_PRIMING_DOTS - MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT) as u8;
 const MODE3_ABSTRACT_PREVISIBLE_TRANSFER_DOTS: u8 =

@@ -429,3 +429,52 @@ fn cgb_models_do_not_apply_dmg_family_oam_corruption() {
     assert!(!ppu.apply_oam_corruption_event(OamCorruptionEventKind::Write, &mut oam_bytes));
     assert_eq!(oam_bytes, before);
 }
+
+/// Scans a line with `LY` in the lower half of a tall sprite `1` while `LCDC.2` changes at the end of `write_dot`, and returns whether the scan selected the sprite.
+fn scan_selects_tall_sprite_1(model: ConsoleModel, from: u8, to: u8, write_dot: u16) -> bool {
+    let mut ppu = mode2_scan_rig(model);
+    ppu.write_oam_entry(1, 9, 8, 0);
+    ppu.write_register(0xFF40, from);
+    let _ = run_line_with_writes(&mut ppu, 1, &[(write_dot, 0xFF40, to)]);
+    ppu.snapshot()
+        .selected_sprites
+        .iter()
+        .any(|sprite| sprite.oam_index == 1)
+}
+
+#[test]
+fn mode2_scan_sees_an_obj_size_write_that_commits_on_the_same_dot() {
+    const SMALL: u8 = 0x81;
+    const TALL: u8 = 0x85;
+    const SPRITE_1_SCAN_DOT: u16 = 4;
+
+    for model in [ConsoleModel::GameBoy, ConsoleModel::GameBoyColor] {
+        let selected = |from, to, dot| scan_selects_tall_sprite_1(model, from, to, dot);
+
+        assert!(selected(SMALL, TALL, SPRITE_1_SCAN_DOT));
+        assert!(!selected(SMALL, TALL, SPRITE_1_SCAN_DOT + 1));
+        assert!(!selected(TALL, SMALL, SPRITE_1_SCAN_DOT - 1));
+        // The CGB family still sees the old tall size on the dot of the write.
+        assert_eq!(
+            selected(TALL, SMALL, SPRITE_1_SCAN_DOT),
+            model.is_cgb_family()
+        );
+        assert!(selected(TALL, SMALL, SPRITE_1_SCAN_DOT + 1));
+    }
+}
+
+#[test]
+fn dmg_object_fetcher_sees_an_enable_write_before_its_commit() {
+    let line_length = |write_dot| {
+        let mut ppu = mode2_scan_rig(ConsoleModel::GameBoy);
+        ppu.write_register(0xFF40, 0x91);
+        ppu.write_oam_entry(0, 16, 24, 0);
+        let _ = run_line_with_writes(&mut ppu, 1, &[(write_dot, 0xFF40, 0x93)]);
+        ppu.bg_pipeline_state.mode0_start_dot
+    };
+    // Without a fine scroll, the pipeline reaches the object's position on this dot.
+    let match_dot = MODE2_DOTS + 4 + 24;
+
+    assert!(line_length(match_dot + 3) > MODE0_START_DOT);
+    assert_eq!(line_length(match_dot + 4), MODE0_START_DOT);
+}
