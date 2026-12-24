@@ -452,6 +452,7 @@ fn execute_arithmetic_and_control_flow_variants_cover_remaining_private_paths() 
         operations.push(operation);
         match operation {
             CpuExternalOperation::CgbSpeedSwitchPrepared => Some(0x01),
+            CpuExternalOperation::StopWakeLineAsserted => Some(0x00),
             CpuExternalOperation::Bus(CpuBusOperation::Read { address }) => {
                 assert_eq!(address, 0x0101);
                 Some(0x00)
@@ -463,6 +464,7 @@ fn execute_arithmetic_and_control_flow_variants_cover_remaining_private_paths() 
         operations,
         vec![
             CpuExternalOperation::CgbSpeedSwitchPrepared,
+            CpuExternalOperation::StopWakeLineAsserted,
             CpuExternalOperation::Bus(CpuBusOperation::Read { address: 0x0101 }),
         ]
     );

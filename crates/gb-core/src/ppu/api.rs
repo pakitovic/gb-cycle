@@ -591,6 +591,7 @@ impl Ppu {
             self.is_lcd_enabled() && self.current_bus_access_mode() == PpuAccessMode::Drawing
         );
 
+        self.runtime.stat_state.oam_dma_active = dma_oam_active;
         self.publish_interrupts_awaiting_dot();
         self.apply_pending_stat_interrupt_enable();
         let already_pending = self.pending_interrupts;

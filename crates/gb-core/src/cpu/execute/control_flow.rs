@@ -259,8 +259,8 @@ impl CpuCore {
             },
             CpuInstructionKind::Stop => match StopPhase::from_step(step) {
                 Some(StopPhase::ResolveEntry) => {
-                    self.request_stop_div_reset();
-                    if self.cgb_speed_switch_prepared(bus_operation) {
+                    if self.stop_switches_speed(bus_operation) {
+                        self.request_stop_div_reset();
                         let padding_byte = self.read_pc_u8(bus_operation);
                         self.request_cgb_speed_switch();
                         self.enter_speed_switch_pause_state(padding_byte);
@@ -268,6 +268,10 @@ impl CpuCore {
                     }
 
                     let wake_line_asserted = self.stop_wake_line_asserted(bus_operation);
+                    // Only the paths that enter stop mode reset the divider. A held button cancels that entry.
+                    if !wake_line_asserted {
+                        self.request_stop_div_reset();
+                    }
                     let pending_interrupt = if self.ime() {
                         false
                     } else {

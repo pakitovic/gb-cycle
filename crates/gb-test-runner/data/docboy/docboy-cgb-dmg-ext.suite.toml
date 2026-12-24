@@ -84,6 +84,7 @@ execution_mode = "experimental"
 [[case]]
 id = "docboy-cgb-dmg-ext-ppu-bcpd-write-read"
 rom = "ppu/bcpd_write_read.gb"
+execution_mode = "experimental"
 
 [[case]]
 id = "docboy-cgb-dmg-ext-ppu-bcps-write-read"

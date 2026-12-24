@@ -303,7 +303,7 @@ fn stop_with_ime_enabled_and_a_selected_held_button_behaves_like_a_one_byte_nop(
 }
 
 #[test]
-fn stop_nop_like_entry_still_resets_div_before_running_immediately_again() {
+fn stop_nop_like_entry_with_a_held_button_does_not_reset_div() {
     let mut machine = Machine::new(
         MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
     );
@@ -324,11 +324,11 @@ fn stop_nop_like_entry_still_resets_div_before_running_immediately_again() {
         machine.cpu().execution_state(),
         CpuExecutionState::FetchOpcode { t_cycle: 0 }
     );
-    assert_eq!(machine.read_bus(0xFF04), 0x00);
+    assert_eq!(machine.read_bus(0xFF04), 0xAB);
 
     step_machine_t_cycles(&mut machine, 256);
 
-    assert_eq!(machine.read_bus(0xFF04), 0x01);
+    assert_eq!(machine.read_bus(0xFF04), 0xAC);
 }
 
 #[test]
@@ -515,4 +515,29 @@ fn stop_can_wake_again_after_the_button_is_released_and_pressed_again() {
         CpuExecutionState::FetchOpcode { t_cycle: 0 }
     );
     assert_eq!(machine.cpu().registers().pc, 0x0104);
+}
+
+#[test]
+fn stop_with_a_held_button_keeps_the_prepared_cgb_speed_switch_pending() {
+    // The native CGB handoff leaves both `P1` rows selected, so any held button counts.
+    let mut rom = build_test_rom(&[0xF3, 0x10, 0x04, 0x00], 0x12);
+    rom[0x0143] = 0x80;
+    let mut machine = Machine::new(
+        MachineConfig::new(ConsoleModel::GameBoyColor).with_startup_mode(StartupMode::SkipBoot),
+    );
+    machine
+        .load_cartridge(rom)
+        .expect("NoMBC test ROM should load");
+
+    assert_eq!(machine.read_bus(0xFF00), 0xCF);
+    machine.write_bus(0xFF4D, 0x01);
+    machine.set_joypad_button_pressed(JoypadButton::A, true);
+    machine.write_bus(0xFF0F, 0x00);
+    let div = machine.read_bus(0xFF04);
+    step_machine_t_cycles(&mut machine, 16);
+
+    assert_eq!(machine.cpu().execution_state(), CpuExecutionState::Halted);
+    assert_eq!(machine.cpu().registers().pc, 0x0103);
+    assert_eq!(machine.read_bus(0xFF4D), 0x7F);
+    assert!(machine.read_bus(0xFF04).wrapping_sub(div) <= 1);
 }

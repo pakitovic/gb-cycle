@@ -130,7 +130,7 @@ impl CpuCore {
         // explicit ServiceStopWakeBuggedInterrupt path.
         // With a pending interrupt, a prepared CGB speed switch also happens on this M-cycle: `STOP` takes one byte and the CPU does not pause.
         if opcode == 0x10 {
-            if self.cgb_speed_switch_prepared(bus_operation) {
+            if self.stop_switches_speed(bus_operation) {
                 if self
                     .current_highest_pending_interrupt(bus_operation)
                     .is_some()
@@ -140,7 +140,6 @@ impl CpuCore {
                     return;
                 }
             } else if self.stop_completes_on_fetch_machine_cycle(bus_operation) {
-                self.request_stop_div_reset();
                 self.finish_instruction();
                 return;
             }
@@ -297,6 +296,15 @@ impl CpuCore {
             step: 0,
             t_cycle: 0,
         };
+    }
+
+    /// A held button in a selected row keeps `STOP` from entering stop mode, so a prepared speed switch stays pending (DocBoy `stop_key1_joypad1_*`, SameBoy).
+    pub(super) fn stop_switches_speed(
+        &mut self,
+        bus_operation: &mut CpuExternalCallback<'_>,
+    ) -> bool {
+        self.cgb_speed_switch_prepared(bus_operation)
+            && !self.stop_wake_line_asserted(bus_operation)
     }
 
     pub(super) fn request_stop_div_reset(&mut self) {

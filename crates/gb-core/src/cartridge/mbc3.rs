@@ -292,25 +292,17 @@ impl Mbc3Cartridge {
     }
 
     pub(in crate::cartridge) fn latch_rtc_if_needed(&mut self, value: u8) {
-        if !self.has_rtc {
-            self.rtc_latch_armed = value == 0x00;
-            return;
-        }
-
-        if value == 0x00 {
-            self.rtc_latch_armed = true;
-            return;
-        }
-
-        // Keep the first accepted latch on the documented 0x00 -> 0x01 edge, but
-        // continue to accept follow-up non-zero relatches once a valid snapshot
-        // exists so the curated cpp RTC oracle stays stable.
-        if (self.rtc_latch_armed && value == 0x01) || self.rtc_latched_valid {
+        let latch_line_high = value & 0x01 != 0;
+        // The first latch needs a rising edge on bit `0`, whatever the other bits hold (DocBoy `mbc3_rtc_latch_0_to_3`, `mbc3_rtc_latch_4_to_3`, `mbc3_rtc_latch_0_to_2`).
+        let first_latch = self.rtc_latch_armed && latch_line_high;
+        // Once a snapshot exists, every non-zero write refreshes it. `cpp/latch-rtc-test` writes arbitrary bytes, even after even, and expects a new snapshot each time.
+        let relatch = self.rtc_latched_valid && value != 0;
+        if self.has_rtc && (first_latch || relatch) {
             self.rtc_latched = self.rtc_live;
             self.rtc_latched_valid = true;
         }
 
-        self.rtc_latch_armed = false;
+        self.rtc_latch_armed = !latch_line_high;
     }
 
     fn note_rtc_register_write(&mut self, register: Mbc3RtcRegister) {
