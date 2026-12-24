@@ -121,16 +121,22 @@ fn cgb_palette_data_access_blocks_in_mode3_but_blocked_writes_still_increment() 
     ppu.lcdc = 0x80;
     ppu.lcd_state = PpuLcdState::Enabled;
     ppu.ly = 0;
-    ppu.line_dot = MODE2_DOTS + 1;
+    ppu.line_dot = MODE2_DOTS + 3;
 
     ppu.write_register(0xFF68, 0x80);
+    assert_eq!(
+        ppu.read_register_with_source(0xFF69, PpuRegisterReadSource::CpuBusOperation),
+        0x00,
+        "palette data locks one dot after VRAM"
+    );
+
+    ppu.line_dot = MODE2_DOTS + 4;
 
     assert_eq!(
         ppu.read_register_with_source(0xFF69, PpuRegisterReadSource::CpuBusOperation),
         0xFF
     );
 
-    ppu.line_dot = MODE2_DOTS + 3;
     ppu.write_register_with_source(0xFF69, 0x12, PpuRegisterWriteSource::CpuMmioCommit);
 
     assert_eq!(ppu.read_register(0xFF68), 0xC1);

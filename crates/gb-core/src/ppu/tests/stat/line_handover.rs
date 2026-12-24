@@ -57,7 +57,7 @@ fn a_line_start_separates_two_sources_that_do_not_overlap() {
         ] {
             let mut ppu = rig_before(model, stat, ly, lyc, DOTS_PER_SCANLINE - 1);
             assert!(ppu.stat_state.irq_line, "{model:?} {stat:#04x}");
-            ppu.tick_n(2);
+            ppu.tick_n(3);
             assert_eq!(requests_stat(&mut ppu), expected, "{model:?} {stat:#04x}");
         }
     }
@@ -127,7 +127,7 @@ fn cgb_stat_write_that_disables_a_source_on_its_edge_loses_only_modes_1_and_2() 
         }
         ppu.line_dot
     };
-    for (lead_dots, expected) in [(2, false), (1, true), (0, true)] {
+    for (lead_dots, expected) in [(2, false), (1, false), (0, true)] {
         let mut ppu = rig_before(ConsoleModel::GameBoyColor, M0, 10, 0, MODE2_DOTS);
         assert_eq!(
             write_requests_stat(&mut ppu, mode0_rise_dot - lead_dots, (0xFF41, 0)),
@@ -160,7 +160,7 @@ fn cgb_lyc_write_delays_its_request_and_the_end_of_the_coincidence() {
     assert!(requests_stat(&mut ppu));
 
     ppu.write_register_with_source(0xFF45, 0, PpuRegisterWriteSource::CpuMmioCommit);
-    ppu.tick_n(3);
+    ppu.tick_n(2);
     assert!(ppu.stat_state.irq_line);
     ppu.tick();
     assert!(!ppu.stat_state.irq_line);
@@ -176,7 +176,7 @@ fn an_acknowledge_on_the_vblank_entry_dot_drops_the_acknowledged_source() {
             let mut ppu = rig_before(model, M1, 143, 0, DOTS_PER_SCANLINE - 1);
             ppu.tick();
             ppu.drop_early_request_on_acknowledge(acknowledged);
-            ppu.tick();
+            ppu.tick_n(2);
             assert_eq!(drain_ppu_interrupts(&mut ppu), vec![left], "{model:?}");
         }
     }
@@ -213,5 +213,132 @@ fn only_a_mode0_edge_counts_as_a_pending_mode0_request() {
             !request_is_mode0(model, STAT_MODE2_INTERRUPT_ENABLE_BIT, 300),
             "{model:?}"
         );
+    }
+}
+
+#[test]
+fn cgb_if_write_cancels_the_requests_that_arrive_until_the_next_dot() {
+    // The Mode 2 source rises two dots before the line, `dots_after` counts from there.
+    for (double_speed, dots_after, expected) in [
+        (false, 0, true),
+        (false, 1, false),
+        (false, 2, false),
+        (true, 0, false),
+        (true, 1, false),
+    ] {
+        let mut ppu = rig_before(
+            ConsoleModel::GameBoyColor,
+            M2,
+            10,
+            0,
+            DOTS_PER_SCANLINE - 10,
+        );
+        ppu.set_cpu_double_speed(double_speed);
+        while !ppu.stat_state.irq_line {
+            ppu.tick();
+        }
+        ppu.tick_n(dots_after);
+        ppu.cancel_requests_overwritten_by_if_write();
+        ppu.tick_n(2);
+        assert_eq!(
+            requests_stat(&mut ppu),
+            expected,
+            "{dots_after} dots after the edge, double_speed={double_speed}"
+        );
+    }
+}
+
+#[test]
+fn cgb_acknowledge_drops_a_request_that_is_still_on_its_way_to_if() {
+    for double_speed in [false, true] {
+        let mut ppu = rig_before(
+            ConsoleModel::GameBoyColor,
+            M2,
+            10,
+            0,
+            DOTS_PER_SCANLINE - 10,
+        );
+        ppu.set_cpu_double_speed(double_speed);
+        while !ppu.stat_state.irq_line {
+            ppu.tick();
+        }
+        ppu.drop_early_request_on_acknowledge(InterruptSource::LcdStat);
+        ppu.tick_n(2);
+        assert!(!requests_stat(&mut ppu), "double_speed={double_speed}");
+    }
+}
+
+#[test]
+fn cgb_line_153_reads_the_coincidence_of_lyc_153_and_then_of_lyc_0() {
+    use HardwareRevision::{CpuCgbC, CpuCgbE};
+    // (revision, double speed, LYC, dots that read the coincidence bit set)
+    for (revision, double_speed, lyc, set_dots) in [
+        (CpuCgbC, false, 153, 1..=7),
+        (CpuCgbE, false, 153, 1..=8),
+        (CpuCgbC, false, 0, 9..=20),
+        (CpuCgbE, false, 0, 9..=20),
+        (CpuCgbC, true, 153, 0..=7),
+        (CpuCgbE, true, 0, 8..=20),
+    ] {
+        let mut ppu = rig_before(
+            ConsoleModel::GameBoyColor,
+            0,
+            152,
+            lyc,
+            DOTS_PER_SCANLINE - 1,
+        );
+        ppu.hardware_revision = revision;
+        ppu.set_cpu_double_speed(double_speed);
+        for line_dot in 0..=20 {
+            ppu.tick();
+            assert_eq!(ppu.line_dot, line_dot);
+            let stat =
+                ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation);
+            assert_eq!(
+                stat & 0x04 != 0,
+                set_dots.contains(&line_dot),
+                "{revision:?} LYC {lyc} dot {line_dot} double_speed={double_speed}"
+            );
+        }
+    }
+}
+
+#[test]
+fn cgb_lyc_write_on_dot_0_continues_the_old_coincidence_only_at_normal_speed() {
+    for (double_speed, expected) in [(false, false), (true, true)] {
+        let mut ppu = rig_before(ConsoleModel::GameBoyColor, LYC, 5, 5, 100);
+        ppu.set_cpu_double_speed(double_speed);
+        ppu.tick();
+        assert_eq!(
+            write_requests_stat(&mut ppu, 0, (0xFF45, 6)),
+            expected,
+            "double_speed={double_speed}"
+        );
+    }
+}
+
+#[test]
+fn cgb_visible_mode_changes_on_the_first_dot_only_at_double_speed() {
+    use PpuAccessMode::{Drawing, HBlank, OamScan, VBlank};
+    // (line, first dot, modes read from that dot on at normal speed, the same at double speed)
+    for (ly, first_dot, normal, double) in [
+        (1, 0, [HBlank, OamScan], [OamScan, OamScan]),
+        (0, 0, [VBlank, OamScan], [OamScan, OamScan]),
+        (1, 80, [OamScan, Drawing], [Drawing, Drawing]),
+        (144, 0, [HBlank, HBlank], [HBlank, VBlank]),
+    ] {
+        for (double_speed, expected) in [(false, normal), (true, double)] {
+            let mut ppu = rig_before(ConsoleModel::GameBoyColor, 0, ly, 200, first_dot);
+            ppu.set_cpu_double_speed(double_speed);
+            ppu.stat_state.vblank_wrap_line0_stat_delay_active = ly == 0;
+            let modes = [first_dot, first_dot + 1].map(|line_dot| {
+                ppu.line_dot = line_dot;
+                ppu.current_published_stat_access_mode()
+            });
+            assert_eq!(
+                modes, expected,
+                "{ly}.{first_dot} double_speed={double_speed}"
+            );
+        }
     }
 }

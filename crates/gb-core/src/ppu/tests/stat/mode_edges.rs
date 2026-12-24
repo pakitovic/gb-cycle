@@ -257,7 +257,7 @@ fn ordinary_lyc_stat_edge_rises_at_dot0_hidden_from_same_cycle_cpu_if_reads() {
 }
 
 #[test]
-fn cgb_line_start_holds_stat_requests_for_one_dot_only_at_normal_speed() {
+fn cgb_stat_requests_reach_if_two_dots_after_the_event_and_one_at_double_speed() {
     for (stat, double_speed, event_line_dot) in [
         (STAT_LYC_INTERRUPT_ENABLE_BIT, false, 0),
         (STAT_LYC_INTERRUPT_ENABLE_BIT, true, 0),
@@ -300,13 +300,14 @@ fn cgb_line_start_holds_stat_requests_for_one_dot_only_at_normal_speed() {
             event_line_dot,
             "{stat:#04X} double_speed={double_speed}"
         );
-        assert_eq!(
-            ppu.pending_interrupt_request_mask() == 0,
-            !double_speed,
-            "{stat:#04X} double_speed={double_speed}"
-        );
-
-        ppu.tick();
+        for _ in 0..if double_speed { 1 } else { 2 } {
+            assert_eq!(
+                ppu.pending_interrupt_request_mask(),
+                0,
+                "{stat:#04X} double_speed={double_speed}"
+            );
+            ppu.tick();
+        }
 
         assert_eq!(
             ppu.pending_interrupt_request_mask(),
@@ -504,15 +505,12 @@ fn cgb_line153_lyc_edges_follow_the_cgb_compare_schedule() {
 
     lyc153.tick();
 
-    assert_eq!(
-        lyc153.snapshot().line_dot,
-        CGB_LINE_153_LYC153_COMPARE_START_DOT
-    );
+    assert_eq!(lyc153.snapshot().line_dot, 1);
     assert!(lyc153.snapshot().lyc_coincidence);
     assert_eq!(
         lyc153.pending_interrupt_request_mask() & InterruptSource::LcdStat.mask(),
         0,
-        "CGB requests reach IF one dot after the PPU event"
+        "CGB requests reach IF two dots after the PPU event"
     );
 
     lyc153.tick();
@@ -543,21 +541,7 @@ fn cgb_line153_lyc_edges_follow_the_cgb_compare_schedule() {
     lyc0.blank_frame_active = false;
     lyc0.startup_mode_latch = None;
     lyc0.stat_state.irq_line = false;
-    lyc0.line_dot = CGB_LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT - 1;
-
-    lyc0.tick();
-
-    assert_eq!(
-        lyc0.snapshot().line_dot,
-        CGB_LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT
-    );
-    assert_eq!(lyc0.read_register(0xFF44), 0);
-    assert!(!lyc0.snapshot().lyc_coincidence);
-    assert_eq!(
-        lyc0.pending_interrupt_request_mask(),
-        0,
-        "the LYC=0 edge on line 153 is held for the next dot like every other CGB edge"
-    );
+    lyc0.line_dot = CGB_LINE_153_LYC0_COMPARE_START_DOT - 1;
 
     lyc0.tick();
 
@@ -565,7 +549,21 @@ fn cgb_line153_lyc_edges_follow_the_cgb_compare_schedule() {
         lyc0.snapshot().line_dot,
         CGB_LINE_153_LYC0_COMPARE_START_DOT
     );
+    assert_eq!(lyc0.read_register(0xFF44), 0);
+    assert!(!lyc0.snapshot().lyc_coincidence);
+    assert_eq!(
+        lyc0.pending_interrupt_request_mask(),
+        0,
+        "the LYC=0 edge on line 153 travels to IF like every other CGB edge"
+    );
+
+    lyc0.tick();
+
     assert!(lyc0.snapshot().lyc_coincidence);
+    assert_eq!(lyc0.pending_interrupt_request_mask(), 0);
+
+    lyc0.tick();
+
     assert_eq!(
         lyc0.pending_interrupt_request_mask(),
         InterruptSource::LcdStat.mask()
@@ -722,13 +720,13 @@ fn if_write_on_the_mode0_request_dot_cancels_only_that_dmg_request() {
     let mut ppu = dmg_mode0_stat_ppu(3);
     ppu.line_dot = ppu.current_mode0_start_dot() - DMG_MODE0_STAT_PRETRIGGER_DOTS;
     ppu.refresh_stat_irq_line();
-    ppu.cancel_mode0_stat_request_overwritten_by_if_write();
+    ppu.cancel_requests_overwritten_by_if_write();
     assert_eq!(ppu.pending_interrupt_request_mask(), 0);
 
     let mut mode2 = dmg_mode2_stat_ppu();
     mode2.line_dot = mode2.current_scanline_length() - 4;
     mode2.refresh_stat_irq_line();
-    mode2.cancel_mode0_stat_request_overwritten_by_if_write();
+    mode2.cancel_requests_overwritten_by_if_write();
     assert_eq!(
         mode2.pending_interrupt_request_mask(),
         InterruptSource::LcdStat.mask()

@@ -84,6 +84,17 @@ fn wy_frame_latch_samples_the_current_line_on_dot_450() {
 }
 
 #[test]
+fn cgb_line_0_forgets_a_wy_that_changes_up_to_dot_3() {
+    // Gambatte `late_wy_lcdoffset1_1`.
+    for (write_dot, latched) in [(3, false), (4, true)] {
+        let mut ppu = rig(ConsoleModel::GameBoyColor, WINDOW_ON, 0, 7);
+        ppu.advance_until_line_start(1);
+        run_to_hblank(&mut ppu, 0, (0, write_dot, WY, 200));
+        assert_eq!(ppu.window_state.wy_triggered, latched, "dot {write_dot}");
+    }
+}
+
+#[test]
 fn wy_frame_latch_needs_lcdc5_on_the_matching_line() {
     for model in [ConsoleModel::GameBoy, ConsoleModel::GameBoyColor] {
         let mut ppu = rig(model, WINDOW_OFF, 3, 7);

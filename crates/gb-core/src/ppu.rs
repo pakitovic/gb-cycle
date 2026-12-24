@@ -69,7 +69,6 @@ const DMG_LCD_RESTART_MODE0_STAT_IRQ_DELAY_DOTS: u16 = 1;
 const DMG_MODE0_STAT_PRETRIGGER_DOTS: u16 = 2;
 /// Dots from the last pixel but one to Mode `0` on a line that does not stall its last pixel.
 const SECOND_TO_LAST_PIXEL_TO_MODE0_DOTS: u16 = 2;
-const CGB_MODE0_STAT_IRQ_DELAY_DOTS: u16 = 1;
 const CPU_LCDC_ENABLE_EFFECT_DELAY_T_CYCLES: u8 = 5;
 /// AGE `stat-mode-ds` and `stat-mode-window-ds` place every CPU access one dot earlier in the frame than an enable at normal speed does.
 const DOUBLE_SPEED_CPU_LCDC_ENABLE_EFFECT_DELAY_T_CYCLES: u8 =
@@ -82,26 +81,23 @@ const LINE_153_LYC153_COMPARE_START_DOT: u16 = 3;
 const LINE_153_LYC153_COMPARE_END_DOT: u16 = 5;
 const LINE_153_LYC0_COMPARE_START_DOT: u16 = 12;
 const LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT: u16 = LINE_153_LYC0_COMPARE_START_DOT - 4;
-const CGB_LINE_153_LYC153_COMPARE_START_DOT: u16 = 1;
+/// On the CGB family the `LYC=153` comparison starts with line `153`. At double speed it ends one dot earlier (Gambatte `lyc153_late_ff45_enable_ds_lcdoffset1_2`).
 const CGB_LINE_153_LYC153_COMPARE_END_DOT: u16 = 5;
-const CGB_LINE_153_LYC0_COMPARE_START_DOT: u16 = 9;
-const CGB_LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT: u16 = CGB_LINE_153_LYC0_COMPARE_START_DOT - 1;
+const CGB_LINE_153_LYC0_COMPARE_START_DOT: u16 = 8;
+/// At double speed the comparison stops one dot earlier.
 const CGB_LINE_END_LYC_COMPARE_BLANK_DOTS: u16 = 3;
 /// A STAT interrupt that a normal-speed CGB `LYC` write causes starts one M-cycle later than one from a `STAT` write (Gambatte `lyc_ff45_trigger_delay_2`).
 const CGB_LYC_WRITE_STAT_REQUEST_DELAY_DOTS: u8 = 4;
 /// The Mode `2` STAT source is a pulse at the line start, not a level for the whole OAM scan (Gambatte `late_ff41_enable_after_m2int`).
-const MODE2_STAT_PULSE_DOTS: u16 = 1;
-/// Double-speed writes land half a dot later, and one on dot `1` still starts a request (Gambatte `m2enable/late_enable_ds_1`). A normal-speed write there does not (`late_enable_lcdoffset3_2`).
-const DOUBLE_SPEED_MODE2_STAT_PULSE_DOTS: u16 = 2;
+const MODE2_STAT_PULSE_DOTS: u16 = 2;
 const LINE0_VBLANK_WRAP_STAT_READBACK_DELAY_DOTS: u16 = 4;
-const DOUBLE_SPEED_LINE0_VBLANK_WRAP_STAT_READBACK_DELAY_DOTS: u16 = 1;
 /// The DMG-family Mode `2` STAT source rises one CPU M-cycle before the line starts.
 const MODE2_STAT_PRETRIGGER_DOTS: u16 = 4;
 /// AGE `stat-mode-window-ds` pins the CGB lead at double speed. At normal speed a `STAT` write four dots before the line still comes before the rise (Gambatte `m2enable/late_enable_m0disable_1`).
 const CGB_MODE2_STAT_PRETRIGGER_DOTS: u16 = 2;
 /// Dots during which the STAT line keeps the coincidence that a CGB-family `LYC` write ends (Gambatte `lycdisable_ff45_2`, `lycdisable_ff45_scx1_ds_2`).
-const CGB_LYC_COINCIDENCE_HOLD_DOTS: u8 = 4;
-const CGB_DOUBLE_SPEED_LYC_COINCIDENCE_HOLD_DOTS: u8 = 2;
+const CGB_LYC_COINCIDENCE_HOLD_DOTS: u8 = 3;
+const CGB_DOUBLE_SPEED_LYC_COINCIDENCE_HOLD_DOTS: u8 = 1;
 const DMG_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS: u16 = 4;
 const CGB_COMPAT_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS: u16 = 4;
 /// Gambatte `lyc143_late_m2enable_lycdisable_1` writes `STAT` four dots before VBlank and still sees the source rise, and `ly143_late_m2enable_2` at VBlank does not.
@@ -617,8 +613,8 @@ pub struct PpuRuntimeState {
     stat_state: StatState,
     pending_interrupts: u8,
     pending_interrupts_hidden_from_cpu_if: u8,
-    /// CGB-family requests raised by the last dot, which reach `IF` on the next one.
-    interrupts_awaiting_next_dot: u8,
+    /// CGB-family requests on their way to `IF`: the first set arrives on the next dot and the second one a dot later.
+    interrupts_awaiting_dots: [u8; 2],
     blank_frame_active: bool,
     system_stop_active: bool,
     oam_corruption_controller: OamCorruptionController,
@@ -641,7 +637,7 @@ struct PpuRuntimeSaveState {
     #[serde(default)]
     pending_interrupts_hidden_from_cpu_if: u8,
     #[serde(default)]
-    interrupts_awaiting_next_dot: u8,
+    interrupts_awaiting_dots: [u8; 2],
     blank_frame_active: bool,
     system_stop_active: bool,
     oam_corruption_controller: OamCorruptionController,
@@ -661,7 +657,7 @@ impl PpuRuntimeState {
             stat_state: self.stat_state.clone(),
             pending_interrupts: self.pending_interrupts,
             pending_interrupts_hidden_from_cpu_if: self.pending_interrupts_hidden_from_cpu_if,
-            interrupts_awaiting_next_dot: self.interrupts_awaiting_next_dot,
+            interrupts_awaiting_dots: self.interrupts_awaiting_dots,
             blank_frame_active: self.blank_frame_active,
             system_stop_active: self.system_stop_active,
             oam_corruption_controller: self.oam_corruption_controller,
@@ -680,7 +676,7 @@ impl PpuRuntimeState {
         self.stat_state = state.stat_state.clone();
         self.pending_interrupts = state.pending_interrupts;
         self.pending_interrupts_hidden_from_cpu_if = state.pending_interrupts_hidden_from_cpu_if;
-        self.interrupts_awaiting_next_dot = state.interrupts_awaiting_next_dot;
+        self.interrupts_awaiting_dots = state.interrupts_awaiting_dots;
         self.blank_frame_active = state.blank_frame_active;
         self.system_stop_active = state.system_stop_active;
         self.oam_corruption_controller = state.oam_corruption_controller;
@@ -702,7 +698,7 @@ impl Default for PpuRuntimeState {
             stat_state: StatState::default(),
             pending_interrupts: 0,
             pending_interrupts_hidden_from_cpu_if: 0,
-            interrupts_awaiting_next_dot: 0,
+            interrupts_awaiting_dots: [0; 2],
             blank_frame_active: false,
             system_stop_active: false,
             oam_corruption_controller: OamCorruptionController,

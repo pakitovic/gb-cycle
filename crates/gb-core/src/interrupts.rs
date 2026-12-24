@@ -5,9 +5,8 @@ const INTERRUPT_REQUEST_MASK: u8 = 0x1F;
 const INTERRUPT_FLAG_FORCED_HIGH_BITS: u8 = 0xE0;
 /// T-cycles after a CGB-family dispatch clears an `IF` bit in which the clear still wins over a new timer or serial request of the same source. Gambatte `tc00_irq_late_retrigger_2` and `start_wait_trigger_int8_read_if_2` show one M-cycle more than on DMG.
 const CGB_ACKNOWLEDGE_HOLD_T_CYCLES: u64 = 4;
-/// T-cycles after the vector commit in which the acknowledge still wins over a Mode `0` STAT request. Gambatte `late_m0irq_retrigger_2` and `late_m0irq_retrigger_scx1_1` fix the last lost and the first kept T-cycle of both families.
+/// T-cycles after the vector commit in which a DMG-family acknowledge still wins over a Mode `0` STAT request. Gambatte `late_m0irq_retrigger_2` and `late_m0irq_retrigger_scx1_1` fix the last lost and the first kept T-cycle. On the CGB family the PPU drops the requests that are still on their way to `IF`.
 const DMG_MODE0_ACKNOWLEDGE_HOLD_T_CYCLES: u64 = 1;
-const CGB_MODE0_ACKNOWLEDGE_HOLD_T_CYCLES: u64 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum InterruptControllerStatus {
@@ -173,9 +172,7 @@ impl InterruptController {
         self.clear(source);
         context.take_interrupt_request(source);
         let hold_t_cycles = match source {
-            InterruptSource::LcdStat if self.console_model.is_cgb_family() => {
-                CGB_MODE0_ACKNOWLEDGE_HOLD_T_CYCLES
-            }
+            InterruptSource::LcdStat if self.console_model.is_cgb_family() => 0,
             InterruptSource::LcdStat => DMG_MODE0_ACKNOWLEDGE_HOLD_T_CYCLES,
             _ if self.console_model.is_cgb_family() => CGB_ACKNOWLEDGE_HOLD_T_CYCLES,
             _ => 0,

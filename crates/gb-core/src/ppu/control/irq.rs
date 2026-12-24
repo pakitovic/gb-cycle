@@ -24,16 +24,15 @@ impl Ppu {
 
     pub(in crate::ppu) fn live_ly_for_lyc_compare(&self) -> Option<u8> {
         if self.console_model.is_cgb_family() && self.ly == TOTAL_SCANLINES - 1 {
+            let lyc153_end_dot = self.cgb_line_153_lyc153_compare_end_dot();
+
             return match self.line_dot {
-                CGB_LINE_153_LYC153_COMPARE_START_DOT..CGB_LINE_153_LYC153_COMPARE_END_DOT => {
-                    Some(TOTAL_SCANLINES - 1)
-                }
-                CGB_LINE_153_LYC0_COMPARE_START_DOT.. => {
-                    if self.lyc_compare_blanked_at_line_end() {
-                        None
-                    } else {
-                        Some(0)
-                    }
+                0 => None,
+                dot if dot < lyc153_end_dot => Some(TOTAL_SCANLINES - 1),
+                dot if dot > CGB_LINE_153_LYC0_COMPARE_START_DOT
+                    && !self.lyc_compare_blanked_at_line_end() =>
+                {
+                    Some(0)
                 }
                 _ => None,
             };
@@ -64,9 +63,16 @@ impl Ppu {
         Some(self.ly)
     }
 
+    fn cgb_line_153_lyc153_compare_end_dot(&self) -> u16 {
+        CGB_LINE_153_LYC153_COMPARE_END_DOT - u16::from(self.runtime.stat_state.cpu_double_speed)
+    }
+
     fn lyc_compare_blanked_at_line_end(&self) -> bool {
+        let blank_dots = CGB_LINE_END_LYC_COMPARE_BLANK_DOTS
+            + u16::from(self.runtime.stat_state.cpu_double_speed);
+
         self.console_model.is_cgb_family()
-            && self.line_dot + CGB_LINE_END_LYC_COMPARE_BLANK_DOTS >= self.current_scanline_length()
+            && self.line_dot + blank_dots >= self.current_scanline_length()
     }
 
     pub(in crate::ppu) fn update_lyc_compare_latch(&mut self) {
@@ -83,8 +89,8 @@ impl Ppu {
         match self.live_ly_for_lyc_compare() {
             Some(compare_ly) => compare_ly == self.lyc,
             None => {
-                if self.regular_line_dot0_compare_window() {
-                    self.ly == self.lyc
+                if let Some(compare_ly) = self.lyc_compare_ly_starting_now() {
+                    compare_ly == self.lyc
                 } else {
                     self.runtime.stat_state.lyc_compare_latch
                 }
@@ -92,8 +98,19 @@ impl Ppu {
         }
     }
 
-    fn regular_line_dot0_compare_window(&self) -> bool {
-        self.line_dot == self.line_entry_dot() && self.ly != TOTAL_SCANLINES - 1
+    /// The value that `LYC` starts to compare against on this dot. The STAT line sees it one dot before a normal-speed read or `STAT` write does.
+    fn lyc_compare_ly_starting_now(&self) -> Option<u8> {
+        let on_line_153 = self.ly == TOTAL_SCANLINES - 1;
+        let cgb_family = self.console_model.is_cgb_family();
+
+        if self.line_dot == self.line_entry_dot() && (cgb_family || !on_line_153) {
+            Some(self.ly)
+        } else if self.line_dot == CGB_LINE_153_LYC0_COMPARE_START_DOT && cgb_family && on_line_153
+        {
+            Some(0)
+        } else {
+            None
+        }
     }
 
     pub(in crate::ppu) fn lyc_coincidence_for_readback(&self) -> bool {
@@ -103,6 +120,14 @@ impl Ppu {
 
         match self.live_ly_for_lyc_compare() {
             Some(compare_ly) => compare_ly == self.lyc,
+            // At double speed the new coincidence already shows (Gambatte `offset1_lyc8fint_m1stat_ds_1`). At normal speed the old one is gone up to CPU-CGB-C (Gambatte `lycint152_lyc0flag_4`, `lycint152_lyc153flag_3`) and still shows on later revisions (DocBoy `ly_152_lyc_eq_ly_lyc152_timing_round5`, `ly_153_lyc_eq_ly_lyc153_timing_round3`).
+            None if self.console_model.is_cgb_family()
+                && (self.runtime.stat_state.cpu_double_speed
+                    || !self.cgb_late_cpu_access_revision())
+                && let Some(compare_ly) = self.lyc_compare_ly_starting_now() =>
+            {
+                self.runtime.stat_state.cpu_double_speed && compare_ly == self.lyc
+            }
             None => self.console_model.is_cgb_family() && self.runtime.stat_state.lyc_compare_latch,
         }
     }
@@ -155,7 +180,7 @@ impl Ppu {
             PpuAccessMode::VBlank => stat_interrupt_enable & STAT_MODE1_INTERRUPT_ENABLE_BIT != 0,
             PpuAccessMode::OamScan => {
                 stat_interrupt_enable & STAT_MODE2_INTERRUPT_ENABLE_BIT != 0
-                    && self.line_dot < self.mode2_stat_pulse_dots()
+                    && self.line_dot < MODE2_STAT_PULSE_DOTS
             }
             PpuAccessMode::Drawing => false,
         };
@@ -175,11 +200,12 @@ impl Ppu {
             && self.line_dot + 1 == self.current_scanline_length()
     }
 
-    /// The CGB-family Mode `1` STAT source covers the first dot of line `0` (Gambatte `late_enable_m1disable_ly0_2`, `lycstatwirq_trigger_ly00_10_50_1`).
+    /// At normal speed the CGB-family Mode `1` STAT source covers the first dot of line `0` (Gambatte `late_enable_m1disable_ly0_2`, `lycstatwirq_trigger_ly00_10_50_1`).
     fn cgb_mode1_stat_source_lingers(&self) -> bool {
         self.ly == 0
             && self.line_dot == 0
             && self.console_model.is_cgb_family()
+            && !self.runtime.stat_state.cpu_double_speed
             && !self.lcd_restart_phase.is_first_line_after_enable_active(0)
     }
 
@@ -262,32 +288,21 @@ impl Ppu {
             return mode0_start_dot.saturating_add(startup_scx_seam_delay);
         }
 
-        // CGB-family CPUs sample at the end of the M-cycle whether they run or halt, so this delay gives the `SCX&7` groups `0..=2`, `3..=6`, and `7` to both.
-        if self.console_model.is_cgb_family() {
-            return mode0_start_dot.saturating_add(CGB_MODE0_STAT_IRQ_DELAY_DOTS);
-        }
-
-        if !self.runtime.stat_state.lcd_restart_raster_phase_active {
+        // CGB-family CPUs sample at the end of the M-cycle whether they run or halt, so one start gives the `SCX&7` groups `0..=2`, `3..=6`, and `7` to both.
+        if self.console_model.is_cgb_family()
+            || !self.runtime.stat_state.lcd_restart_raster_phase_active
+        {
             return mode0_start_dot;
         }
 
         mode0_start_dot.saturating_add(DMG_LCD_RESTART_MODE0_STAT_IRQ_DELAY_DOTS)
     }
 
-    /// On the CGB family a `STAT` write that lands one dot before the Mode `0` source rises already finds it high (Gambatte `disable_2`, `disable_scx5_ds_2`, `lycdisable_ff41_scx1_ds_2`).
-    pub(in crate::ppu) fn cgb_mode0_stat_source_rises_next_dot(&self) -> bool {
-        self.console_model.is_cgb_family()
-            && self.is_lcd_enabled()
-            && self.current_access_mode() == PpuAccessMode::HBlank
-            && self.current_stat_irq_access_mode() == PpuAccessMode::Drawing
-            && self.line_dot + 1 == self.current_mode0_stat_irq_start_dot()
-    }
-
     fn lcd_reenable_line0_mode0_irq_dot(&self) -> u16 {
         let delay_dots = if self.console_model.is_dmg_family() {
             DMG_LCD_RESTART_MODE0_STAT_IRQ_DELAY_DOTS
         } else {
-            CGB_MODE0_STAT_IRQ_DELAY_DOTS
+            0
         };
 
         self.mode0_stat_reference_dot() + delay_dots
@@ -331,11 +346,13 @@ impl Ppu {
                 || self.current_stat_irq_access_mode() == PpuAccessMode::HBlank)
     }
 
-    /// A CPU write to `IF` wins over a DMG-family Mode `0` STAT request raised on the same T-cycle.
-    pub(crate) fn cancel_mode0_stat_request_overwritten_by_if_write(&mut self) {
-        if self.console_model.is_dmg_family()
-            && self.mode0_stat_irq_edge_hidden_from_same_cycle_cpu_if()
-        {
+    /// A CPU write to `IF` wins over a DMG-family Mode `0` STAT request raised on the same T-cycle, and on the CGB family over every PPU request that arrives until the next dot (Gambatte `m2int_m2irq_ifw_2`, `m2int_m0irq_scx3_ifw_2`, `m2int_m0irq_scx3_ifw_ds_2`).
+    pub(crate) fn cancel_requests_overwritten_by_if_write(&mut self) {
+        if self.console_model.is_cgb_family() {
+            self.runtime.pending_interrupts = 0;
+            self.runtime.pending_interrupts_hidden_from_cpu_if = 0;
+            self.runtime.interrupts_awaiting_dots[0] = 0;
+        } else if self.mode0_stat_irq_edge_hidden_from_same_cycle_cpu_if() {
             self.runtime.pending_interrupts &= !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
             self.runtime.pending_interrupts_hidden_from_cpu_if &=
                 !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
@@ -364,15 +381,6 @@ impl Ppu {
             && self.line_dot + self.mode2_stat_pretrigger_dots() == self.current_scanline_length()
     }
 
-    /// Dots of the line during which the Mode `2` STAT source stays high after its rise. The readable mode stays at `2` for much longer.
-    fn mode2_stat_pulse_dots(&self) -> u16 {
-        if self.runtime.stat_state.cpu_double_speed {
-            DOUBLE_SPEED_MODE2_STAT_PULSE_DOTS
-        } else {
-            MODE2_STAT_PULSE_DOTS
-        }
-    }
-
     fn mode2_vblank_entry_stat_pretrigger_dots(&self) -> u16 {
         if self.console_model.is_dmg_family() {
             return DMG_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS;
@@ -395,18 +403,13 @@ impl Ppu {
     }
 
     fn line_153_lyc0_stat_irq_pretrigger_source(&self) -> bool {
-        if self.stat_interrupt_enable & STAT_LYC_INTERRUPT_ENABLE_BIT == 0
+        if self.console_model.is_cgb_family()
+            || self.stat_interrupt_enable & STAT_LYC_INTERRUPT_ENABLE_BIT == 0
             || !self.is_lcd_enabled()
             || self.ly != TOTAL_SCANLINES - 1
             || self.lyc != 0
         {
             return false;
-        }
-
-        if self.console_model.is_cgb_family() {
-            return (CGB_LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT
-                ..CGB_LINE_153_LYC0_COMPARE_START_DOT)
-                .contains(&self.line_dot);
         }
 
         (LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT..LINE_153_LYC0_COMPARE_START_DOT)
@@ -441,7 +444,7 @@ impl Ppu {
             return true;
         }
 
-        if self.regular_line_dot0_compare_window() && self.ly == self.lyc {
+        if self.lyc_compare_ly_starting_now() == Some(self.lyc) {
             return true;
         }
 
@@ -462,7 +465,7 @@ impl Ppu {
         self.stat_interrupt_enable & STAT_MODE2_INTERRUPT_ENABLE_BIT != 0
             && self.is_lcd_enabled()
             && self.ly < VISIBLE_SCANLINES
-            && ((self.line_dot < self.mode2_stat_pulse_dots()
+            && ((self.line_dot < MODE2_STAT_PULSE_DOTS
                 && self.current_access_mode() == PpuAccessMode::OamScan)
                 || self.ordinary_mode2_stat_pretrigger_edge()
                 || self.mode2_vblank_entry_stat_source())
@@ -485,7 +488,8 @@ impl Ppu {
     pub(in crate::ppu) fn lyc_stat_write_irq_source(&self) -> bool {
         self.stat_interrupt_enable & STAT_LYC_INTERRUPT_ENABLE_BIT != 0
             && self.is_lcd_enabled()
-            && !self.regular_line_dot0_compare_window()
+            && (self.runtime.stat_state.cpu_double_speed
+                || self.lyc_compare_ly_starting_now().is_none())
             && (self.lyc_coincidence_for_irq_line()
                 || self.line_153_lyc0_stat_irq_pretrigger_source())
     }
@@ -587,7 +591,8 @@ impl Ppu {
         self.runtime.stat_state.irq_line = edge.level_for_write;
         if edge.request_queued {
             self.runtime.pending_interrupts &= !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
-            self.runtime.interrupts_awaiting_next_dot &= !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
+            self.runtime
+                .drop_awaiting_interrupts(PPU_PENDING_LCD_STAT_INTERRUPT_BIT);
             self.runtime.pending_interrupts_hidden_from_cpu_if &=
                 !PPU_PENDING_LCD_STAT_INTERRUPT_BIT;
             self.runtime
@@ -613,13 +618,18 @@ impl Ppu {
     pub(in crate::ppu) fn apply_pending_stat_interrupt_enable(&mut self) {
         if let Some(enable) = self.runtime.stat_state.pending_interrupt_enable.take() {
             self.stat_interrupt_enable = enable;
+            // A source that the old enables bridged leaves a gap before one that starts on this dot (Gambatte `lycdisable_ff41_scx1_1`).
+            if !self.ordinary_stat_irq_line() {
+                self.runtime.stat_state.irq_line = false;
+            }
         }
     }
 
-    /// Publishes the CGB-family requests that the previous dot raised.
+    /// Publishes the CGB-family requests that are due on this dot.
     pub(in crate::ppu) fn publish_interrupts_awaiting_dot(&mut self) {
-        self.runtime.pending_interrupts |= self.runtime.interrupts_awaiting_next_dot;
-        self.runtime.interrupts_awaiting_next_dot = 0;
+        let [next, second] = self.runtime.interrupts_awaiting_dots;
+        self.runtime.pending_interrupts |= next;
+        self.runtime.interrupts_awaiting_dots = [second, 0];
         self.runtime.stat_state.lyc_coincidence_hold_dots = self
             .runtime
             .stat_state
@@ -633,14 +643,15 @@ impl Ppu {
         }
     }
 
-    /// Holds the requests that this dot raised until the next one. At normal speed, CGB-family interrupts reach `IF` one dot after the PPU event; at double speed they are in `IF` on their own dot. `already_pending` keeps the requests that were published before the dot ran.
-    pub(in crate::ppu) fn hold_cgb_interrupts_until_next_dot(&mut self, already_pending: u8) {
-        if !self.console_model.is_cgb_family() || self.runtime.stat_state.cpu_double_speed {
+    /// Holds the requests that this dot raised. CGB-family interrupts reach `IF` two dots after the PPU event at normal speed, and one dot after it at double speed (Gambatte `speedchange2_m2int_m3stat_*`, `offset*_lyc99int_m2irq_count_*`). `already_pending` keeps the requests that were published before the dot ran.
+    pub(in crate::ppu) fn delay_cgb_interrupts(&mut self, already_pending: u8) {
+        if !self.console_model.is_cgb_family() {
             return;
         }
 
-        self.runtime.interrupts_awaiting_next_dot =
-            self.runtime.pending_interrupts & !already_pending;
+        let raised = self.runtime.pending_interrupts & !already_pending;
+        let stage = usize::from(!self.runtime.stat_state.cpu_double_speed);
+        self.runtime.interrupts_awaiting_dots[stage] |= raised;
         self.runtime.pending_interrupts &= already_pending;
         self.runtime.pending_interrupts_hidden_from_cpu_if &= already_pending;
     }

@@ -166,21 +166,24 @@ fn an_hblank_that_opens_during_the_copy_requests_nothing() {
 }
 
 #[test]
-fn the_window_follows_mode_0_into_the_first_dot_of_the_next_line() {
+fn the_window_follows_mode_0_into_the_first_dot_of_the_next_line_only_at_normal_speed() {
     let hblank = PpuBusState::lcd_enabled(PpuAccessMode::HBlank);
     let oam_scan = PpuBusState::lcd_enabled(PpuAccessMode::OamScan);
     let at_dot = |ppu, ly, line_dot, speed_mode| {
         VramDmaHBlankWindow::at_dot(ppu, ly, line_dot, 256, speed_mode)
     };
 
-    for (speed_mode, open_dot) in [(CgbSpeedMode::Normal, 259), (CgbSpeedMode::Double, 258)] {
+    for (speed_mode, open_dot, next_line_start) in [
+        (CgbSpeedMode::Normal, 259, HBLANK_LINE_0),
+        (CgbSpeedMode::Double, 258, VramDmaHBlankWindow::None),
+    ] {
         assert_eq!(
             at_dot(hblank, 0, open_dot - 1, speed_mode),
             VramDmaHBlankWindow::None
         );
         assert_eq!(at_dot(hblank, 0, open_dot, speed_mode), HBLANK_LINE_0);
         assert_eq!(at_dot(oam_scan, 0, 455, speed_mode), HBLANK_LINE_0);
-        assert_eq!(at_dot(oam_scan, 1, 0, speed_mode), HBLANK_LINE_0);
+        assert_eq!(at_dot(oam_scan, 1, 0, speed_mode), next_line_start);
         assert_eq!(
             at_dot(oam_scan, 1, 1, speed_mode),
             VramDmaHBlankWindow::None

@@ -21,8 +21,9 @@ const UNDRIVEN_SOURCE_SAMPLE_T_CYCLES: u16 = 4;
 /// Dots from the start of mode 0 to the T-cycle whose end shows the HBlank to the DMA. Fitted to the Gambatte `dma` ROMs.
 const HBLANK_WINDOW_NORMAL_SPEED_DELAY_DOTS: u16 = 3;
 const HBLANK_WINDOW_DOUBLE_SPEED_DELAY_DOTS: u16 = 2;
-/// Dot of the next line from which the DMA no longer sees the HBlank.
-const HBLANK_WINDOW_CLOSE_DOT: u16 = 1;
+/// Dot of the next line from which the DMA no longer sees the HBlank. At double speed the HBlank closes with its own line (Gambatte `hdma_late_enable_ds_lcdoffset1_2`).
+const HBLANK_WINDOW_NORMAL_SPEED_CLOSE_DOT: u16 = 1;
+const HBLANK_WINDOW_DOUBLE_SPEED_CLOSE_DOT: u16 = 0;
 
 /// Live source and destination counters. Writes to `HDMA1`-`HDMA4` change them even while an HBlank DMA is active, and every copied block advances them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -138,11 +139,17 @@ impl VramDmaHBlankWindow {
         if !ppu.is_lcd_enabled() {
             return Self::LcdDisabled;
         }
-        let opening_delay = match speed_mode {
-            CgbSpeedMode::Normal => HBLANK_WINDOW_NORMAL_SPEED_DELAY_DOTS,
-            CgbSpeedMode::Double => HBLANK_WINDOW_DOUBLE_SPEED_DELAY_DOTS,
+        let (opening_delay, close_dot) = match speed_mode {
+            CgbSpeedMode::Normal => (
+                HBLANK_WINDOW_NORMAL_SPEED_DELAY_DOTS,
+                HBLANK_WINDOW_NORMAL_SPEED_CLOSE_DOT,
+            ),
+            CgbSpeedMode::Double => (
+                HBLANK_WINDOW_DOUBLE_SPEED_DELAY_DOTS,
+                HBLANK_WINDOW_DOUBLE_SPEED_CLOSE_DOT,
+            ),
         };
-        let hblank_ly = if line_dot < HBLANK_WINDOW_CLOSE_DOT {
+        let hblank_ly = if line_dot < close_dot {
             ly.checked_sub(1)
         } else if line_dot >= mode0_start_dot + opening_delay
             && !matches!(ppu.mode(), PpuAccessMode::Drawing)

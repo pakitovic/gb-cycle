@@ -1036,7 +1036,7 @@ impl MachinePhaseRunner<'_> {
                             // The written value also wins over a timer or serial request raised on this T-cycle (Gambatte `tc00_irq_ifw_2`, `start_wait_clear_if_read_if_2`).
                             context.take_interrupt_request(InterruptSource::Timer);
                             context.take_interrupt_request(InterruptSource::Serial);
-                            ppu.cancel_mode0_stat_request_overwritten_by_if_write();
+                            ppu.cancel_requests_overwritten_by_if_write();
                         }
                         if address == 0xFF00 && config.host_platform.is_sgb() {
                             sgb_host.observe_joyp_write(value);
