@@ -230,6 +230,21 @@ fn cgb_palette_data_ports_block_only_data_during_cpu_visible_mode3() {
     );
 
     machine.write_bus(0xFF68, 0x04);
+    let locked_value = machine.read_bus(0xFF69);
+    machine.write_bus(0xFF69, 0x9A);
+    assert_ne!(locked_value, 0x9A);
+    assert_eq!(
+        machine.read_bus(0xFF69),
+        locked_value,
+        "palette data stays locked right after Mode 3 ends"
+    );
+
+    // Palette data unlocks four T-cycles after VRAM (Gambatte `cgbpal_m3end_*`).
+    for _ in 0..4 {
+        machine.step_t_cycle();
+    }
+
+    machine.write_bus(0xFF68, 0x04);
     machine.write_bus(0xFF69, 0x9A);
     machine.write_bus(0xFF68, 0x04);
     assert_eq!(

@@ -147,6 +147,46 @@ fn cgb_palette_data_access_blocks_in_mode3_but_blocked_writes_still_increment() 
 }
 
 #[test]
+fn cgb_palette_data_unlocks_four_tcycles_after_vram() {
+    for (double_speed, unlock_delay) in [(false, 4), (true, 2)] {
+        for scx in [0, 5] {
+            let mut ppu = Ppu::new(ConsoleModel::GameBoyColor);
+            ppu.lcdc = 0x80;
+            ppu.lcd_state = PpuLcdState::Enabled;
+            ppu.ly = 1;
+            ppu.set_cpu_double_speed(double_speed);
+            ppu.scx = scx;
+            ppu.sync_visible_registers();
+            ppu.write_register(0xFF68, 0x00);
+
+            let vram_unlock_dot = MODE0_START_DOT + u16::from(scx) + 1;
+            ppu.line_dot = vram_unlock_dot;
+            assert_eq!(ppu.cgb_vram_access_mode(), PpuAccessMode::HBlank);
+
+            ppu.line_dot = vram_unlock_dot + unlock_delay - 1;
+            ppu.write_register_with_source(0xFF69, 0x12, PpuRegisterWriteSource::CpuMmioCommit);
+            assert_eq!(
+                ppu.read_register_with_source(0xFF69, PpuRegisterReadSource::CpuBusOperation),
+                0xFF,
+                "double_speed={double_speed} scx={scx}"
+            );
+
+            ppu.line_dot = vram_unlock_dot + unlock_delay;
+            assert_eq!(
+                ppu.read_register_with_source(0xFF69, PpuRegisterReadSource::CpuBusOperation),
+                0x00,
+                "the write on the last locked dot must be lost"
+            );
+            ppu.write_register_with_source(0xFF69, 0x12, PpuRegisterWriteSource::CpuMmioCommit);
+            assert_eq!(
+                ppu.read_register_with_source(0xFF69, PpuRegisterReadSource::CpuBusOperation),
+                0x12
+            );
+        }
+    }
+}
+
+#[test]
 fn dmg_family_ppu_ignores_cgb_palette_registers_directly() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
 
