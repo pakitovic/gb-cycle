@@ -188,15 +188,41 @@ impl Ppu {
             .apply(self.console_model, row, event, oam_bytes)
     }
 
-    /// A CPU write that OAM still accepts while the scan drives row `0` also corrupts row `0`.
-    pub(crate) fn apply_oam_row0_write_corruption(&mut self, address: u16, oam_bytes: &mut [u8]) {
-        if self.current_mode2_oam_row() != Some(0) {
-            return;
-        }
+    /// Whether the scan has just read its last entry, so that OAM still holds that word while the CPU address takes over.
+    fn oam_scan_just_ended(&self) -> bool {
+        self.is_lcd_enabled()
+            && self.ly < VISIBLE_SCANLINES
+            && !self.is_restart_first_line_active()
+            && self.runtime.startup_mode_latch.is_none()
+            && (MODE2_DOTS..MODE2_DOTS + OAM_CORRUPTION_DOTS_PER_ROW).contains(&self.line_dot)
+    }
 
-        self.runtime
-            .oam_corruption_controller
-            .apply_row0_accepted_write_corruption(address, oam_bytes);
+    /// A CPU write that OAM accepts next to the scan also corrupts OAM: row `0` when the scan starts, and the written row when the scan ends.
+    pub(crate) fn apply_accepted_oam_write_corruption(
+        &mut self,
+        address: u16,
+        oam_bytes: &mut [u8],
+    ) {
+        let controller = self.runtime.oam_corruption_controller;
+        if self.current_mode2_oam_row() == Some(0) {
+            controller.apply_row0_accepted_write_corruption(address, oam_bytes);
+        } else if self.oam_scan_just_ended() {
+            controller.apply_scan_end_write_corruption(address, oam_bytes);
+        }
+    }
+
+    /// At both ends of the scan, the row that a CPU read addresses takes part in the corruption.
+    pub(crate) fn apply_addressed_oam_read_corruption(
+        &mut self,
+        address: u16,
+        oam_bytes: &mut [u8],
+    ) {
+        let controller = self.runtime.oam_corruption_controller;
+        if self.current_mode2_oam_row() == Some(0) {
+            controller.apply_row0_read_corruption(address, oam_bytes);
+        } else if self.oam_scan_just_ended() {
+            controller.apply_scan_end_read_corruption(address, oam_bytes);
+        }
     }
 
     pub(in crate::ppu) fn advance_mode2_scan(
