@@ -11,7 +11,8 @@ usage() {
 Usage: bump-workspace-version.sh [--dry-run] [--check] [--allow-same] [--print-normalized] VERSION
 
 Bump every workspace crate package version, internal workspace dependency version,
-and Cargo.lock workspace package version to VERSION.
+and Cargo.lock workspace package version to VERSION, and the macOS app bundle
+version in Info.plist to its MAJOR.MINOR.PATCH.
 
 With --check, validate that the workspace already matches VERSION without
 modifying files.
@@ -358,6 +359,53 @@ bump_lockfile() {
   fi
 }
 
+# Bundle version keys only accept period-separated integers, so callers pass
+# MAJOR.MINOR.PATCH without any prerelease suffix.
+bump_info_plist() {
+  local plist=$1
+  local version=$2
+  local dry_run=$3
+  local tmp
+  tmp=$(tmp_file_for bump-info-plist)
+
+  if ! awk -v version="$version" '
+    {
+      line = $0
+      if (version_key_pending) {
+        if (sub(/<string>[^<]*<\/string>/, "<string>" version "</string>", line)) {
+          replaced += 1
+        }
+        version_key_pending = 0
+      }
+      if (line ~ /<key>(CFBundleShortVersionString|CFBundleVersion)<\/key>/) {
+        version_key_pending = 1
+      }
+      print line
+    }
+    END {
+      if (replaced != 2) {
+        printf("error: %s: expected CFBundleShortVersionString and CFBundleVersion, each followed by a <string> line\n", FILENAME) > "/dev/stderr"
+        exit 2
+      }
+    }
+  ' "$plist" > "$tmp"; then
+    rm -f -- "$tmp"
+    return 2
+  fi
+
+  if cmp -s -- "$plist" "$tmp"; then
+    rm -f -- "$tmp"
+    return 0
+  fi
+
+  changed_paths+=("$plist")
+  if [[ $dry_run == false ]]; then
+    mv -- "$tmp" "$plist"
+  else
+    rm -f -- "$tmp"
+  fi
+}
+
 dry_run=false
 check=false
 allow_same=false
@@ -479,6 +527,13 @@ if [[ ! -f $lockfile ]]; then
   exit 2
 fi
 bump_lockfile "$lockfile" "$crate_re" "$target_text" "$dry_run"
+
+info_plist="$root/crates/gb-desktop/macos/Info.plist"
+if [[ ! -f $info_plist ]]; then
+  error 'missing crates/gb-desktop/macos/Info.plist'
+  exit 2
+fi
+bump_info_plist "$info_plist" "${target_major}.${target_minor}.${target_patch}" "$dry_run"
 
 if [[ $check == true ]]; then
   if (( ${#changed_paths[@]} > 0 )); then
