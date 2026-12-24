@@ -198,10 +198,10 @@ fn cgb_normal_speed_inactive_pulse_trigger_uses_fixed_startup_delay_before_first
     apu.write_register(0xFF17, 0x80);
     apu.write_register(0xFF18, 0xFF);
 
-    for _ in 0..4 {
+    for _ in 0..2 {
         apu.channels.channel_2.tick_fast_timer();
     }
-    assert_eq!(apu.channels.channel_2.pulse.power_on_phase, 4);
+    assert_eq!(apu.channels.channel_2.pulse.power_on_clock_phase, 2);
 
     apu.write_register(0xFF19, 0x87);
 
@@ -231,10 +231,10 @@ fn cgb_normal_speed_pulse_power_on_phase_does_not_change_the_fixed_startup_delay
     apu.write_register(0xFF17, 0x80);
     apu.write_register(0xFF18, 0xFF);
 
-    for _ in 0..12 {
+    for _ in 0..10 {
         apu.channels.channel_2.tick_fast_timer();
     }
-    assert_eq!(apu.channels.channel_2.pulse.power_on_phase, 4);
+    assert_eq!(apu.channels.channel_2.pulse.power_on_clock_phase, 2);
 
     apu.write_register(0xFF19, 0x87);
 
@@ -249,10 +249,10 @@ fn cgb_double_speed_inactive_pulse_trigger_uses_cpu_visible_startup_delay() {
     apu.write_register(0xFF17, 0x80);
     apu.write_register(0xFF18, 0xFF);
 
-    for _ in 0..4 {
+    for _ in 0..2 {
         apu.channels.channel_2.tick_fast_timer();
     }
-    assert_eq!(apu.channels.channel_2.pulse.power_on_phase, 4);
+    assert_eq!(apu.channels.channel_2.pulse.power_on_clock_phase, 2);
 
     apu.write_register_for_speed(0xFF19, 0x87, CgbSpeedMode::Double);
 
@@ -2262,4 +2262,62 @@ fn dmg_ch1_sweep_glitch4_pace_countdown_at_boundary_reticks_sweep() {
     apu.write_register(0xFF10, 0x21); // pace=2, increase, shift=1
     // Glitch 4 fired: writeback shadow=0x780.
     assert_eq!(apu.channels.channel_1.sweep.shadow_period, 0x0780);
+}
+
+#[test]
+fn double_speed_pulse_start_delay_depends_on_the_generator_phase_and_revision() {
+    for (revision, expected_delays) in [
+        (HardwareRevision::CpuCgbC, [24, 20]),
+        (HardwareRevision::CpuCgbD, [16, 20]),
+        (HardwareRevision::CpuCgbE, [16, 20]),
+    ] {
+        for (t_cycles_since_power_on, expected_delay) in [8, 12].into_iter().zip(expected_delays) {
+            let mut apu = Apu::new_with_revision(ConsoleModel::GameBoyColor, revision);
+            apu.write_register_for_speed(0xFF26, 0x80, CgbSpeedMode::Double);
+            apu.write_register_for_speed(0xFF17, 0x80, CgbSpeedMode::Double);
+            for t_cycle in 0..t_cycles_since_power_on {
+                tick_apu_for_speed(&mut apu, t_cycle, CgbSpeedMode::Double);
+            }
+            apu.write_register_for_speed(0xFF19, 0x87, CgbSpeedMode::Double);
+
+            assert_eq!(
+                apu.channels.channel_2.pulse.trigger_delay_t_cycles, expected_delay,
+                "{revision:?}, trigger {t_cycles_since_power_on} T-cycles after power-on",
+            );
+        }
+    }
+}
+
+#[test]
+fn early_cgb_retrigger_lets_a_period_that_ends_inside_the_restart_delay_finish() {
+    let duty_steps_after_retrigger = |revision, speed_mode, period_timer| {
+        let mut apu = Apu::new_with_revision(ConsoleModel::GameBoyColor, revision);
+        apu.write_register(0xFF26, 0x80);
+        apu.write_register(0xFF17, 0x80);
+        apu.write_register(0xFF18, 0x00);
+        apu.write_register(0xFF19, 0x87);
+        let pulse = &mut apu.channels.channel_2.pulse;
+        pulse.trigger_delay_t_cycles = 0;
+        pulse.period_timer = period_timer;
+        apu.write_register_for_speed(0xFF19, 0x87, speed_mode);
+        for t_cycle in 0..16 {
+            tick_apu_for_speed(&mut apu, t_cycle, speed_mode);
+        }
+        apu.channels.channel_2.pulse.duty_step
+    };
+
+    for (revision, speed_mode, last_finishing_clock) in [
+        (HardwareRevision::CpuCgbC, CgbSpeedMode::Normal, 3),
+        (HardwareRevision::CpuCgbC, CgbSpeedMode::Double, 4),
+        (HardwareRevision::CpuCgbE, CgbSpeedMode::Normal, 0),
+        (HardwareRevision::CpuCgbE, CgbSpeedMode::Double, 0),
+    ] {
+        for period_timer in 1..=6 {
+            assert_eq!(
+                duty_steps_after_retrigger(revision, speed_mode, period_timer),
+                u8::from(period_timer <= last_finishing_clock),
+                "{revision:?}, {speed_mode:?}, {period_timer} clocks left",
+            );
+        }
+    }
 }

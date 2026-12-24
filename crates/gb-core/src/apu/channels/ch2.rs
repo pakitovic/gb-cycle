@@ -113,6 +113,7 @@ impl Channel2State {
         if write_plan.context.trigger {
             write_plan.observe_trigger_reloaded_zero_length(self.trigger(
                 console_model,
+                revision,
                 speed_mode,
                 write_plan.context.next_step_clocks_envelope,
             ));
@@ -189,11 +190,13 @@ impl Channel2State {
     fn trigger(
         &mut self,
         console_model: ConsoleModel,
+        revision: HardwareRevision,
         speed_mode: CgbSpeedMode,
         next_step_clocks_envelope: bool,
     ) -> bool {
         self.pulse.trigger(
             console_model,
+            revision,
             speed_mode,
             self.period_value(),
             self.nr22,
