@@ -29,7 +29,7 @@ Model the timer as edge-sensitive hardware, not as a periodic software counter i
 - The timer should maintain an internal `16`-bit system counter or equivalent state advanced by `1` on every T-cycle.
 - `DIV` should be treated as a visible derivation of that internal counter, not as an independent master counter.
 - Writing to `DIV` should reset the internal divider/system-counter state rather than storing the written byte literally.
-- In the current DMG-family baseline in this repo, executing `STOP` also resets that same shared divider/system-counter state. If `STOP` remains active, `DIV` stays at `0x00` until wake; if `STOP` is cancelled on entry, the counter resumes immediately from zero.
+- In the current DMG-family baseline in this repo, a `STOP` that enters a stopped state also resets that same shared divider/system-counter state, and `DIV` stays at `0x00` until wake. A `STOP` that a held button turns into its HALT-like or NOP-like path does not touch the counter. See [`CPU.md`](CPU.md).
 - TIMA increments should come from a falling-edge (`1 -> 0`) detection on the effective timer signal, not from a generic "every N cycles" accumulator.
 - The effective timer signal on DMG is `timer_enable && selected_counter_bit`.
 - The TAC frequency selection should be modeled as internal counter-bit selection, using the DMG mapping:

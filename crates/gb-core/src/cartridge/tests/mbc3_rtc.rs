@@ -250,6 +250,37 @@ fn mbc3_latch_keeps_legacy_follow_up_non_zero_refreshes_after_a_valid_edge() {
 }
 
 #[test]
+fn mbc3_first_latch_follows_the_rising_edge_of_bit_0() {
+    for (previous, value, latches) in [
+        (0x00, 0x01, true),
+        (0x00, 0x03, true),
+        (0x04, 0x03, true),
+        (0x00, 0x02, false),
+        (0x01, 0x01, false),
+        (0x01, 0x00, false),
+    ] {
+        let rom = build_banked_mbc3_rom(0x10, 0x03, 0x03);
+        let report =
+            CartridgeSlot::load(rom, &CompatibilityPolicy::strict()).expect("MBC3 should load");
+        let Some(CartridgeDevice::Mbc3(mut cartridge)) = report.cartridge().device.clone() else {
+            panic!("expected MBC3 cartridge");
+        };
+        cartridge.write_rom(0x0000, 0x0A);
+        cartridge.write_rom(0x4000, 0x08);
+        cartridge.write_ram(0xA000, 0x2A);
+
+        cartridge.write_rom(0x6000, previous);
+        cartridge.write_rom(0x6000, value);
+
+        assert_eq!(
+            cartridge.read_ram(0xA000) == 0x2A,
+            latches,
+            "latch write {previous:#04X} -> {value:#04X}"
+        );
+    }
+}
+
+#[test]
 fn mbc3_halt_and_carry_behavior_follow_the_live_rtc_rules() {
     let rom = build_banked_mbc3_rom(0x10, 0x03, 0x03);
     let report =

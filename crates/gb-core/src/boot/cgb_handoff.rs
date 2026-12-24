@@ -76,7 +76,7 @@ pub(super) fn cgb_direct_start_system_counter(
     revision: HardwareRevision,
     header: Option<&CartridgeHeader>,
 ) -> u16 {
-    let reference = if is_native(header) {
+    let reference = if is_cgb_native_cartridge(header) {
         REFERENCE_NATIVE_SYSTEM_COUNTER
     } else {
         REFERENCE_DMG_COMPATIBLE_SYSTEM_COUNTER
@@ -102,7 +102,7 @@ pub(super) fn cgb_direct_start_raster_position(
     console_model: ConsoleModel,
     header: Option<&CartridgeHeader>,
 ) -> PpuRasterPosition {
-    let reference = if is_native(header) {
+    let reference = if is_cgb_native_cartridge(header) {
         NATIVE_HANDOFF_RASTER_POSITION
     } else {
         REFERENCE_DMG_COMPATIBLE_HANDOFF_RASTER_POSITION
@@ -122,7 +122,7 @@ pub(super) fn cgb_boot_chime_to_handoff_t_cycles(
     console_model: ConsoleModel,
     header: Option<&CartridgeHeader>,
 ) -> u32 {
-    let reference = if is_native(header) {
+    let reference = if is_cgb_native_cartridge(header) {
         NATIVE_CHIME_TO_HANDOFF_T_CYCLES
     } else {
         REFERENCE_DMG_COMPATIBLE_CHIME_TO_HANDOFF_T_CYCLES
@@ -132,7 +132,7 @@ pub(super) fn cgb_boot_chime_to_handoff_t_cycles(
         + u32::from(agb_handoff_delay_t_cycles(console_model))
 }
 
-fn is_native(header: Option<&CartridgeHeader>) -> bool {
+pub(super) fn is_cgb_native_cartridge(header: Option<&CartridgeHeader>) -> bool {
     header.is_some_and(|header| header.cgb_flag.enables_cgb_native_mode())
 }
 
@@ -203,7 +203,7 @@ fn palette_expansion_m_cycles(header: Option<&CartridgeHeader>) -> u16 {
 
 /// Offset of the post-VBlank work from the reference header. Native cartridges skip that work.
 fn post_vblank_offset_t_cycles(header: Option<&CartridgeHeader>) -> i16 {
-    if is_native(header) {
+    if is_cgb_native_cartridge(header) {
         return 0;
     }
 
@@ -216,4 +216,13 @@ fn post_vblank_offset_t_cycles(header: Option<&CartridgeHeader>) -> i16 {
 
     (palette_id * PALETTE_WALK_STEP_T_CYCLES + logo_t_cycles) as i16
         - (REFERENCE_PALETTE_ID * PALETTE_WALK_STEP_T_CYCLES) as i16
+}
+
+/// Whether the boot ROM draws the logo tilemap for this cartridge before it hands off.
+pub(super) fn cgb_boot_draws_logo_tilemap(header: Option<&CartridgeHeader>) -> bool {
+    !is_cgb_native_cartridge(header)
+        && matches!(
+            header.and_then(CartridgeHeader::cgb_compatibility_title_checksum),
+            Some(LOGO_TILEMAP_FIRST_TITLE_CHECKSUM | LOGO_TILEMAP_SECOND_TITLE_CHECKSUM)
+        )
 }

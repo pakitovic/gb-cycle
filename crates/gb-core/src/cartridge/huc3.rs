@@ -200,7 +200,8 @@ impl Huc3Cartridge {
                 0x80 | ((self.mailbox.command & 0x07) << 4)
                     | (self.mailbox.last_response_nybble & 0x0F)
             }
-            Huc3SelectMode::RtcSemaphore => 0x80 | self.mailbox.semaphore_ready as u8,
+            // Only the ready bit reads high. Software polls the whole byte against `0x01` (DocBoy `huc3_command_*`), and SameBoy agrees.
+            Huc3SelectMode::RtcSemaphore => self.mailbox.semaphore_ready as u8,
             Huc3SelectMode::Ir => 0x80 | self.ir_light_detected as u8,
             Huc3SelectMode::OpenBus(_) => 0xFF,
         }

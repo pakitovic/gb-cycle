@@ -6,7 +6,14 @@ impl Ppu {
             return self.published_stat_mode_at_line_start();
         };
 
-        self.resolve_published_stat_access_mode(context)
+        let mode = self.resolve_published_stat_access_mode(context);
+
+        // The PPU cannot scan OAM while OAM DMA owns it, and `STAT` then reads Mode `0`. The Mode `2` interrupt does not change (DocBoy `dma_during_*_check_stat_*`, SameBoy).
+        if mode == PpuAccessMode::OamScan && self.runtime.stat_state.oam_dma_active {
+            PpuAccessMode::HBlank
+        } else {
+            mode
+        }
     }
 
     fn current_published_stat_mode_context(&self) -> Option<PpuPublishedStatModeContext> {

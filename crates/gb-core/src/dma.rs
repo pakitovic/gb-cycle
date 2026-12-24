@@ -582,6 +582,7 @@ impl DmaTransferWork {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct DmaStartupState {
     pub source_page_latch: u8,
+    pub vram_dma_registers: VramDmaRegisters,
 }
 
 /// Follows the CPU clock that drives OAM DMA, which stops in `HALT` and in a speed-switch pause. The transfer reacts late at both ends; see `docs/hardware/DMA.md`.
@@ -872,7 +873,7 @@ impl DmaController {
         self.transfer_state = DmaTransferState::Idle;
         self.pending_restart = None;
         self.oam_clock_gate = OamDmaClockGate::default();
-        self.vram_dma_registers = VramDmaRegisters::default();
+        self.vram_dma_registers = startup_state.vram_dma_registers;
         self.vram_dma_state = VramDmaState::default();
         self.vram_dma_last_served_window = VramDmaHBlankWindow::default();
         self.vram_dma_runtime = VramDmaRuntime::default();

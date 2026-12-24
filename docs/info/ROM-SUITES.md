@@ -134,6 +134,8 @@ Framebuffer defaults are `mode = "final"`, `source = "dmg"`, `projection = "pale
 
 `gambatte-hex` reads the digits that Gambatte ROMs draw in the top-left tile row of the final framebuffer and compares as many digits as `expected` has. It uses the digit shapes and the masked black and white comparison from Gambatte `test/testrunner.cpp`, including its CGB color conversion, and a failure names the digits on screen. `source` is `dmg` by default.
 
+A stimulus `tcycle` counts CPU T-cycles, which run twice as fast in CGB double speed. DocBoy's own test configuration counts normal-speed ticks, so an input that lands after a switch to double speed needs about twice the count: tick `131072` in `double_speed_stop_read_tima_*` is `tcycle = 262144`. The unconverted value presses the button during the speed-switch pause, before the `STOP` that it has to wake.
+
 `audio-activity` samples the APU mixer on every T-cycle of the last frame of `timeout_frames` and checks whether the value ever changes. A constant non-zero level counts as silence, as in Gambatte, so the oracle samples before the high-pass filter, whose decay would look like activity.
 
 Framebuffer `fixture = "..."` and `fixture = ["...", "..."]` are both valid. Fetched framebuffer fixtures are relative to the selected source family target root. Committed framebuffer fixtures use `local = true`, resolve under `crates/gb-test-runner/data/<report>/`, and must stay relative without `..`. Snapshot fixtures use a single `fixture = "..."` path resolved from the report asset root. Set `subsystem = "serial"`, or another line prefix, to compare only the lines of that subsystem plus the participant headers; without it the fixture pins the whole machine and any timing change fails the case.

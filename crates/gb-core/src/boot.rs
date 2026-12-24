@@ -1,7 +1,10 @@
 mod cgb_handoff;
 mod chime;
 
-use self::cgb_handoff::{cgb_direct_start_raster_position, cgb_direct_start_system_counter};
+use self::cgb_handoff::{
+    cgb_boot_draws_logo_tilemap, cgb_direct_start_raster_position, cgb_direct_start_system_counter,
+    is_cgb_native_cartridge,
+};
 use self::chime::boot_chime_phase;
 use crate::apu::{
     ApuStartupState, BootChimePhase, WaveRamStartupPolicy, div_apu_phase_from_system_counter,
@@ -9,7 +12,7 @@ use crate::apu::{
 use crate::bus::BootRomBusState;
 use crate::cartridge::{CartridgeHeader, CartridgeSlot};
 use crate::cpu::CpuStartupState;
-use crate::dma::DmaStartupState;
+use crate::dma::{DmaStartupState, VramDmaRegisters};
 use crate::interrupts::InterruptStartupState;
 use crate::joypad::JoypadStartupState;
 use crate::model::{ConsoleModel, HardwareRevision, SgbHostProfile, StartupMode};
@@ -840,6 +843,7 @@ impl BootController {
             verified_boot_entry_io_snapshot(self.console_model, self.revision, self.sgb_profile);
         io.div = div_from_system_counter(system_counter);
         self.apply_cgb_handoff_raster_io(cartridge, &mut io);
+        self.apply_cgb_native_handoff_io(cartridge, &mut io);
         let apu = self.build_skip_boot_apu_state(cartridge, system_counter, io);
 
         Some(self.build_skip_boot_state(cartridge, io, apu, system_counter))
@@ -885,8 +889,13 @@ impl BootController {
                 } else {
                     0xFF
                 },
+                vram_dma_registers: VramDmaRegisters::default(),
             },
-            joypad: real_boot_power_on_joypad_state(self.console_model),
+            // Both rows start selected. The DMG and native CGB boot paths never write `P1`, so the cartridge still reads `0xCF`.
+            joypad: JoypadStartupState {
+                selection_bits: 0x00,
+                pressed_mask: 0x00,
+            },
         })
     }
 
@@ -908,6 +917,7 @@ impl BootController {
             synthetic_skip_boot_io_snapshot(self.console_model, self.revision, self.sgb_profile);
         io.div = div_from_system_counter(system_counter);
         self.apply_cgb_handoff_raster_io(cartridge, &mut io);
+        self.apply_cgb_native_handoff_io(cartridge, &mut io);
         let apu = self.build_skip_boot_apu_state(cartridge, system_counter, io);
 
         Some(self.build_skip_boot_state(cartridge, io, apu, system_counter))
@@ -959,6 +969,20 @@ impl BootController {
         {
             io.ly = position.ly;
             io.stat = CGB_BOOT_HANDOFF_STAT;
+        }
+    }
+
+    /// The CGB-family boot ROMs only write `P1` and leave its rows unselected while they poll the palette shortcuts of a DMG cartridge, and only native mode exposes the clear `SC` speed bit.
+    fn apply_cgb_native_handoff_io(
+        &self,
+        cartridge: Option<&CartridgeSlot>,
+        io: &mut BootIoSnapshot,
+    ) {
+        if self.console_model.is_cgb_family()
+            && is_cgb_native_cartridge(cartridge.and_then(CartridgeSlot::header))
+        {
+            io.p1 = 0xCF;
+            io.sc = 0x7C;
         }
     }
 
@@ -1015,6 +1039,11 @@ impl BootController {
             },
             dma: DmaStartupState {
                 source_page_latch: io.dma,
+                vram_dma_registers: if self.console_model.is_cgb_family() {
+                    VramDmaRegisters::CGB_BOOT_HANDOFF
+                } else {
+                    VramDmaRegisters::default()
+                },
             },
             interrupts: InterruptStartupState {
                 interrupt_flags: io.interrupt_flag & 0x1F,
@@ -1024,7 +1053,22 @@ impl BootController {
                 selection_bits: io.p1 & 0x30,
                 pressed_mask: 0,
             },
-            startup_memory_policy: self.startup_memory_policy(),
+            startup_memory_policy: self.startup_memory_policy_for_cartridge(cartridge),
+        }
+    }
+
+    /// The CGB-family boot ROMs draw the logo tilemap only for DMG cartridges with two title checksums.
+    fn startup_memory_policy_for_cartridge(
+        &self,
+        cartridge: Option<&CartridgeSlot>,
+    ) -> StartupMemoryPolicy {
+        match self.startup_memory_policy() {
+            StartupMemoryPolicy::CgbRealBootEntryWithDmgBootLogoTiles
+                if cgb_boot_draws_logo_tilemap(cartridge.and_then(CartridgeSlot::header)) =>
+            {
+                StartupMemoryPolicy::CgbRealBootEntryWithDmgBootLogoVram
+            }
+            policy => policy,
         }
     }
 }
@@ -1620,21 +1664,6 @@ const fn boot_entry_frame_sequencer_step(console_model: ConsoleModel, system_cou
         divider_phase
     } else {
         (divider_phase + 4) & 0x07
-    }
-}
-
-const fn real_boot_power_on_joypad_state(console_model: ConsoleModel) -> JoypadStartupState {
-    match console_model {
-        ConsoleModel::GameBoy | ConsoleModel::GameBoyPocket | ConsoleModel::GameBoyLight => {
-            JoypadStartupState {
-                selection_bits: 0x00,
-                pressed_mask: 0x00,
-            }
-        }
-        ConsoleModel::GameBoyColor | ConsoleModel::GameBoyAdvance => JoypadStartupState {
-            selection_bits: 0x30,
-            pressed_mask: 0x00,
-        },
     }
 }
 
