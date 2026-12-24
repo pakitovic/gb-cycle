@@ -67,10 +67,12 @@ Keep hardware serial state explicit even if link support is stubbed initially. M
 ## Master and slave clock baseline
 
 - In DMG master mode, starting a transfer with `SC.7 = 1` and `SC.0 = 1` should cause the serial subsystem to generate `8` internal serial clock pulses.
-- For the current DMG target, the internal serial clock rate should be `8192` Hz.
-- In native CGB master mode, the internal serial clock consumes the shared speed-domain state rather than a serial-local timer: normal speed with `SC.1 = 0` uses `8192` Hz, double speed with `SC.1 = 0` uses `16384` Hz, normal speed with `SC.1 = 1` uses `262144` Hz, and double speed with `SC.1 = 1` uses `524288` Hz.
-- DMG-family master-mode clocking should follow one serial-owned free-running divider phase that is aligned to reset time rather than restarted from zero whenever software writes `SC`.
-- That DMG-family serial divider phase should stay independent from timer-owned `DIV` reset behavior; writing `DIV` must not implicitly rephase the serial master clock.
+- On DMG the internal serial clock rate is `8192` Hz: one bit every `512` CPU T-cycles.
+- [hardware fact] The divider counts CPU T-cycles, so double speed doubles every rate without selecting another bit: `8192` Hz at normal speed and `16384` Hz at double speed with `SC.1 = 0`, `262144` Hz and `524288` Hz with `SC.1 = 1`.
+- [hardware fact] The internal serial clock has no counter of its own. Each falling edge of a bit of the timer divider toggles it: bit `7`, or bit `2` with the CGB high-speed clock. A falling edge of the serial clock itself then shifts one bit.
+- [hardware fact] Writing `SC` drives the serial clock low. The first bit of a transfer therefore ends on the second divider edge after the write, `257` to `512` T-cycles later (`9` to `16` with `SC.1`), and the eighth bit ends `7` full periods after that (Gambatte `serial/start_wait_*` and `nopx*`).
+- [hardware fact] If an `SC` write drops a high serial clock during an internally clocked transfer, that edge still shifts `SB` once. The aborted transfer does not complete, even on its eighth bit, and a restarted transfer counts eight new bits (DocBoy `serial_abort_*`, `serial_restart_*`, `serial_change_from_master_to_slave_sb`). [open question] Whether that extra edge also clocks a linked slave is unknown; the `link` session does not forward it.
+- [hardware fact] Any divider reset, from a `DIV` write or a CGB speed switch, is a falling edge when the selected bit was set. It then clocks the transfer early, and it delays the transfer when the bit was clear (Gambatte `serial/*div_write*`).
 - In slave mode with `SC.0 = 0`, arming the port with `SC.7 = 1` should not advance transfer progress on its own.
 - In slave mode, transfer progress should occur only when external clock pulses are delivered through the peer or link-endpoint boundary.
 - External serial clocks should remain allowed to arrive at non-uniform intervals; do not hard-code a fixed cadence for slave-mode progress.
@@ -103,6 +105,7 @@ Keep hardware serial state explicit even if link support is stubbed initially. M
 - Serial interrupt request should happen only when the eighth shift completes, not when software writes `SC.7`.
 - On transfer completion, `SC.7` should clear automatically and the serial interrupt should be requested through the shared interrupt-controller path.
 - The serial subsystem should not jump to vector `0x58` directly; it should only raise the ordinary serial interrupt request.
+- The request lands on the last T-cycle of a CPU M-cycle, like a timer request, so an opcode fetch that ends there already samples it. [`INTERRUPTS.md`](INTERRUPTS.md) owns the races between that request and an `IF` clear.
 
 ## Scheduler integration baseline
 
@@ -122,7 +125,7 @@ Keep hardware serial state explicit even if link support is stubbed initially. M
 - In slave mode, externally supplied clock pulses must be injectable at precise points on that same shared timeline.
 - `SB`, `SC`, and the serial interrupt request should become visible at the exact transfer-completion point rather than through a deferred end-of-instruction cleanup.
 - Serial start and serial completion are distinct events: writing `SC.7` arms or starts transfer state on the access T-cycle, while completion visibility belongs only to the later eighth-shift T-cycle.
-- For the current DMG / MGB direct-boot baseline in this repo, the serial hidden clock counter is seeded to `0xABCC` at `PC = 0x0100` so Mooneye's `boot_sclk_align` timing window matches the first post-boot internal serial edges.
+- The serial clock needs no startup phase of its own. The timer divider at `PC = 0x0100` gives the interrupt window that Mooneye `boot_sclk_align` expects.
 
 ## Dependencies
 
@@ -160,12 +163,12 @@ Keep hardware serial state explicit even if link support is stubbed initially. M
   - selected clock mode
   - bits shifted
   - outgoing and incoming shift state or equivalent
-  - master-clock timing state for DMG internal clock mode
+  - internal serial clock level and the last divider value it followed
   - optional connected peer or endpoint
 - Keep the serial-owned staged outgoing byte explicit across transfer boundaries so a later transfer can resend the previous byte if software has not written a new one yet, even though visible `SB` has already been replaced by the last received byte.
 - Request the serial interrupt through the shared interrupt-controller path instead of reaching into CPU interrupt state directly.
 - Direct-boot startup values for `SB` and `SC` should come from the centralized post-boot snapshot rather than from serial-local guessed reset defaults.
-- Direct-boot should also seed serial's hidden free-running clock phase explicitly instead of deriving it from the timer's `DIV` phase or from the moment a transfer is armed.
+- Direct-boot and `RealBoot` hand serial the startup divider of the timer, so the first divider edge after boot is not missed or invented.
 - Keep disconnected, loopback, scripted, and future transport-backed peers behind one narrow serial-peer boundary so the core stays transport-agnostic.
 - Keep printer protocol state, `DMG-04` / `DMG-07` topology state, and linked multi-console scheduler ownership outside the serial subsystem; those owners should drive the narrow serial-endpoint boundary instead of being folded into `SB` / `SC` logic.
 - The `DMG-07` adapter should still look like an external-clock endpoint from serial's point of view: the adapter owns protocol phase, packet layout, and clock cadence, while serial only shifts on pulses that cross the scheduler ingress boundary while the console is armed in slave mode.

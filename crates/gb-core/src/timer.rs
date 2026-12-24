@@ -137,6 +137,19 @@ impl Timer {
         self.divider_hold_t_cycles = state.divider_hold_t_cycles;
     }
 
+    pub(crate) const fn system_counter(&self) -> u16 {
+        self.system_counter
+    }
+
+    /// Divider value after the next T-cycle.
+    pub(crate) const fn next_system_counter(&self) -> u16 {
+        if self.divider_hold_t_cycles > 0 {
+            self.system_counter
+        } else {
+            self.system_counter.wrapping_add(1)
+        }
+    }
+
     pub fn read_div(&self) -> u8 {
         (self.system_counter >> 8) as u8
     }

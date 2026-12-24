@@ -854,7 +854,7 @@ impl<S: TraceSink> Machine<S> {
                 && self.serial.clock_mode() == SerialClockMode::Internal
                 && self
                     .serial
-                    .internal_clock_edge_pending_this_t_cycle_for_speed(self.speed.current_speed()),
+                    .internal_clock_edge_pending(self.timer.next_system_counter()),
         }
     }
 

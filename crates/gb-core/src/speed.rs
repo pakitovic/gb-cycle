@@ -35,13 +35,6 @@ impl CgbSpeedMode {
         }
     }
 
-    pub const fn serial_internal_clock_edge_bit(self) -> u8 {
-        match self {
-            Self::Normal => 8,
-            Self::Double => 7,
-        }
-    }
-
     pub const fn lcd_tick_due_at_scheduler_t_cycle(self, scheduler_t_cycle: u64) -> bool {
         match self {
             Self::Normal => true,
@@ -376,8 +369,6 @@ mod tests {
         );
         assert_eq!(CgbSpeedMode::Normal.div_apu_counter_bit(), 12);
         assert_eq!(CgbSpeedMode::Double.div_apu_counter_bit(), 13);
-        assert_eq!(CgbSpeedMode::Normal.serial_internal_clock_edge_bit(), 8);
-        assert_eq!(CgbSpeedMode::Double.serial_internal_clock_edge_bit(), 7);
         assert!(CgbSpeedMode::Normal.lcd_tick_due_at_scheduler_t_cycle(0));
         assert!(CgbSpeedMode::Normal.lcd_tick_due_at_scheduler_t_cycle(1));
         assert!(CgbSpeedMode::Double.lcd_tick_due_at_scheduler_t_cycle(0));

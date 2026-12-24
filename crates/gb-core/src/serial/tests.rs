@@ -1,5 +1,11 @@
 use super::*;
 
+/// Ticks one T-cycle with the divider running freely.
+fn tick(serial: &mut Serial, context: &mut CycleContext) -> SerialTickTelemetry {
+    let divider = serial.divider.wrapping_add(1);
+    serial.tick_t_cycle(context, divider)
+}
+
 #[test]
 fn sc_forces_reserved_bits_high_and_tracks_control_fields() {
     let mut serial = Serial::new(ConsoleModel::GameBoy);
@@ -36,7 +42,7 @@ fn startup_state_and_sc_writes_cover_internal_and_external_transfer_modes() {
         startup_state.transfer_state,
         SerialTransferState::TransferRequested { bits_shifted: 0 }
     );
-    assert_eq!(startup_state.clock_counter, 0);
+    assert_eq!(startup_state.divider, 0);
 
     let mut serial = Serial::new(ConsoleModel::GameBoy);
     serial.apply_startup_state(startup_state);
@@ -103,7 +109,7 @@ fn internal_clock_shifts_sb_bit_by_bit_and_requests_irq_on_completion() {
     serial.write_sc(0x81);
 
     for _ in 0..511 {
-        serial.tick_t_cycle(&mut context);
+        tick(&mut serial, &mut context);
         assert!(context.interrupt_requests().is_empty());
         assert_eq!(
             serial.transfer_state(),
@@ -111,7 +117,7 @@ fn internal_clock_shifts_sb_bit_by_bit_and_requests_irq_on_completion() {
         );
     }
 
-    serial.tick_t_cycle(&mut context);
+    tick(&mut serial, &mut context);
     assert_eq!(serial.read_sb(), 0x03);
     assert_eq!(
         serial.transfer_state(),
@@ -120,7 +126,7 @@ fn internal_clock_shifts_sb_bit_by_bit_and_requests_irq_on_completion() {
     assert!(context.interrupt_requests().is_empty());
 
     for _ in 0..(7 * 512) {
-        serial.tick_t_cycle(&mut context);
+        tick(&mut serial, &mut context);
     }
 
     assert_eq!(serial.read_sb(), 0xFF);
@@ -134,14 +140,12 @@ fn internal_clock_shifts_sb_bit_by_bit_and_requests_irq_on_completion() {
 #[test]
 fn idle_tick_matches_full_tick_without_transfer_and_reports_no_active_serial_work() {
     let mut idle = Serial::new(ConsoleModel::GameBoyColor);
-    idle.apply_startup_state(
-        SerialStartupState::from_registers(0x42, 0x7E).with_clock_counter(0x1234),
-    );
+    idle.apply_startup_state(SerialStartupState::from_registers(0x42, 0x7E).with_divider(0x1234));
     let mut full = idle.clone();
     let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
 
-    idle.tick_idle_t_cycle();
-    let telemetry = full.tick_t_cycle_for_speed(&mut context, CgbSpeedMode::Double);
+    idle.tick_idle_t_cycle(0x1235);
+    let telemetry = tick(&mut full, &mut context);
 
     assert_eq!(full, idle);
     assert_eq!(telemetry, SerialTickTelemetry::default());
@@ -157,7 +161,7 @@ fn slave_mode_waits_for_external_clocks() {
     serial.write_sc(0x80);
 
     for _ in 0..2048 {
-        serial.tick_t_cycle(&mut context);
+        tick(&mut serial, &mut context);
     }
 
     assert_eq!(serial.read_sb(), 0xA5);
@@ -177,9 +181,9 @@ fn external_transfer_without_pending_pulse_reports_wait_tick_without_shift() {
 
     serial.write_sb(0xA5);
     serial.write_sc(0x80);
-    let previous_counter = serial.clock_counter;
+    let previous_divider = serial.divider;
 
-    let telemetry = serial.tick_t_cycle(&mut context);
+    let telemetry = tick(&mut serial, &mut context);
 
     assert_eq!(
         telemetry,
@@ -190,7 +194,7 @@ fn external_transfer_without_pending_pulse_reports_wait_tick_without_shift() {
             ..Default::default()
         }
     );
-    assert_eq!(serial.clock_counter, previous_counter.wrapping_add(1));
+    assert_eq!(serial.divider, previous_divider.wrapping_add(1));
     assert_eq!(serial.read_sb(), 0xA5);
     assert_eq!(
         serial.transfer_state(),
@@ -204,7 +208,7 @@ fn external_wait_fast_path_matches_full_tick_for_long_windows() {
     for ticks in [1_u64, 512, 140_448] {
         let mut fast = Serial::new(ConsoleModel::GameBoyColor);
         fast.apply_startup_state(
-            SerialStartupState::from_registers(0xA5, 0x80).with_clock_counter(0xFF00),
+            SerialStartupState::from_registers(0xA5, 0x80).with_divider(0xFF00),
         );
         fast.set_peer(SerialPeer::StagedIncomingByte { byte: 0x5A });
         let mut full = fast.clone();
@@ -214,9 +218,9 @@ fn external_wait_fast_path_matches_full_tick_for_long_windows() {
 
         for _ in 0..ticks {
             assert!(fast.external_wait_without_pending_clock());
-            fast_telemetry.accumulate(fast.tick_external_wait_t_cycle());
-            full_telemetry
-                .accumulate(full.tick_t_cycle_for_speed(&mut full_context, CgbSpeedMode::Double));
+            let divider = fast.divider.wrapping_add(1);
+            fast_telemetry.accumulate(fast.tick_external_wait_t_cycle(divider));
+            full_telemetry.accumulate(tick(&mut full, &mut full_context));
         }
 
         assert_eq!(
@@ -241,7 +245,7 @@ fn external_transfer_with_pending_pulse_reports_shift_edge_not_wait_tick() {
     serial.write_sc(0x80);
 
     assert!(serial.queue_external_clock_pulse());
-    let telemetry = serial.tick_t_cycle(&mut context);
+    let telemetry = tick(&mut serial, &mut context);
 
     assert_eq!(
         telemetry,
@@ -269,7 +273,7 @@ fn slave_mode_discards_external_clock_pulses_queued_before_transfer_start() {
 
     serial.write_sb(0x81);
     serial.write_sc(0x80);
-    serial.tick_t_cycle(&mut context);
+    tick(&mut serial, &mut context);
 
     assert_eq!(serial.read_sb(), 0x81);
     assert_eq!(
@@ -278,7 +282,7 @@ fn slave_mode_discards_external_clock_pulses_queued_before_transfer_start() {
     );
 
     assert!(serial.queue_external_clock_pulse());
-    serial.tick_t_cycle(&mut context);
+    tick(&mut serial, &mut context);
 
     assert_eq!(serial.read_sb(), 0x03);
     assert_eq!(
@@ -297,7 +301,7 @@ fn loopback_peer_returns_the_original_byte_after_eight_shifts() {
     serial.write_sc(0x81);
 
     for _ in 0..(8 * 512) {
-        serial.tick_t_cycle(&mut context);
+        tick(&mut serial, &mut context);
     }
 
     assert_eq!(serial.read_sb(), 0x96);
@@ -316,7 +320,7 @@ fn staged_incoming_byte_is_shifted_in_bit_by_bit_across_the_transfer() {
     serial.write_sc(0x81);
 
     for _ in 0..(8 * 512) {
-        serial.tick_t_cycle(&mut context);
+        tick(&mut serial, &mut context);
     }
 
     assert_eq!(serial.read_sb(), 0x81);
@@ -326,30 +330,85 @@ fn staged_incoming_byte_is_shifted_in_bit_by_bit_across_the_transfer() {
 }
 
 #[test]
-fn internal_clock_phase_stays_aligned_to_the_free_running_counter_when_transfer_starts() {
+fn internal_clock_follows_the_divider_phase_and_shifts_on_the_second_edge_after_sc_is_written() {
     let mut serial = Serial::new(ConsoleModel::GameBoy);
     let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
 
-    serial.apply_startup_state(
-        SerialStartupState::from_registers(0x80, 0x7E).with_clock_counter(0x01FC),
-    );
+    serial.apply_startup_state(SerialStartupState::from_registers(0x80, 0x7E).with_divider(0x01FC));
     serial.write_sc(0x81);
 
-    for _ in 0..3 {
-        serial.tick_t_cycle(&mut context);
+    for _ in 0..(4 + 255) {
+        assert!(!serial.internal_clock_edge_pending(serial.divider.wrapping_add(1)));
+        assert_eq!(tick(&mut serial, &mut context).shift_edges, 0);
+    }
+    assert!(serial.internal_clock_edge_pending(serial.divider.wrapping_add(1)));
+    assert_eq!(tick(&mut serial, &mut context).shift_edges, 1);
+
+    assert_eq!(serial.divider, 0x0300);
+    assert_eq!(serial.read_sb(), 0x01);
+}
+
+#[test]
+fn restarting_a_transfer_drives_the_internal_clock_low() {
+    let mut serial = Serial::new(ConsoleModel::GameBoy);
+    let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
+
+    serial.write_sc(0x81);
+    for _ in 0..256 {
+        tick(&mut serial, &mut context);
+    }
+    assert!(serial.internal_clock);
+
+    serial.write_sc(0x81);
+    assert!(!serial.internal_clock);
+    for _ in 0..511 {
+        assert_eq!(tick(&mut serial, &mut context).shift_edges, 0);
+    }
+    assert_eq!(tick(&mut serial, &mut context).shift_edges, 1);
+}
+
+#[test]
+fn an_sc_write_that_drops_a_high_clock_shifts_sb_once_without_completing_the_transfer() {
+    // Seven bits are done after `7 * 512` T-cycles, and the clock is high in the second half of the eighth.
+    for (t_cycles, expected_sb) in [(7 * 512 + 255, 0x7F), (7 * 512 + 256, 0xFF)] {
+        let mut serial = Serial::new(ConsoleModel::GameBoy);
+        let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
+        serial.write_sb(0x00);
+        serial.write_sc(0x81);
+        for _ in 0..t_cycles {
+            tick(&mut serial, &mut context);
+        }
+        assert_eq!(serial.read_sb(), 0x7F);
+
+        serial.write_sc(0x01);
+
+        assert_eq!(serial.read_sb(), expected_sb);
+        assert_eq!(serial.transfer_state(), SerialTransferState::Idle);
+        assert!(context.interrupt_requests().is_empty());
+        assert!(serial.take_completed_output_bytes().is_empty());
+    }
+}
+
+#[test]
+fn divider_reset_clocks_the_transfer_when_the_selected_bit_was_set() {
+    for (divider, expected_shift_edges) in [(0x0190, 1), (0x0170, 0)] {
+        let mut serial = Serial::new(ConsoleModel::GameBoy);
+        let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
+        serial.apply_startup_state(
+            SerialStartupState::from_registers(0x80, 0x7E).with_divider(0x00FC),
+        );
+        serial.write_sc(0x81);
+        while serial.divider != divider {
+            tick(&mut serial, &mut context);
+        }
+
+        let telemetry = serial.tick_t_cycle(&mut context, 1);
+
         assert_eq!(
-            serial.transfer_state(),
-            SerialTransferState::TransferRequested { bits_shifted: 0 }
+            telemetry.shift_edges, expected_shift_edges,
+            "{divider:#06X}"
         );
     }
-
-    serial.tick_t_cycle(&mut context);
-
-    assert_eq!(serial.read_sb(), 0x01);
-    assert_eq!(
-        serial.transfer_state(),
-        SerialTransferState::TransferRequested { bits_shifted: 1 }
-    );
 }
 
 #[test]
@@ -357,14 +416,12 @@ fn internal_transfer_reports_non_edge_and_edge_ticks_without_changing_edge_timin
     let mut serial = Serial::new(ConsoleModel::GameBoy);
     let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
 
-    serial.apply_startup_state(
-        SerialStartupState::from_registers(0x80, 0x7E).with_clock_counter(0x01FC),
-    );
+    serial.apply_startup_state(SerialStartupState::from_registers(0x80, 0x7E).with_divider(0x01FC));
     serial.write_sc(0x81);
 
-    for _ in 0..3 {
+    for _ in 0..(3 + 256) {
         assert_eq!(
-            serial.tick_t_cycle(&mut context),
+            tick(&mut serial, &mut context),
             SerialTickTelemetry {
                 active_t_cycles: 1,
                 internal_ticks: 1,
@@ -378,7 +435,7 @@ fn internal_transfer_reports_non_edge_and_edge_ticks_without_changing_edge_timin
     }
 
     assert_eq!(
-        serial.tick_t_cycle(&mut context),
+        tick(&mut serial, &mut context),
         SerialTickTelemetry {
             active_t_cycles: 1,
             internal_ticks: 1,
@@ -394,34 +451,7 @@ fn internal_transfer_reports_non_edge_and_edge_ticks_without_changing_edge_timin
 }
 
 #[test]
-fn cgb_double_speed_internal_clock_uses_the_faster_edge_bit() {
-    let mut serial = Serial::new(ConsoleModel::GameBoyColor);
-    let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
-
-    serial.apply_startup_state(
-        SerialStartupState::from_registers(0x80, 0x7E).with_clock_counter(0x00FC),
-    );
-    serial.write_sc(0x81);
-
-    for _ in 0..3 {
-        serial.tick_t_cycle_for_speed(&mut context, crate::speed::CgbSpeedMode::Double);
-        assert_eq!(
-            serial.transfer_state(),
-            SerialTransferState::TransferRequested { bits_shifted: 0 }
-        );
-    }
-
-    serial.tick_t_cycle_for_speed(&mut context, crate::speed::CgbSpeedMode::Double);
-
-    assert_eq!(serial.read_sb(), 0x01);
-    assert_eq!(
-        serial.transfer_state(),
-        SerialTransferState::TransferRequested { bits_shifted: 1 }
-    );
-}
-
-#[test]
-fn cgb_sc1_high_speed_internal_clock_uses_fast_edge_bits() {
+fn cgb_sc1_high_speed_internal_clock_shifts_every_16_t_cycles() {
     let mut normal =
         Serial::new_with_operating_mode(ConsoleModel::GameBoyColor, OperatingMode::Cgb);
     let mut context = CycleContext::for_cycle(crate::scheduler::TCycle::ZERO);
@@ -430,37 +460,17 @@ fn cgb_sc1_high_speed_internal_clock_uses_fast_edge_bits() {
     normal.write_sc(0x83);
 
     for _ in 0..15 {
-        normal.tick_t_cycle_for_speed(&mut context, crate::speed::CgbSpeedMode::Normal);
+        tick(&mut normal, &mut context);
         assert_eq!(
             normal.transfer_state(),
             SerialTransferState::TransferRequested { bits_shifted: 0 }
         );
     }
 
-    normal.tick_t_cycle_for_speed(&mut context, crate::speed::CgbSpeedMode::Normal);
+    tick(&mut normal, &mut context);
     assert_eq!(normal.read_sb(), 0x01);
     assert_eq!(
         normal.transfer_state(),
-        SerialTransferState::TransferRequested { bits_shifted: 1 }
-    );
-
-    let mut double =
-        Serial::new_with_operating_mode(ConsoleModel::GameBoyColor, OperatingMode::Cgb);
-    double.write_sb(0x80);
-    double.write_sc(0x83);
-
-    for _ in 0..7 {
-        double.tick_t_cycle_for_speed(&mut context, crate::speed::CgbSpeedMode::Double);
-        assert_eq!(
-            double.transfer_state(),
-            SerialTransferState::TransferRequested { bits_shifted: 0 }
-        );
-    }
-
-    double.tick_t_cycle_for_speed(&mut context, crate::speed::CgbSpeedMode::Double);
-    assert_eq!(double.read_sb(), 0x01);
-    assert_eq!(
-        double.transfer_state(),
         SerialTransferState::TransferRequested { bits_shifted: 1 }
     );
 }
@@ -474,11 +484,11 @@ fn completed_byte_is_reported_for_one_tick_and_then_cleared_without_losing_histo
     serial.write_sc(0x81);
 
     for _ in 0..(8 * 512 - 1) {
-        let telemetry = serial.tick_t_cycle(&mut context);
+        let telemetry = tick(&mut serial, &mut context);
         assert_eq!(telemetry.completed_bytes, 0);
     }
 
-    let completion = serial.tick_t_cycle(&mut context);
+    let completion = tick(&mut serial, &mut context);
     assert_eq!(
         completion,
         SerialTickTelemetry {
@@ -491,7 +501,7 @@ fn completed_byte_is_reported_for_one_tick_and_then_cleared_without_losing_histo
     );
     assert_eq!(serial.latest_completed_output_byte(), Some(0x81));
 
-    let clear = serial.tick_t_cycle(&mut context);
+    let clear = tick(&mut serial, &mut context);
     assert_eq!(clear, SerialTickTelemetry::default());
     assert_eq!(serial.latest_completed_output_byte(), None);
     assert_eq!(serial.take_completed_output_bytes(), vec![0x81]);
@@ -507,7 +517,7 @@ fn transfer_reuses_the_last_staged_outgoing_byte_until_sb_is_rewritten() {
     serial.write_sc(0x81);
 
     for _ in 0..(8 * 512) {
-        serial.tick_t_cycle(&mut context);
+        tick(&mut serial, &mut context);
     }
 
     assert_eq!(serial.read_sb(), 0x12);
@@ -517,7 +527,7 @@ fn transfer_reuses_the_last_staged_outgoing_byte_until_sb_is_rewritten() {
     serial.write_sc(0x81);
 
     for _ in 0..(8 * 512) {
-        serial.tick_t_cycle(&mut context);
+        tick(&mut serial, &mut context);
     }
 
     assert_eq!(serial.read_sb(), 0x34);

@@ -138,12 +138,12 @@ fn current_cycle_scheduler_interrupt_request_mask(context: &CycleContext) -> u8 
 
 /// Requests raised on this T-cycle that an opcode fetch ending on it still samples. The CGB family samples at the end of the M-cycle, which also covers the PPU requests.
 fn cpu_sampled_current_cycle_request_mask(context: &CycleContext, ppu: &Ppu) -> u8 {
-    let timer =
-        current_cycle_scheduler_interrupt_request_mask(context) & InterruptSource::Timer.mask();
+    let divider_clocked = current_cycle_scheduler_interrupt_request_mask(context)
+        & (InterruptSource::Timer.mask() | InterruptSource::Serial.mask());
     if ppu.console_model().is_cgb_family() {
-        timer | ppu.pending_interrupt_request_mask()
+        divider_clocked | ppu.pending_interrupt_request_mask()
     } else {
-        timer
+        divider_clocked
     }
 }
 
@@ -545,12 +545,13 @@ impl MachinePhaseRunner<'_> {
                     observer,
                 );
             }
+            let divider = self.timer.system_counter();
             if self.external_port.attachment_kind() == ExternalPortAttachmentKind::None
                 && self.serial.external_wait_without_pending_clock()
             {
                 let serial_telemetry =
                     observe_machine_step_region(observer, MachineStepRegion::Serial, || {
-                        self.serial.tick_external_wait_t_cycle()
+                        self.serial.tick_external_wait_t_cycle(divider)
                     });
                 observer.record_serial_tick(serial_telemetry);
             } else if self.serial.requires_full_t_cycle_tick()
@@ -563,10 +564,7 @@ impl MachinePhaseRunner<'_> {
                             self.external_port.tick_t_cycle();
                             serial_telemetry.accumulate(SerialTickTelemetry::external_port_tick());
                         }
-                        serial_telemetry.accumulate(
-                            self.serial
-                                .tick_t_cycle_for_speed(context, self.speed.current_speed()),
-                        );
+                        serial_telemetry.accumulate(self.serial.tick_t_cycle(context, divider));
                         if self.external_port.handles_completed_serial_byte()
                             && let Some(output_byte) = self.serial.latest_completed_output_byte()
                         {
@@ -582,7 +580,7 @@ impl MachinePhaseRunner<'_> {
                     });
                 observer.record_serial_tick(serial_telemetry);
             } else {
-                self.serial.tick_idle_t_cycle();
+                self.serial.tick_idle_t_cycle(divider);
             }
 
             if let Some(dma_step) = dma_step
@@ -961,6 +959,9 @@ impl MachinePhaseRunner<'_> {
             let cartridge = &mut self.cartridge;
             let pending_ppu_mmio_write = &mut *self.pending_ppu_mmio_write;
 
+            if !context.interrupt_requests().is_empty() {
+                interrupts.drop_held_requests(context);
+            }
             if let Some(source) = cpu.evaluate_current_cycle_interrupt_requests(
                 interrupts,
                 cpu_sampled_current_cycle_request_mask(context, ppu),
@@ -1041,6 +1042,9 @@ impl MachinePhaseRunner<'_> {
                             },
                         );
                         if address == INTERRUPT_FLAG_ADDRESS {
+                            // The written value also wins over a timer or serial request raised on this T-cycle (Gambatte `tc00_irq_ifw_2`, `start_wait_clear_if_read_if_2`).
+                            context.take_interrupt_request(InterruptSource::Timer);
+                            context.take_interrupt_request(InterruptSource::Serial);
                             ppu.cancel_mode0_stat_request_overwritten_by_if_write();
                         }
                         if address == 0xFF00 && config.host_platform.is_sgb() {
@@ -1077,7 +1081,7 @@ impl MachinePhaseRunner<'_> {
                     None
                 }
                 CpuExternalOperation::CompleteInterruptAcknowledge { source } => {
-                    interrupts.clear(source);
+                    interrupts.complete_acknowledge(source, context);
                     ppu.drop_line_153_lyc0_stat_request_on_acknowledge(source);
                     None
                 }

@@ -19,7 +19,7 @@ fn build_test_rom(program: &[u8], patches: &[(usize, u8)]) -> Vec<u8> {
 fn dmg_master_serial_shifts_every_512_t_cycles_and_completes_on_the_eighth_pulse() {
     let mut machine = halted_skip_boot_machine(ConsoleModel::GameBoy);
 
-    step_machine_t_cycles(&mut machine, 52);
+    step_machine_t_cycles(&mut machine, 56);
     machine.write_bus(0xFF0F, 0x00);
     machine.write_bus(0xFF01, 0x81);
     machine.write_bus(0xFF02, 0x81);
@@ -268,8 +268,7 @@ fn boot_aligned_serial_irq_matches_the_mooneye_interrupt_window() {
             machine.cpu().execution_state(),
             gb_core::CpuExecutionState::ServiceInterrupt {
                 source: gb_core::InterruptSource::Serial,
-                step: 0,
-                t_cycle: 0,
+                ..
             }
         ) {
             let registers = machine.cpu().registers();
@@ -285,4 +284,89 @@ fn boot_aligned_serial_irq_matches_the_mooneye_interrupt_window() {
     }
 
     panic!("serial interrupt was not accepted within the debug window");
+}
+
+/// Runs a transfer that starts right after a `DIV` write, pads it with `nops`, runs `tail`, and returns `A` once the program parks on its final `JR`.
+fn run_div_aligned_transfer(console_model: ConsoleModel, nops: usize, tail: &[u8]) -> u8 {
+    let mut body = vec![
+        0xAF, // xor a
+        0xE0, 0x04, // ldh ($04), a
+        0xE0, 0x0F, // ldh ($0F), a
+        0xE0, 0x01, // ldh ($01), a
+        0x3E, 0x81, // ld a, $81
+        0xE0, 0x02, // ldh ($02), a
+    ];
+    body.resize(body.len() + nops, 0x00);
+    body.extend_from_slice(tail);
+    let parked_pc = 0x0150 + body.len() as u16;
+    body.extend_from_slice(&[0x18, 0xFE]); // jr -2
+
+    let patches: Vec<_> = body
+        .iter()
+        .enumerate()
+        .map(|(offset, &byte)| (0x0150 + offset, byte))
+        .collect();
+    let mut machine =
+        Machine::new(MachineConfig::new(console_model).with_startup_mode(StartupMode::SkipBoot));
+    machine
+        .load_cartridge(build_test_rom(&[0x00, 0xC3, 0x50, 0x01], &patches))
+        .expect("NoMBC test ROM should load");
+
+    for _ in 0..20_000 {
+        machine.step_t_cycle();
+        let registers = machine.cpu().registers();
+        if registers.pc == parked_pc + 1 {
+            return registers.a;
+        }
+    }
+    panic!("the test program never parked");
+}
+
+#[test]
+fn div_write_sets_the_phase_of_the_internal_serial_clock() {
+    let read_if = [0xF0, 0x0F]; // ldh a, ($0F)
+
+    for console_model in [ConsoleModel::GameBoy, ConsoleModel::GameBoyColor] {
+        // The eighth bit ends 1024 M-cycles after the `DIV` write, and the `IF` read is the third M-cycle of its `LDH`.
+        assert_eq!(
+            run_div_aligned_transfer(console_model, 1009, &read_if),
+            0xE0
+        );
+        assert_eq!(
+            run_div_aligned_transfer(console_model, 1010, &read_if),
+            0xE8
+        );
+    }
+}
+
+#[test]
+fn a_late_div_write_clocks_the_serial_transfer_early() {
+    // `ldh ($04), a` with divider bit 7 set ends the eighth bit 128 M-cycles before its time; with bit 7 clear it only delays it.
+    let late_reset = [0xE0, 0x04, 0xF0, 0x0F]; // ldh ($04), a ; ldh a, ($0F)
+
+    assert_eq!(
+        run_div_aligned_transfer(ConsoleModel::GameBoy, 1000, &late_reset),
+        0xE8
+    );
+    assert_eq!(
+        run_div_aligned_transfer(ConsoleModel::GameBoy, 960, &late_reset),
+        0xE0
+    );
+}
+
+#[test]
+fn an_if_write_wins_over_a_serial_request_on_the_same_m_cycle() {
+    let clear_if = [0xAF, 0xE0, 0x0F, 0xF0, 0x0F]; // xor a ; ldh ($0F), a ; ldh a, ($0F)
+
+    for console_model in [ConsoleModel::GameBoy, ConsoleModel::GameBoyColor] {
+        assert_eq!(
+            run_div_aligned_transfer(console_model, 1008, &clear_if),
+            0xE8,
+            "a request after the write must stay pending"
+        );
+        assert_eq!(
+            run_div_aligned_transfer(console_model, 1009, &clear_if),
+            0xE0
+        );
+    }
 }
