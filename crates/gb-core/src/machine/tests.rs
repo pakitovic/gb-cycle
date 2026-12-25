@@ -1732,6 +1732,36 @@ fn cgb_hdma_lcd_off_copies_one_block_and_waits_for_another_window() {
 }
 
 #[test]
+fn cgb_stop_hides_the_hblank_periods_of_the_running_ppu_from_hdma() {
+    let mut machine = Machine::new(
+        MachineConfig::new(ConsoleModel::GameBoyColor).with_startup_mode(StartupMode::SkipBoot),
+    );
+    machine
+        .load_cartridge(build_cgb_native_test_rom(&[0x10, 0x00, 0x18, 0xFE]))
+        .expect("CGB native test ROM should load");
+    machine.write_bus(0xFF00, 0x10);
+    machine.write_bus(0xFF51, 0xC1);
+    machine.write_bus(0xFF52, 0x20);
+    machine.write_bus(0xFF53, 0x08);
+    machine.write_bus(0xFF54, 0x00);
+    machine.write_bus(0xFF55, 0x83);
+
+    step_until_cpu_state(&mut machine, 128, "STOP state", |state| {
+        state == CpuExecutionState::Stopped
+    });
+    step_until(&mut machine, 70_224, "line 5 in STOP", |machine| {
+        machine.ppu().ly() == 5
+    });
+    assert_eq!(machine.dma().read_hdma5(), 0x03);
+
+    machine.set_joypad_button_pressed(JoypadButton::A, true);
+    step_until(&mut machine, 1_000, "line 6 after STOP", |machine| {
+        machine.ppu().ly() == 6
+    });
+    assert_eq!(machine.dma().read_hdma5(), 0x02);
+}
+
+#[test]
 fn cgb_hdma_active_block_publishes_video_bus_conflict_to_cpu_vram_access() {
     let mut machine = Machine::new(
         MachineConfig::new(ConsoleModel::GameBoyColor).with_startup_mode(StartupMode::SkipBoot),

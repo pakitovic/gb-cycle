@@ -840,9 +840,10 @@ impl MachinePhaseRunner<'_> {
         Some((address, opcode))
     }
 
-    /// A request that `HALT` or a speed switch held back runs as soon as the CPU clock is back, because the CPU already read its next opcode.
+    /// A request that `HALT`, `STOP`, or a speed switch held back runs as soon as the CPU clock is back, because the CPU already read its next opcode.
     fn start_held_vram_dma_on_wake(&mut self) {
         if self.dma.cpu_sleep_holds_request()
+            && !self.clocks_stopped()
             && !matches!(
                 self.cpu.execution_state(),
                 CpuExecutionState::Halted | CpuExecutionState::SpeedSwitchPause { .. }
@@ -857,11 +858,12 @@ impl MachinePhaseRunner<'_> {
         }
     }
 
-    fn track_vram_dma_halt_entry(&mut self) {
+    /// `HALT` and `STOP` hide the HBlank periods from HDMA until the CPU wakes.
+    fn track_vram_dma_sleep_entry(&mut self) {
         if self.dma.cpu_sleep_tracked() || self.dma.vram_dma_burst_active() {
             return;
         }
-        if self.cpu.halt_sleep_started() {
+        if self.cpu.halt_sleep_started() || self.clocks_stopped() {
             self.dma.enter_cpu_sleep();
         } else if self.cpu.execution_state() != CpuExecutionState::Halted {
             self.cpu.discard_halt_opcode();
@@ -1282,7 +1284,7 @@ impl MachinePhaseRunner<'_> {
                     || ppu.dmg_mode2_vblank_entry_halt_wake_deferred());
             cpu.evaluate_wake_and_interrupts(interrupts, joypad, halt_wake_deferred);
             if self.dma.vram_dma_engaged() {
-                self.track_vram_dma_halt_entry();
+                self.track_vram_dma_sleep_entry();
                 self.start_held_vram_dma_on_wake();
             }
         });
