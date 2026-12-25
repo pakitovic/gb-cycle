@@ -694,6 +694,61 @@ fn dmg_mode0_stat_request_follows_mode0_by_one_dot_for_every_scx() {
     }
 }
 
+/// Dots of the Mode `0` STAT requests on line `2` and the Mode `0` start of that line, with one object on the line for each entry of `sprite_xs`.
+fn mode0_requests_with_objects(model: ConsoleModel, sprite_xs: &[u8]) -> (Vec<u16>, u16) {
+    let mut ppu = PpuTestRig::with_model(model).with_startup_state(PpuStartupState {
+        lcdc: 0x93,
+        stat: 0x08,
+        scy: 0x00,
+        scx: 0x00,
+        ly: 0x00,
+        lyc: 0x00,
+        bgp: 0xFC,
+        wy: 0x00,
+        wx: 0x00,
+        obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
+    });
+    for (index, &x) in (0..).zip(sprite_xs) {
+        ppu.write_oam_entry(index, 18, x, 0);
+    }
+    ppu.advance_until_line_start(2);
+    drain_ppu_interrupts(&mut ppu.ppu);
+
+    let mut request_dots = Vec::new();
+    for _ in 0..DOTS_PER_SCANLINE - 1 {
+        ppu.tick();
+        if !drain_ppu_interrupts(&mut ppu.ppu).is_empty() {
+            request_dots.push(ppu.line_dot);
+        }
+    }
+    (request_dots, ppu.snapshot().mode0_start_dot)
+}
+
+/// Objects at `X = 167` delay Mode `0` but not the request (Gambatte `10spritesPrLine_10xposA7_m0irq_*`), while one pixel earlier they delay both (`10spritesPrLine_10xposA6_m0irq_*`). SameBoy delays both at `X = 167` too and fails the first pair.
+#[test]
+fn objects_on_the_last_pixel_delay_mode0_but_not_its_stat_request() {
+    for model in [ConsoleModel::GameBoy, ConsoleModel::GameBoyColor] {
+        let (plain_requests, plain_mode0) = mode0_requests_with_objects(model, &[]);
+        assert_eq!(plain_requests.len(), 1);
+
+        for sprite_xs in [&[167][..], &[167; 10]] {
+            let (requests, mode0) = mode0_requests_with_objects(model, sprite_xs);
+            assert!(mode0 > plain_mode0, "{model:?} {sprite_xs:?}");
+            assert_eq!(requests, plain_requests, "{model:?} {sprite_xs:?}");
+        }
+
+        for sprite_xs in [&[166][..], &[166; 10]] {
+            let (requests, mode0) = mode0_requests_with_objects(model, sprite_xs);
+            assert!(mode0 > plain_mode0, "{model:?} {sprite_xs:?}");
+            assert_eq!(
+                requests,
+                [plain_requests[0] + mode0 - plain_mode0],
+                "{model:?} {sprite_xs:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn if_write_on_the_mode0_request_dot_cancels_only_that_dmg_request() {
     let mut ppu = dmg_mode0_stat_ppu(3);
