@@ -1239,17 +1239,9 @@ impl MachinePhaseRunner<'_> {
             let ppu = &*self.ppu;
             let halted = cpu.execution_state() == CpuExecutionState::Halted;
             let stat_is_next = interrupts.highest_pending() == Some(InterruptSource::LcdStat);
-            let service_deferred = stat_is_next
-                && (interrupts.read_ie() & InterruptSource::VBlank.mask()) != 0
-                && ppu.dmg_mode2_vblank_entry_interrupt_service_deferred();
-            if service_deferred && !halted {
-                return;
-            }
-            // A halted CPU must still be evaluated on deferred T-cycles, because its idle M-cycle keeps running.
             let halt_wake_deferred = halted
                 && stat_is_next
-                && (service_deferred
-                    || ppu.dmg_mode2_oam_halt_wake_deferred()
+                && (ppu.dmg_mode2_oam_halt_wake_deferred()
                     || ppu.dmg_mode2_vblank_entry_halt_wake_deferred());
             cpu.evaluate_wake_and_interrupts(interrupts, joypad, halt_wake_deferred);
             if self.dma.vram_dma_engaged() {

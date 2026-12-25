@@ -440,15 +440,6 @@ impl Ppu {
             && self.line_dot + self.mode2_stat_pretrigger_dots() >= self.current_scanline_length()
     }
 
-    pub(crate) fn dmg_mode2_vblank_entry_interrupt_service_deferred(&self) -> bool {
-        self.console_model.is_dmg_family()
-            && self.stat_interrupt_enable & STAT_MODE2_INTERRUPT_ENABLE_BIT != 0
-            && self.is_lcd_enabled()
-            && self.ly + 1 == VISIBLE_SCANLINES
-            && self.current_access_mode() == PpuAccessMode::HBlank
-            && self.line_dot + self.mode2_stat_pretrigger_dots() >= self.current_scanline_length()
-    }
-
     /// Moves the STAT line to the level of the current dot and queues a request when it rises.
     pub(in crate::ppu) fn refresh_stat_irq_line(&mut self) {
         let before = self.runtime.stat_state.irq_line;
