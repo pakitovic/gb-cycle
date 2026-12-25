@@ -6,17 +6,14 @@ impl Ppu {
     }
 
     pub(in crate::ppu) fn pixel_transfer_bg_enabled(&self) -> bool {
-        let latches = self.mode3_register_latches();
-        if self.console_model.is_cgb_family() && self.operating_mode.uses_dmg_software_contract() {
-            self.lcdc & LCDC_BG_ENABLE_BIT != 0
-        } else if self.operating_mode.uses_dmg_software_contract() {
-            latches.visible().lcdc & LCDC_BG_ENABLE_BIT != 0
+        let lcdc = if self.console_model.is_cgb_family()
+            && self.operating_mode.uses_dmg_software_contract()
+        {
+            self.lcdc
         } else {
-            latches.pixel_transfer_bg_enabled(
-                self.console_model,
-                self.runtime.bg_pipeline_state.current_transfer_x,
-            )
-        }
+            self.mode3_register_latches().visible().lcdc
+        };
+        lcdc & LCDC_BG_ENABLE_BIT != 0
     }
 
     pub(in crate::ppu) fn apply_dmg_lcdc0_live_bg_enable_write(
@@ -280,10 +277,9 @@ impl Ppu {
     }
 
     pub(in crate::ppu) fn pixel_transfer_obj_enabled(&self) -> bool {
-        let obj_enabled = self.mode3_register_latches().pixel_transfer_obj_enabled(
-            self.console_model,
-            self.runtime.bg_pipeline_state.current_transfer_x,
-        );
+        let obj_enabled = self
+            .mode3_register_latches()
+            .pixel_transfer_obj_enabled(self.console_model);
 
         if self.operating_mode.uses_dmg_software_contract() {
             self.runtime

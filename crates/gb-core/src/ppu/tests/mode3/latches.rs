@@ -34,20 +34,15 @@ fn mode3_latch_helpers_expose_the_expected_register_snapshots_and_accessors() {
     assert_eq!(latches.bg_fetch_registers(true), pipeline);
     assert_eq!(latches.mode3_start_scx(), visible.scx);
     assert_eq!(latches.current_obj_height(), 16);
-    assert_eq!(
-        latches.pixel_pipeline_lcdc(ConsoleModel::GameBoy, 7),
-        pipeline.lcdc
+    let obj_disable = PpuMode3RegisterLatches::new(
+        PpuVisibleRegisters {
+            lcdc: 0x95,
+            ..visible
+        },
+        pipeline,
     );
-    assert_eq!(
-        latches.pixel_pipeline_lcdc(ConsoleModel::GameBoy, 8),
-        visible.lcdc
-    );
-    assert_eq!(
-        latches.pixel_pipeline_lcdc(ConsoleModel::GameBoyColor, 0),
-        visible.lcdc
-    );
-    assert!(latches.pixel_transfer_bg_enabled(ConsoleModel::GameBoy, 0));
-    assert!(latches.pixel_transfer_obj_enabled(ConsoleModel::GameBoy, 0));
+    assert!(obj_disable.pixel_transfer_obj_enabled(ConsoleModel::GameBoy));
+    assert!(!obj_disable.pixel_transfer_obj_enabled(ConsoleModel::GameBoyColor));
     assert!(latches.lcdc_bit_changed(LCDC_OBJ_SIZE_BIT));
 
     let advanced = latches.advance(PpuVisibleRegisters {

@@ -672,7 +672,7 @@ impl Ppu {
 
         match decision {
             PpuMode3WindowStartDecision::NotReady => {
-                self.maybe_arm_dmg_late_window_enable_override_after_transfer_dot(transfer_dot);
+                self.maybe_arm_cgb_dmg_window_reenable_repaint();
                 false
             }
             PpuMode3WindowStartDecision::ArmWx166NextLine => {

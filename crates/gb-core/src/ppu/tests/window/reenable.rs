@@ -71,8 +71,9 @@ fn low_wx_window_disable_waits_for_the_current_window_tile_before_aborting() {
 }
 
 #[test]
-fn window_disable_records_a_pending_reenable_resume_for_supported_dmg_wx_rows() {
-    let mut ppu = PpuTestRig::dmg();
+fn cgb_dmg_software_window_disable_records_a_pending_reenable_resume() {
+    let mut ppu = PpuTestRig::with_model(ConsoleModel::GameBoyColor);
+    ppu.apply_operating_mode_state(OperatingMode::GbCompatible);
 
     ppu.write_bg_tilemap_entry(4, 0, 0x11);
     ppu.write_bg_tile_row(0x11, 0, 0x12, 0x34);
@@ -117,153 +118,6 @@ fn window_disable_records_a_pending_reenable_resume_for_supported_dmg_wx_rows() 
         ppu.bg_pipeline_state.fetcher.source,
         PpuBgFetcherSource::Background
     );
-}
-
-#[test]
-fn pending_window_reenable_resume_arms_and_repaints_the_saved_segment() {
-    let mut ppu = PpuTestRig::dmg();
-
-    ppu.write_window_tilemap_entry(2, 0, 0x20);
-    ppu.write_bg_tile_row(0x20, 0, 0xFF, 0xFF);
-    let mut vram = crate::bus::VramDomain::from_bytes(&ppu.vram_bytes);
-    vram.set_acquired(BusMaster::Ppu, true);
-
-    ppu.visible_output = PpuVisibleOutputState::Driving;
-    ppu.ly = 0;
-    ppu.visible_registers.lcdc = 0xF1;
-    ppu.pipeline_registers.lcdc = 0xD1;
-    ppu.visible_registers.bgp = 0xE4;
-    ppu.pipeline_registers.bgp = 0xE4;
-    ppu.visible_registers.wx = 28;
-    ppu.pipeline_registers.wx = 28;
-    ppu.bg_pipeline_state.window_wy_latch = true;
-    ppu.bg_pipeline_state.visible_pixels_output = 45;
-    ppu.window_state.window_line_counter = 0;
-    ppu.current_scanline_mixed_pixels[..45].fill(MixedPixel::background(0));
-    ppu.bg_pipeline_state
-        .dmg_window_restart
-        .pending_window_reenable_resume = Some(DmgPendingWindowReenableResume::new(
-        37,
-        21,
-        10,
-        PpuBgFetcherStage::TileDataHigh,
-        1,
-    ));
-
-    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
-    assert_eq!(
-        ppu.bg_pipeline_state.dmg_late_window_enable_override,
-        Some(DmgLateWindowEnableOverride::new(37, 45, 21))
-    );
-    assert_eq!(
-        ppu.bg_pipeline_state
-            .dmg_window_restart
-            .pending_window_reenable_resume,
-        None
-    );
-
-    ppu.test_apply_dmg_late_window_enable_override_repaint_up_to(
-        45,
-        &VramBusView::new(BusMaster::Ppu, &mut vram),
-    );
-
-    assert_eq!(&ppu.framebuffer[..37], &[0; 37]);
-    assert_eq!(&ppu.framebuffer[37..45], &[3; 8]);
-    assert_eq!(ppu.bg_pipeline_state.dmg_late_window_enable_override, None);
-}
-
-#[test]
-fn late_window_enable_for_wx16_arms_and_repaints_the_observed_segment() {
-    let mut ppu = PpuTestRig::dmg();
-
-    for tilemap_x in 0..4 {
-        ppu.write_window_tilemap_entry(tilemap_x, 0, 0x20);
-    }
-    ppu.write_bg_tile_row(0x20, 0, 0xFF, 0xFF);
-    let mut vram = crate::bus::VramDomain::from_bytes(&ppu.vram_bytes);
-    vram.set_acquired(BusMaster::Ppu, true);
-
-    ppu.visible_output = PpuVisibleOutputState::Driving;
-    ppu.ly = 0;
-    ppu.visible_registers.lcdc = 0xF1;
-    ppu.pipeline_registers.lcdc = 0xD1;
-    ppu.visible_registers.bgp = 0xE4;
-    ppu.pipeline_registers.bgp = 0xE4;
-    ppu.visible_registers.wx = 16;
-    ppu.pipeline_registers.wx = 16;
-    ppu.bg_pipeline_state.window_wy_latch = true;
-    ppu.bg_pipeline_state.visible_pixels_output = 14;
-    ppu.window_state.window_line_counter = 0;
-    ppu.current_scanline_mixed_pixels[..34].fill(MixedPixel::background(0));
-
-    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
-    assert_eq!(
-        ppu.bg_pipeline_state.dmg_late_window_enable_override,
-        Some(DmgLateWindowEnableOverride::new(10, 34, 9))
-    );
-
-    ppu.test_apply_dmg_late_window_enable_override_repaint_up_to(
-        34,
-        &VramBusView::new(BusMaster::Ppu, &mut vram),
-    );
-
-    assert_eq!(&ppu.framebuffer[..10], &[0; 10]);
-    assert_eq!(&ppu.framebuffer[10..34], &[3; 24]);
-    assert_eq!(ppu.bg_pipeline_state.dmg_late_window_enable_override, None);
-}
-
-#[test]
-fn cgb_dmg_software_late_lcdc5_enable_arms_the_hardware_observed_initial_segment() {
-    for operating_mode in [OperatingMode::GbCompatible, OperatingMode::CgbDmgExt] {
-        let mut ppu = cgb_previsible_retarget_fixture(19, MODE2_DOTS + 32, 0, operating_mode);
-        ppu.visible_registers.lcdc = CGB_WINDOW_TEST_LCDC;
-        ppu.pipeline_registers.lcdc = CGB_WINDOW_DISABLED_LCDC;
-        ppu.visible_registers.wx = 19;
-        ppu.pipeline_registers.wx = 19;
-        ppu.bg_pipeline_state.window_started_this_line = false;
-        ppu.bg_pipeline_state.visible_pixels_output = 13;
-
-        assert!(
-            !ppu.start_window_after(Mode3TransferDot::not_served()),
-            "{operating_mode:?}"
-        );
-        assert_eq!(
-            ppu.bg_pipeline_state.dmg_late_window_enable_override,
-            Some(DmgLateWindowEnableOverride::new(12, 36, 12)),
-            "{operating_mode:?}"
-        );
-        assert_eq!(
-            ppu.bg_pipeline_state.window_start_count_this_line, 0,
-            "{operating_mode:?}"
-        );
-    }
-}
-
-#[test]
-fn cgb_dmg_software_late_lcdc5_enable_arms_the_observed_full_tail_segment() {
-    for operating_mode in [OperatingMode::GbCompatible, OperatingMode::CgbDmgExt] {
-        let mut ppu = cgb_previsible_retarget_fixture(47, MODE2_DOTS + 80, 0, operating_mode);
-        ppu.visible_registers.lcdc = CGB_WINDOW_TEST_LCDC;
-        ppu.pipeline_registers.lcdc = CGB_WINDOW_DISABLED_LCDC;
-        ppu.visible_registers.wx = 47;
-        ppu.pipeline_registers.wx = 47;
-        ppu.bg_pipeline_state.window_started_this_line = false;
-        ppu.bg_pipeline_state.visible_pixels_output = 41;
-
-        assert!(
-            !ppu.start_window_after(Mode3TransferDot::not_served()),
-            "{operating_mode:?}"
-        );
-        assert_eq!(
-            ppu.bg_pipeline_state.dmg_late_window_enable_override,
-            Some(DmgLateWindowEnableOverride::new(40, SCREEN_WIDTH as u8, 40)),
-            "{operating_mode:?}"
-        );
-        assert_eq!(
-            ppu.bg_pipeline_state.window_start_count_this_line, 0,
-            "{operating_mode:?}"
-        );
-    }
 }
 
 #[test]
@@ -633,52 +487,6 @@ fn cgb_dmg_software_lcdc5_second_enable_can_replace_resume_with_fixed_panel_repa
 }
 
 #[test]
-fn wx15_late_window_enable_repaints_the_white_glitch_pixel() {
-    let mut ppu = PpuTestRig::dmg();
-
-    ppu.visible_output = PpuVisibleOutputState::Driving;
-    ppu.ly = 0;
-    ppu.visible_registers.lcdc = 0xF1;
-    ppu.pipeline_registers.lcdc = 0xD1;
-    ppu.visible_registers.bgp = 0xE4;
-    ppu.pipeline_registers.bgp = 0xE4;
-    ppu.visible_registers.wx = 15;
-    ppu.pipeline_registers.wx = 15;
-    ppu.bg_pipeline_state.window_wy_latch = true;
-    ppu.bg_pipeline_state.visible_pixels_output = 13;
-    ppu.current_scanline_mixed_pixels[8] = MixedPixel::background(3);
-    ppu.framebuffer[8] = 3;
-
-    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
-    assert_eq!(ppu.framebuffer[8], 0);
-    assert_eq!(ppu.current_scanline_bg_pixels[8], 0);
-    assert_eq!(ppu.bg_pipeline_state.dmg_late_window_enable_override, None);
-}
-
-#[test]
-fn wx39_late_window_enable_repaints_the_white_glitch_pixel() {
-    let mut ppu = PpuTestRig::dmg();
-
-    ppu.visible_output = PpuVisibleOutputState::Driving;
-    ppu.ly = 0;
-    ppu.visible_registers.lcdc = 0xF1;
-    ppu.pipeline_registers.lcdc = 0xD1;
-    ppu.visible_registers.bgp = 0xE4;
-    ppu.pipeline_registers.bgp = 0xE4;
-    ppu.visible_registers.wx = 39;
-    ppu.pipeline_registers.wx = 39;
-    ppu.bg_pipeline_state.window_wy_latch = true;
-    ppu.bg_pipeline_state.visible_pixels_output = 33;
-    ppu.current_scanline_mixed_pixels[32] = MixedPixel::background(3);
-    ppu.framebuffer[32] = 3;
-
-    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
-    assert_eq!(ppu.framebuffer[32], 0);
-    assert_eq!(ppu.current_scanline_bg_pixels[32], 0);
-    assert_eq!(ppu.bg_pipeline_state.dmg_late_window_enable_override, None);
-}
-
-#[test]
 fn real_window_restart_clears_the_pending_and_active_dmg_reenable_state() {
     let mut ppu = PpuTestRig::dmg();
 
@@ -713,71 +521,6 @@ fn real_window_restart_clears_the_pending_and_active_dmg_reenable_state() {
             .dmg_window_restart
             .pending_window_reenable_resume,
         None
-    );
-    assert_eq!(ppu.bg_pipeline_state.dmg_late_window_enable_override, None);
-}
-
-#[test]
-fn late_window_enable_does_not_arm_after_window_pixels_have_already_been_emitted() {
-    let mut ppu = PpuTestRig::dmg();
-
-    ppu.visible_registers.lcdc = 0xF1;
-    ppu.pipeline_registers.lcdc = 0xD1;
-    ppu.visible_registers.wx = 16;
-    ppu.pipeline_registers.wx = 16;
-    ppu.bg_pipeline_state.window_wy_latch = true;
-    ppu.bg_pipeline_state.visible_pixels_output = 14;
-    ppu.current_scanline_bg_dot_contexts[0] = Some(PpuRecentBgDotContext {
-        source: PpuBgFetcherSource::Window,
-        fetch_x: 0,
-        pixel_index: 0,
-        tile_index: 0,
-    });
-
-    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
-    assert_eq!(ppu.bg_pipeline_state.dmg_late_window_enable_override, None);
-}
-
-#[test]
-fn wx44_late_window_enable_repaints_from_the_clamped_onset_to_line_end() {
-    let mut ppu = PpuTestRig::dmg();
-
-    for tilemap_x in 0..BG_TILE_MAP_WIDTH {
-        ppu.write_window_tilemap_entry(tilemap_x, 0, 0x20);
-    }
-    ppu.write_bg_tile_row(0x20, 0, 0xFF, 0xFF);
-    let mut vram = crate::bus::VramDomain::from_bytes(&ppu.vram_bytes);
-    vram.set_acquired(BusMaster::Ppu, true);
-
-    ppu.visible_output = PpuVisibleOutputState::Driving;
-    ppu.ly = 0;
-    ppu.visible_registers.lcdc = 0xF1;
-    ppu.pipeline_registers.lcdc = 0xD1;
-    ppu.visible_registers.bgp = 0xE4;
-    ppu.pipeline_registers.bgp = 0xE4;
-    ppu.visible_registers.wx = 44;
-    ppu.pipeline_registers.wx = 44;
-    ppu.bg_pipeline_state.window_wy_latch = true;
-    ppu.bg_pipeline_state.visible_pixels_output = 42;
-    ppu.window_state.window_line_counter = 0;
-    ppu.current_scanline_mixed_pixels[..SCREEN_WIDTH].fill(MixedPixel::background(0));
-
-    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
-    assert_eq!(
-        ppu.bg_pipeline_state.dmg_late_window_enable_override,
-        Some(DmgLateWindowEnableOverride::new(38, SCREEN_WIDTH as u8, 37))
-    );
-
-    ppu.test_apply_dmg_late_window_enable_override_repaint_up_to(
-        SCREEN_WIDTH,
-        &VramBusView::new(BusMaster::Ppu, &mut vram),
-    );
-
-    assert_eq!(&ppu.framebuffer[..38], &[0; 38]);
-    assert!(
-        ppu.framebuffer[38..SCREEN_WIDTH]
-            .iter()
-            .all(|&pixel| pixel == 3)
     );
     assert_eq!(ppu.bg_pipeline_state.dmg_late_window_enable_override, None);
 }
@@ -850,69 +593,9 @@ fn late_window_enable_partial_repaint_keeps_the_override_active_and_updates_pane
 }
 
 #[test]
-fn wx35_pending_reenable_resume_arms_the_documented_eight_pixel_segment() {
-    let mut ppu = PpuTestRig::dmg();
-
-    ppu.write_window_tilemap_entry(1, 0, 0x20);
-    ppu.write_bg_tile_row(0x20, 0, 0xFF, 0xFF);
-    let mut vram = crate::bus::VramDomain::from_bytes(&ppu.vram_bytes);
-    vram.set_acquired(BusMaster::Ppu, true);
-
-    ppu.visible_output = PpuVisibleOutputState::Driving;
-    ppu.ly = 0;
-    ppu.visible_registers.lcdc = 0xF1;
-    ppu.pipeline_registers.lcdc = 0xD1;
-    ppu.visible_registers.bgp = 0xE4;
-    ppu.pipeline_registers.bgp = 0xE4;
-    ppu.visible_registers.wx = 35;
-    ppu.pipeline_registers.wx = 35;
-    ppu.bg_pipeline_state.window_wy_latch = true;
-    ppu.bg_pipeline_state.visible_pixels_output = 16;
-    ppu.window_state.window_line_counter = 0;
-    ppu.current_scanline_mixed_pixels[..16].fill(MixedPixel::background(0));
-    ppu.bg_pipeline_state
-        .dmg_window_restart
-        .pending_window_reenable_resume = Some(DmgPendingWindowReenableResume::new(
-        8,
-        0,
-        8,
-        PpuBgFetcherStage::TileIndex,
-        0,
-    ));
-
-    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
-    assert_eq!(
-        ppu.bg_pipeline_state.dmg_late_window_enable_override,
-        Some(DmgLateWindowEnableOverride::new(8, 16, 0))
-    );
-
-    ppu.test_apply_dmg_late_window_enable_override_repaint_up_to(
-        16,
-        &VramBusView::new(BusMaster::Ppu, &mut vram),
-    );
-
-    assert_eq!(&ppu.framebuffer[..8], &[0; 8]);
-    assert_eq!(&ppu.framebuffer[8..16], &[3; 8]);
-}
-
-#[test]
-fn late_window_enable_with_out_of_range_wx_does_not_arm_an_override() {
-    let mut ppu = PpuTestRig::dmg();
-
-    ppu.visible_registers.lcdc = 0xF1;
-    ppu.pipeline_registers.lcdc = 0xD1;
-    ppu.visible_registers.wx = 200;
-    ppu.pipeline_registers.wx = 200;
-    ppu.bg_pipeline_state.window_wy_latch = true;
-    ppu.bg_pipeline_state.visible_pixels_output = 42;
-
-    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
-    assert_eq!(ppu.bg_pipeline_state.dmg_late_window_enable_override, None);
-}
-
-#[test]
-fn pending_reenable_resume_records_wx29_from_mixed_scanline_contexts() {
-    let mut ppu = PpuTestRig::dmg();
+fn cgb_dmg_software_pending_reenable_resume_records_wx29_from_mixed_scanline_contexts() {
+    let mut ppu = PpuTestRig::with_model(ConsoleModel::GameBoyColor);
+    ppu.apply_operating_mode_state(OperatingMode::GbCompatible);
 
     ppu.write_bg_tilemap_entry(4, 0, 0x11);
     let mut vram = crate::bus::VramDomain::from_bytes(&ppu.vram_bytes);
@@ -965,8 +648,9 @@ fn pending_reenable_resume_records_wx29_from_mixed_scanline_contexts() {
 }
 
 #[test]
-fn pending_reenable_resume_with_an_unsupported_wx_does_not_arm_an_override() {
-    let mut ppu = PpuTestRig::dmg();
+fn cgb_dmg_software_pending_reenable_resume_with_an_unsupported_wx_does_not_arm_an_override() {
+    let mut ppu = PpuTestRig::with_model(ConsoleModel::GameBoyColor);
+    ppu.apply_operating_mode_state(OperatingMode::GbCompatible);
 
     ppu.visible_registers.lcdc = 0xF1;
     ppu.pipeline_registers.lcdc = 0xD1;
@@ -986,25 +670,37 @@ fn pending_reenable_resume_with_an_unsupported_wx_does_not_arm_an_override() {
 
     assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
     assert_eq!(ppu.bg_pipeline_state.dmg_late_window_enable_override, None);
-    assert_eq!(
-        ppu.bg_pipeline_state
-            .dmg_window_restart
-            .pending_window_reenable_resume,
-        None
-    );
 }
 
 #[test]
-fn supported_wx_without_a_matching_late_enable_class_leaves_no_override() {
-    let mut ppu = PpuTestRig::dmg();
+fn late_window_enable_leaves_the_emitted_pixels_alone() {
+    let rows = [(15, 13), (16, 14), (19, 13), (39, 33), (44, 42), (47, 41)];
+    for model in [ConsoleModel::GameBoy, ConsoleModel::GameBoyColor] {
+        for (wx, visible_pixels_output) in rows {
+            let mut ppu = PpuTestRig::with_model(model);
+            if model.is_cgb_family() {
+                ppu.apply_operating_mode_state(OperatingMode::GbCompatible);
+            }
+            ppu.visible_output = PpuVisibleOutputState::Driving;
+            ppu.ly = 0;
+            ppu.visible_registers.lcdc = 0xF1;
+            ppu.pipeline_registers.lcdc = 0xD1;
+            ppu.visible_registers.wx = wx;
+            ppu.pipeline_registers.wx = wx;
+            ppu.bg_pipeline_state.window_wy_latch = true;
+            ppu.bg_pipeline_state.visible_pixels_output = visible_pixels_output;
+            ppu.framebuffer[..SCREEN_WIDTH].fill(3);
 
-    ppu.visible_registers.lcdc = 0xF1;
-    ppu.pipeline_registers.lcdc = 0xD1;
-    ppu.visible_registers.wx = 30;
-    ppu.pipeline_registers.wx = 30;
-    ppu.bg_pipeline_state.window_wy_latch = true;
-    ppu.bg_pipeline_state.visible_pixels_output = 20;
-
-    assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
-    assert_eq!(ppu.bg_pipeline_state.dmg_late_window_enable_override, None);
+            assert!(!ppu.start_window_after(Mode3TransferDot::not_served()));
+            assert_eq!(
+                ppu.bg_pipeline_state.dmg_late_window_enable_override, None,
+                "{model:?} WX={wx}"
+            );
+            assert_eq!(
+                &ppu.framebuffer[..SCREEN_WIDTH],
+                &[3; SCREEN_WIDTH],
+                "{model:?} WX={wx}"
+            );
+        }
+    }
 }

@@ -608,52 +608,34 @@ fn dmg_pixel_output_uses_the_committed_bgp() {
 }
 
 #[test]
-fn first_visible_pixel_uses_live_lcdc_instead_of_the_delayed_copy() {
-    let mut ppu = Ppu::new(ConsoleModel::GameBoy);
-    ppu.visible_output = PpuVisibleOutputState::Driving;
-    ppu.visible_registers.lcdc = 0x93;
-    ppu.pipeline_registers.lcdc = 0x91;
-    ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
-    ppu.bg_pipeline_state.current_transfer_x = 8;
-    ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
-    ppu.bg_pipeline_state.fifo.push_back(1);
-    ppu.obj_pipeline_state.fifo.push_back(ObjPixel {
-        color: 2,
-        palette_obp1: false,
-        bg_over_obj: false,
-        cgb_obj_attrs: None,
-        sprite_x: 8,
-        oam_index: 0,
-    });
+fn dmg_obj_pixels_use_the_delayed_lcdc_copy_from_the_first_visible_pixel() {
+    for visible_x in [0, 1] {
+        let mut ppu = Ppu::new(ConsoleModel::GameBoy);
+        ppu.visible_output = PpuVisibleOutputState::Driving;
+        ppu.visible_registers.lcdc = 0x93;
+        ppu.pipeline_registers.lcdc = 0x91;
+        ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS + u16::from(visible_x);
+        ppu.bg_pipeline_state.current_transfer_x = 8 + visible_x;
+        ppu.bg_pipeline_state.visible_pixels_output = visible_x;
+        ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
+        ppu.bg_pipeline_state.fifo.push_back(1);
+        ppu.obj_pipeline_state.fifo.push_back(ObjPixel {
+            color: 2,
+            palette_obp1: false,
+            bg_over_obj: false,
+            cgb_obj_attrs: None,
+            sprite_x: 8 + visible_x,
+            oam_index: 0,
+        });
 
-    let _ = ppu.advance_mode3_output_phase();
+        let _ = ppu.advance_mode3_output_phase();
 
-    assert_eq!(ppu.snapshot().current_scanline_pixels[0], 2);
-}
-
-#[test]
-fn later_visible_pixels_use_the_delayed_lcdc_copy() {
-    let mut ppu = Ppu::new(ConsoleModel::GameBoy);
-    ppu.visible_output = PpuVisibleOutputState::Driving;
-    ppu.visible_registers.lcdc = 0x93;
-    ppu.pipeline_registers.lcdc = 0x91;
-    ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS + 1;
-    ppu.bg_pipeline_state.current_transfer_x = 9;
-    ppu.bg_pipeline_state.visible_pixels_output = 1;
-    ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
-    ppu.bg_pipeline_state.fifo.push_back(1);
-    ppu.obj_pipeline_state.fifo.push_back(ObjPixel {
-        color: 2,
-        palette_obp1: false,
-        bg_over_obj: false,
-        cgb_obj_attrs: None,
-        sprite_x: 9,
-        oam_index: 0,
-    });
-
-    let _ = ppu.advance_mode3_output_phase();
-
-    assert_eq!(ppu.snapshot().current_scanline_pixels[1], 1);
+        assert_eq!(
+            ppu.snapshot().current_scanline_pixels[usize::from(visible_x)],
+            1,
+            "x={visible_x}"
+        );
+    }
 }
 
 #[test]
