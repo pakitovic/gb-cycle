@@ -72,6 +72,7 @@ pub(super) const PULSE_ACTIVE_RETRIGGER_DELAY_BASE_T_CYCLES: u16 = 4;
 const EARLY_CGB_DOUBLE_SPEED_PULSE_START_CLOCKS: u16 = 4;
 pub(super) const PULSE_LENGTH_LOAD_MASK: u8 = 0x3F;
 pub(super) const PULSE_PERIOD_TIMER_LOW_BITS_MASK: u16 = 0x03;
+const HALF_PULSE_GENERATOR_CLOCK: u16 = 2;
 pub(super) const SWEEP_PACE_MASK: u8 = 0x70;
 pub(super) const SWEEP_PACE_SHIFT: u8 = 4;
 pub(super) const SWEEP_DIRECTION_BIT: u8 = 0x08;
@@ -375,23 +376,62 @@ pub(super) const fn pulse_trigger_delay_t_cycles(
     }
 }
 
-/// APU clocks until the running period still ends after an active retrigger on CPU-CGB-C and older, or `0` when the retrigger cancels it.
+/// Restart delay of a pulse channel that a trigger finds running in double speed on CPU-CGB-D and later.
+///
+/// The low bits of the period timer hold the phase of the `1` MHz generator clock. A trigger half a period after that clock waits for the one after the next. DocBoy `double_speed_apu_ch1_retrigger_same_period_75_*` pins it on CPU-CGB-D.
+pub(super) const fn later_cgb_double_speed_restart_delay(period_timer: u16) -> u16 {
+    let delay = PULSE_ACTIVE_RETRIGGER_DELAY_BASE_T_CYCLES * 2;
+    if period_timer & PULSE_PERIOD_TIMER_LOW_BITS_MASK == HALF_PULSE_GENERATOR_CLOCK {
+        delay * 2
+    } else {
+        delay
+    }
+}
+
+/// The same delay when the period timer has not counted since the previous trigger.
+///
+/// The channel then starts over like an inactive one, on the generator clock that the previous delay was heading for. DocBoy `double_speed_apu_ch1_retrigger_same_period_75_0_*` and `_1_*` pin it on CPU-CGB-D.
+pub(super) const fn later_cgb_double_speed_restart_delay_before_first_tick(
+    pending_delay_t_cycles: u16,
+) -> u16 {
+    let generator_clock_t_cycles = (PULSE_PERIOD_TIMER_LOW_BITS_MASK + 1) * 2;
+    PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES * 2
+        + pending_delay_t_cycles % generator_clock_t_cycles
+}
+
+/// Whether a retrigger also moves the duty step on CPU-CGB-D and CPU-CGB-E.
+///
+/// It does when bit `10` is clear both in the new period and in the `1` MHz periods left on the timer, as in SameBoy. DocBoy `double_speed_apu_ch1_period_sweep_change_period_nr14_during_recalc_delay12243_period_*` shows it on CPU-CGB-D.
+pub(super) const fn cgb_retrigger_advances_duty(
+    revision: HardwareRevision,
+    period_value: u16,
+    period_timer: u16,
+) -> bool {
+    const PERIOD_TOP_BIT: u16 = 0x400;
+    matches!(
+        revision,
+        HardwareRevision::CpuCgbD | HardwareRevision::CpuCgbE
+    ) && period_value & PERIOD_TOP_BIT == 0
+        && (period_timer >> 2) & PERIOD_TOP_BIT == 0
+}
+
+/// APU clocks until the running period still ends after an active retrigger, or `0` when the retrigger cancels it.
 ///
 /// The retrigger reloads the period timer only after its restart delay, so a duty step due inside that delay still happens. Gambatte `speedchange*_ch1_*duty0_pos6_to_pos7_timing*` and `sound/ch1_duty0_pos6_to_pos7_timing_ds_*` pin the last clock that counts.
+///
+/// On CPU-CGB-D and later only double speed shows it, when half a generator clock is left. DocBoy `double_speed_apu_ch1_retrigger_same_period_75_8_*` and `_16_*` pin it on CPU-CGB-D.
 pub(super) const fn cgb_pulse_interrupted_period_clocks(
     revision: HardwareRevision,
     speed_mode: CgbSpeedMode,
     period_timer: u16,
 ) -> u8 {
-    let last_clock = match speed_mode {
-        CgbSpeedMode::Normal => 3,
-        CgbSpeedMode::Double => 4,
+    let period_ends = match (revision.is_cgb_c_or_older(), speed_mode) {
+        (true, CgbSpeedMode::Normal) => period_timer <= 3,
+        (true, CgbSpeedMode::Double) => period_timer <= 4,
+        (false, CgbSpeedMode::Normal) => false,
+        (false, CgbSpeedMode::Double) => period_timer == HALF_PULSE_GENERATOR_CLOCK,
     };
-    if revision.is_cgb_c_or_older() && period_timer <= last_clock {
-        period_timer as u8
-    } else {
-        0
-    }
+    if period_ends { period_timer as u8 } else { 0 }
 }
 
 pub(super) const fn wave_length_counter_from_load(value: u8) -> u16 {

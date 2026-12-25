@@ -5,8 +5,9 @@ use super::super::common::{
     CGB_PULSE_GENERATOR_PHASE_MASK, ChannelRuntimeState, EnvelopeState, ExtraLengthClockingContext,
     LENGTH_ENABLE_BIT, PULSE_DUTY_MASK, PULSE_DUTY_SHIFT, PULSE_DUTY_STEP_MASK,
     PULSE_LENGTH_COUNTER_RELOAD, apply_extra_length_clocking_u8,
-    cgb_pulse_interrupted_period_clocks, clock_length_counter_u8, pulse_length_counter_from_load,
-    pulse_reload_min_clocks_remaining, pulse_timer_reload,
+    cgb_pulse_interrupted_period_clocks, cgb_retrigger_advances_duty, clock_length_counter_u8,
+    later_cgb_double_speed_restart_delay, later_cgb_double_speed_restart_delay_before_first_tick,
+    pulse_length_counter_from_load, pulse_reload_min_clocks_remaining, pulse_timer_reload,
     pulse_timer_reload_preserving_trigger_phase, pulse_trigger_delay_t_cycles, pulse_waveform_high,
 };
 
@@ -28,6 +29,9 @@ pub(in crate::apu) struct PulseChannelState {
     /// APU clocks until the period that an active retrigger interrupted still ends. `0` means that the retrigger cancelled it.
     #[serde(default)]
     pub(in crate::apu) interrupted_period_clocks: u8,
+    /// The period timer has not counted since the last trigger.
+    #[serde(default)]
+    waiting_first_timer_tick: bool,
     #[serde(default)]
     pub(in crate::apu) just_sampled: bool,
     #[serde(default)]
@@ -213,6 +217,15 @@ impl PulseChannelState {
         }
 
         self.apply_envelope_write(envelope_value);
+        if was_active
+            && !self.just_sampled
+            && cgb_retrigger_advances_duty(revision, period_value, self.period_timer)
+        {
+            self.advance_duty_step();
+        }
+        let restarted_before_first_tick = self.waiting_first_timer_tick;
+        let old_period_timer = self.period_timer;
+        let old_trigger_delay_t_cycles = self.trigger_delay_t_cycles;
         self.interrupted_period_clocks = if was_active && self.trigger_delay_t_cycles == 0 {
             cgb_pulse_interrupted_period_clocks(revision, speed_mode, self.period_timer)
         } else {
@@ -220,12 +233,24 @@ impl PulseChannelState {
         };
         self.period_timer =
             pulse_timer_reload_preserving_trigger_phase(period_value, self.period_timer);
-        self.trigger_delay_t_cycles = pulse_trigger_delay_t_cycles(
-            revision,
-            speed_mode,
-            was_active,
-            self.power_on_clock_phase,
-        );
+        self.trigger_delay_t_cycles = if was_active
+            && speed_mode == CgbSpeedMode::Double
+            && !revision.is_cgb_c_or_older()
+        {
+            if restarted_before_first_tick {
+                later_cgb_double_speed_restart_delay_before_first_tick(old_trigger_delay_t_cycles)
+            } else {
+                later_cgb_double_speed_restart_delay(old_period_timer)
+            }
+        } else {
+            pulse_trigger_delay_t_cycles(
+                revision,
+                speed_mode,
+                was_active,
+                self.power_on_clock_phase,
+            )
+        };
+        self.waiting_first_timer_tick = true;
         if revision.is_cgb_c_or_older() {
             // The period timer keeps the generator phase from here on.
             self.power_on_clock_phase = 0;
@@ -297,6 +322,7 @@ impl PulseChannelState {
             return;
         }
 
+        self.waiting_first_timer_tick = false;
         if self.period_timer > 0 {
             self.period_timer -= 1;
         }

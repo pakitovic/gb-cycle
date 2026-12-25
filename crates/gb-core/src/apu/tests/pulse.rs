@@ -305,7 +305,10 @@ fn cgb_double_speed_active_pulse_retrigger_scales_the_restart_delay_in_cpu_visib
     apu.write_register(0xFF17, 0x80);
     apu.write_register(0xFF18, 0xFF);
     apu.write_register(0xFF19, 0x87);
-    apu.channels.channel_2.pulse.suppress_initial_trigger_output = false;
+    // The start delay and one whole period pass, so the channel is really running.
+    for _ in 0..12 {
+        apu.channels.channel_2.tick_fast_timer();
+    }
 
     apu.write_register_for_speed(0xFF19, 0x87, CgbSpeedMode::Double);
 
@@ -1933,7 +1936,7 @@ fn double_speed_pulse_start_delay_depends_on_the_generator_phase_and_revision() 
 }
 
 #[test]
-fn early_cgb_retrigger_lets_a_period_that_ends_inside_the_restart_delay_finish() {
+fn retrigger_lets_a_period_that_ends_inside_the_restart_delay_finish() {
     let duty_steps_after_retrigger = |revision, speed_mode, period_timer| {
         let mut apu = Apu::new_with_revision(ConsoleModel::GameBoyColor, revision);
         apu.write_register(0xFF26, 0x80);
@@ -1950,19 +1953,77 @@ fn early_cgb_retrigger_lets_a_period_that_ends_inside_the_restart_delay_finish()
         apu.channels.channel_2.pulse.duty_step
     };
 
-    for (revision, speed_mode, last_finishing_clock) in [
-        (HardwareRevision::CpuCgbC, CgbSpeedMode::Normal, 3),
-        (HardwareRevision::CpuCgbC, CgbSpeedMode::Double, 4),
-        (HardwareRevision::CpuCgbE, CgbSpeedMode::Normal, 0),
-        (HardwareRevision::CpuCgbE, CgbSpeedMode::Double, 0),
+    for (revision, speed_mode, finishing_clocks) in [
+        (HardwareRevision::CpuCgbC, CgbSpeedMode::Normal, 1..=3),
+        (HardwareRevision::CpuCgbC, CgbSpeedMode::Double, 1..=4),
+        (HardwareRevision::CpuCgbE, CgbSpeedMode::Normal, 0..=0),
+        (HardwareRevision::CpuCgbE, CgbSpeedMode::Double, 2..=2),
     ] {
         for period_timer in 1..=6 {
             assert_eq!(
                 duty_steps_after_retrigger(revision, speed_mode, period_timer),
-                u8::from(period_timer <= last_finishing_clock),
+                u8::from(finishing_clocks.contains(&period_timer)),
                 "{revision:?}, {speed_mode:?}, {period_timer} clocks left",
             );
         }
+    }
+}
+
+#[test]
+fn later_cgb_double_speed_restart_delay_follows_the_generator_phase() {
+    let restart_delay = |revision, period_timer: Option<u16>, trigger_delay_t_cycles| {
+        let mut apu = Apu::new_with_revision(ConsoleModel::GameBoyColor, revision);
+        apu.write_register(0xFF26, 0x80);
+        apu.write_register(0xFF17, 0x80);
+        apu.write_register(0xFF19, 0x87);
+        apu.channels.channel_2.pulse.trigger_delay_t_cycles = trigger_delay_t_cycles;
+        if let Some(period_timer) = period_timer {
+            // Counts once and leaves the requested clocks.
+            apu.channels.channel_2.pulse.period_timer = period_timer + 1;
+            tick_apu_for_speed(&mut apu, 0, CgbSpeedMode::Normal);
+        }
+        apu.write_register_for_speed(0xFF19, 0x87, CgbSpeedMode::Double);
+        apu.channels.channel_2.pulse.trigger_delay_t_cycles
+    };
+
+    for revision in [HardwareRevision::CpuCgbD, HardwareRevision::CpuCgbE] {
+        assert_eq!(restart_delay(revision, Some(12), 0), 8);
+        assert_eq!(restart_delay(revision, Some(10), 0), 16);
+        // The period timer has not counted since the first trigger.
+        assert_eq!(restart_delay(revision, None, 0), 16);
+        assert_eq!(restart_delay(revision, None, 4), 20);
+    }
+    assert_eq!(
+        restart_delay(HardwareRevision::CpuCgbC, Some(10), 0),
+        8,
+        "earlier revisions keep one delay"
+    );
+}
+
+#[test]
+fn later_cgb_retrigger_moves_the_duty_step_when_the_top_period_bits_are_clear() {
+    let duty_step = |revision, period_timer, nr24| {
+        let mut apu = Apu::new_with_revision(ConsoleModel::GameBoyColor, revision);
+        apu.write_register(0xFF26, 0x80);
+        apu.write_register(0xFF17, 0x80);
+        apu.write_register(0xFF19, 0x83);
+        apu.channels.channel_2.pulse.period_timer = period_timer;
+        apu.write_register(0xFF19, nr24);
+        apu.channels.channel_2.pulse.duty_step
+    };
+
+    for (revision, period_timer, nr24, expected) in [
+        (HardwareRevision::CpuCgbD, 0x0FFC, 0x83, 1),
+        (HardwareRevision::CpuCgbE, 0x0FFC, 0x83, 1),
+        (HardwareRevision::CpuCgbD, 0x1000, 0x83, 0),
+        (HardwareRevision::CpuCgbD, 0x0FFC, 0x84, 0),
+        (HardwareRevision::CpuCgbC, 0x0FFC, 0x83, 0),
+    ] {
+        assert_eq!(
+            duty_step(revision, period_timer, nr24),
+            expected,
+            "{revision:?}, timer {period_timer:#06X}, NR24 {nr24:#04X}"
+        );
     }
 }
 
