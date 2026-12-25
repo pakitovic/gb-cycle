@@ -398,28 +398,6 @@ comment = "Temporarily disabled pending investigation."
 
 #[test]
 fn parses_startup_modes_and_rejects_unsupported_startup() {
-    let custom_boot = basic_manifest(
-        "gbmicrotest",
-        "gbmicrotest",
-        "gbmicrotest",
-        "gbmicrotest-case",
-        "case.gb",
-    )
-    .replace(
-        "rom = \"case.gb\"",
-        "rom = \"case.gb\"\nstartup = \"custom-boot\"",
-    );
-    let manifest = parse_suite_manifest_for_test(
-        Path::new("gbmicrotest.suite.toml"),
-        "gbmicrotest",
-        &custom_boot,
-    )
-    .expect("custom boot should parse");
-    assert_eq!(
-        manifest.cases[0].startup_mode,
-        gb_core::StartupMode::CustomBoot
-    );
-
     let real_boot = basic_manifest(
         "gbmicrotest",
         "gbmicrotest",

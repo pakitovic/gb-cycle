@@ -427,7 +427,7 @@ pub fn help_text() -> &'static str {
         "  --revision <dmg-cpu-0|dmg-cpu-c|cpu-mgb|cpu-cgb-0|cpu-cgb-b|cpu-cgb-c|cpu-cgb-d|cpu-cgb-e|cpu-agb-0|cpu-agb-a>\n",
         "                                         Select the active hardware revision for --model\n",
         "  --sgb-standard <ntsc|pal>             Select the original SGB video standard (requires --model SGB)\n",
-        "  --startup <skip-boot|custom-boot|real-boot> Choose startup path (default: skip-boot)\n",
+        "  --startup <skip-boot|real-boot> Choose startup path (default: skip-boot)\n",
         "  --mode <strict|permissive|experimental> Set the compatibility policy (default: strict)\n",
         "  --boot-rom-dir <dir>                   Override the boot ROM directory root\n",
         "  --boot-rom-verify <off|warn|strict>    Control boot ROM SHA-256 verification (default: strict)\n",
@@ -530,10 +530,9 @@ fn parse_sgb_video_standard(value: &str) -> Result<SgbVideoStandard, String> {
 fn parse_startup_mode(value: &str) -> Result<StartupMode, String> {
     match value {
         "skip-boot" => Ok(StartupMode::SkipBoot),
-        "custom-boot" => Ok(StartupMode::CustomBoot),
         "real-boot" => Ok(StartupMode::RealBoot),
         _ => Err(format!(
-            "unsupported --startup value {value:?}; expected skip-boot, custom-boot, or real-boot"
+            "unsupported --startup value {value:?}; expected skip-boot or real-boot"
         )),
     }
 }

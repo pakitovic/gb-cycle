@@ -23,10 +23,6 @@ fn desktop_mode_labels_cover_all_public_variants() {
         "skip-boot"
     );
     assert_eq!(
-        super::super::startup_mode_name(StartupMode::CustomBoot),
-        "custom-boot"
-    );
-    assert_eq!(
         super::super::startup_mode_name(StartupMode::RealBoot),
         "real-boot"
     );

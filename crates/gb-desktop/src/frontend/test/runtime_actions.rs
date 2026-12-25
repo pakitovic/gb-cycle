@@ -268,16 +268,6 @@ fn execute_menu_actions_update_runtime_machine_and_persisted_settings() {
     );
     assert_eq!(
         harness.session.config.launch.startup_mode,
-        StartupMode::CustomBoot
-    );
-    assert!(
-        harness
-            .execute_action(super::super::MenuAction::CycleStartupMode)
-            .unwrap()
-            .is_none()
-    );
-    assert_eq!(
-        harness.session.config.launch.startup_mode,
         StartupMode::RealBoot
     );
     assert!(

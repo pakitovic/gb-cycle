@@ -800,12 +800,10 @@ impl BootController {
 
     pub fn startup_memory_policy(&self) -> StartupMemoryPolicy {
         match (self.startup_mode, self.console_model.is_cgb_family()) {
-            (StartupMode::SkipBoot | StartupMode::CustomBoot, true) => {
+            (StartupMode::SkipBoot, true) => {
                 StartupMemoryPolicy::CgbRealBootEntryWithDmgBootLogoTiles
             }
-            (StartupMode::SkipBoot | StartupMode::CustomBoot, false) => {
-                StartupMemoryPolicy::DmgBootLogoVram
-            }
+            (StartupMode::SkipBoot, false) => StartupMemoryPolicy::DmgBootLogoVram,
             _ => StartupMemoryPolicy::DeterministicPatterned,
         }
     }

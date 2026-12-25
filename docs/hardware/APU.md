@@ -112,7 +112,7 @@ The master `Apu` owns power state, `NR50`, `NR51`, `NR52`, frame-sequencer state
 
 ## Startup and model policy
 
-- `SkipBoot`, `CustomBoot`, and `RealBoot` must enter the APU through the centralized startup state described in [`BOOT-ROM.md`](BOOT-ROM.md), not through scattered per-register reset literals.
+- `SkipBoot` and `RealBoot` must enter the APU through the centralized startup state described in [`BOOT-ROM.md`](BOOT-ROM.md), not through scattered per-register reset literals.
 - Direct-start state currently guarantees visible `NRxx` ownership, powered state, wave-RAM startup policy, `DIV-APU` / frame-sequencer phase, active mask reconstruction, the CH1 state that the boot chime leaves (volume `0`, period `$7C1`, duty step, and period timer), and cleared runtime-only helper state. Do not claim unresolved boot-handoff state such as HPF history, CH3 sample-buffer continuity, or CH4 LFSR/noise-timer continuation as solved.
 - Wave RAM contents remain under explicit startup policy. Deterministic zeroed contents are a tooling policy unless real boot evidence selects another policy, such as the CGB RealBoot alternating pattern.
 - Model and revision gates must remain explicit: DMG-family behavior, native CGB behavior, CGB compatibility behavior, and deferred revision-specific exceptions should not be collapsed into one `ConsoleModel` shortcut when observable behavior differs.

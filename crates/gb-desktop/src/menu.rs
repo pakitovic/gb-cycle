@@ -1035,7 +1035,6 @@ impl MenuPresentation {
             }
             MenuItem::StartupMode => match self.startup_mode {
                 StartupMode::SkipBoot => "START SKIP".to_string(),
-                StartupMode::CustomBoot => "START CUSTOM".to_string(),
                 StartupMode::RealBoot => "START REAL".to_string(),
             },
             MenuItem::ExecutionMode => match self.execution_mode {

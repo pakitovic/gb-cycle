@@ -479,10 +479,9 @@ pub(crate) fn parse_display_palette(value: &str) -> Result<RunDisplayPalette, St
 pub(crate) fn parse_startup_mode(value: &str) -> Result<StartupMode, String> {
     match value {
         "skip-boot" => Ok(StartupMode::SkipBoot),
-        "custom-boot" => Ok(StartupMode::CustomBoot),
         "real-boot" => Ok(StartupMode::RealBoot),
         _ => Err(format!(
-            "unsupported --startup value {value:?}; expected skip-boot, custom-boot, or real-boot"
+            "unsupported --startup value {value:?}; expected skip-boot or real-boot"
         )),
     }
 }

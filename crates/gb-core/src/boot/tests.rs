@@ -138,15 +138,9 @@ fn unique_temp_dir() -> PathBuf {
 fn startup_mode_controls_initial_boot_mapping_state() {
     let real_boot = boot(ConsoleModel::GameBoy, StartupMode::RealBoot, empty_assets());
     let skip_boot = boot(ConsoleModel::GameBoy, StartupMode::SkipBoot, empty_assets());
-    let custom_boot = boot(
-        ConsoleModel::GameBoy,
-        StartupMode::CustomBoot,
-        empty_assets(),
-    );
 
     assert!(real_boot.is_boot_rom_mapped());
     assert!(!skip_boot.is_boot_rom_mapped());
-    assert!(!custom_boot.is_boot_rom_mapped());
 }
 
 #[test]
@@ -520,12 +514,6 @@ fn real_boot_power_on_state_seeds_model_specific_hidden_clock_phases() {
 
     let skip_boot = boot(ConsoleModel::GameBoy, StartupMode::SkipBoot, empty_assets());
     assert!(skip_boot.real_boot_power_on_state().is_none());
-    let custom_boot = boot(
-        ConsoleModel::GameBoy,
-        StartupMode::CustomBoot,
-        empty_assets(),
-    );
-    assert!(custom_boot.real_boot_power_on_state().is_none());
 }
 
 #[test]
@@ -657,22 +645,22 @@ fn agb0_direct_boot_matches_current_agb_profile_except_revision_asset() {
     let agb0_boot = boot_with_revision(
         ConsoleModel::GameBoyAdvance,
         HardwareRevision::CpuAgb0,
-        StartupMode::CustomBoot,
+        StartupMode::SkipBoot,
         empty_assets(),
     );
     let agb_boot = boot_with_revision(
         ConsoleModel::GameBoyAdvance,
         HardwareRevision::CpuAgbA,
-        StartupMode::CustomBoot,
+        StartupMode::SkipBoot,
         empty_assets(),
     );
 
     let agb0 = agb0_boot
         .machine_skip_boot_state(Some(&native_cartridge))
-        .expect("AGB0 CustomBoot should expose direct startup state");
+        .expect("AGB0 SkipBoot should expose direct startup state");
     let agb = agb_boot
         .machine_skip_boot_state(Some(&native_cartridge))
-        .expect("AGB CustomBoot should expose direct startup state");
+        .expect("AGB SkipBoot should expose direct startup state");
 
     assert_eq!(agb0.cpu, agb.cpu);
     assert_eq!(agb0.io, agb.io);
@@ -825,16 +813,11 @@ fn cgb_direct_start_system_counter_uses_the_reference_header_for_a_missing_cartr
 }
 
 #[test]
-fn cgb_skip_and_custom_boot_share_header_derived_timer_for_native_non_nintendo_roms() {
+fn cgb_skip_boot_uses_the_header_derived_timer_for_native_non_nintendo_roms() {
     let cartridge = loaded_test_cartridge_with_cgb_header(0x80, 0x00, *b"00");
     let skip_boot = boot(
         ConsoleModel::GameBoyColor,
         StartupMode::SkipBoot,
-        empty_assets(),
-    );
-    let custom_boot = boot(
-        ConsoleModel::GameBoyColor,
-        StartupMode::CustomBoot,
         empty_assets(),
     );
 
@@ -844,11 +827,8 @@ fn cgb_skip_and_custom_boot_share_header_derived_timer_for_native_non_nintendo_r
     let machine_skip_boot = skip_boot
         .machine_skip_boot_state(Some(&cartridge))
         .expect("SkipBoot should expose the machine skip-boot state");
-    let machine_custom_boot = custom_boot
-        .machine_skip_boot_state(Some(&cartridge))
-        .expect("CustomBoot should expose the direct machine startup state");
 
-    for startup_state in [&direct_boot, &machine_skip_boot, &machine_custom_boot] {
+    for startup_state in [&direct_boot, &machine_skip_boot] {
         assert_eq!(startup_state.timer.system_counter, 0x1E9C);
         assert_eq!(startup_state.io.div, 0x1E);
         assert_eq!(startup_state.apu.div_apu, 0x00);
@@ -858,14 +838,10 @@ fn cgb_skip_and_custom_boot_share_header_derived_timer_for_native_non_nintendo_r
         machine_skip_boot.startup_memory_policy,
         StartupMemoryPolicy::CgbRealBootEntryWithDmgBootLogoTiles
     );
-    assert_eq!(
-        machine_custom_boot.startup_memory_policy,
-        StartupMemoryPolicy::CgbRealBootEntryWithDmgBootLogoTiles
-    );
 }
 
 #[test]
-fn cgb0_skip_and_custom_boot_use_zeroed_wave_ram_and_early_timer_bucket() {
+fn cgb0_skip_boot_uses_zeroed_wave_ram_and_early_timer_bucket() {
     let cartridge = loaded_test_cartridge_with_cgb_header(0x00, 0x33, *b"ZZ");
     let skip_boot = boot_with_revision(
         ConsoleModel::GameBoyColor,
@@ -873,28 +849,16 @@ fn cgb0_skip_and_custom_boot_use_zeroed_wave_ram_and_early_timer_bucket() {
         StartupMode::SkipBoot,
         empty_assets(),
     );
-    let custom_boot = boot_with_revision(
-        ConsoleModel::GameBoyColor,
-        HardwareRevision::CpuCgb0,
-        StartupMode::CustomBoot,
-        empty_assets(),
-    );
 
-    for startup_state in [
-        skip_boot
-            .machine_skip_boot_state(Some(&cartridge))
-            .expect("SkipBoot should expose CGB0 direct state"),
-        custom_boot
-            .machine_skip_boot_state(Some(&cartridge))
-            .expect("CustomBoot should expose CGB0 direct state"),
-    ] {
-        assert_eq!(startup_state.timer.system_counter, 0x2880);
-        assert_eq!(startup_state.io.div, 0x28);
-        assert_eq!(
-            startup_state.apu.wave_ram_startup_policy,
-            WaveRamStartupPolicy::DeterministicZeroed
-        );
-    }
+    let startup_state = skip_boot
+        .machine_skip_boot_state(Some(&cartridge))
+        .expect("SkipBoot should expose CGB0 direct state");
+    assert_eq!(startup_state.timer.system_counter, 0x2880);
+    assert_eq!(startup_state.io.div, 0x28);
+    assert_eq!(
+        startup_state.apu.wave_ram_startup_policy,
+        WaveRamStartupPolicy::DeterministicZeroed
+    );
 }
 
 #[test]
@@ -977,7 +941,7 @@ fn cgb_real_boot_entry_memory_policy_uses_boot_visible_prefixes() {
 }
 
 #[test]
-fn custom_boot_memory_policy_seeds_the_dmg_boot_logo_vram_contract() {
+fn dmg_skip_boot_memory_policy_seeds_the_dmg_boot_logo_vram_contract() {
     let mut vram = [0xAA; 0x2000];
     let mut wram = [0; 8];
     let mut hram = [0; 8];
@@ -1005,7 +969,7 @@ fn custom_boot_memory_policy_seeds_the_dmg_boot_logo_vram_contract() {
 }
 
 #[test]
-fn cgb_custom_boot_memory_policy_preserves_cgb_base_and_overlays_only_the_dmg_boot_logo_tiles() {
+fn cgb_skip_boot_memory_policy_preserves_cgb_base_and_overlays_only_the_dmg_boot_logo_tiles() {
     let mut vram = [0xAA; 0x4000];
     let mut wram = [0xAA; 8];
     let mut hram = [0xAA; 56];
@@ -1051,21 +1015,11 @@ fn cgb_real_boot_entry_with_dmg_logo_vram_policy_overlays_tiles_and_tilemap() {
 }
 
 #[test]
-fn skip_and_custom_boot_policies_seed_model_specific_boot_logo_vram() {
+fn skip_boot_policies_seed_model_specific_boot_logo_vram() {
     let dmg_skip_boot = boot(ConsoleModel::GameBoy, StartupMode::SkipBoot, empty_assets());
-    let dmg_custom_boot = boot(
-        ConsoleModel::GameBoy,
-        StartupMode::CustomBoot,
-        empty_assets(),
-    );
     let cgb_skip_boot = boot(
         ConsoleModel::GameBoyColor,
         StartupMode::SkipBoot,
-        empty_assets(),
-    );
-    let cgb_custom_boot = boot(
-        ConsoleModel::GameBoyColor,
-        StartupMode::CustomBoot,
         empty_assets(),
     );
 
@@ -1074,15 +1028,7 @@ fn skip_and_custom_boot_policies_seed_model_specific_boot_logo_vram() {
         StartupMemoryPolicy::DmgBootLogoVram
     );
     assert_eq!(
-        dmg_custom_boot.startup_memory_policy(),
-        StartupMemoryPolicy::DmgBootLogoVram
-    );
-    assert_eq!(
         cgb_skip_boot.startup_memory_policy(),
-        StartupMemoryPolicy::CgbRealBootEntryWithDmgBootLogoTiles
-    );
-    assert_eq!(
-        cgb_custom_boot.startup_memory_policy(),
         StartupMemoryPolicy::CgbRealBootEntryWithDmgBootLogoTiles
     );
 }

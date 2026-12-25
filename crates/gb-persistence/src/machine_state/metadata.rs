@@ -301,7 +301,6 @@ pub(super) fn encode_startup_mode(value: StartupMode) -> u8 {
     match value {
         StartupMode::SkipBoot => 0,
         StartupMode::RealBoot => 1,
-        StartupMode::CustomBoot => 2,
     }
 }
 
@@ -310,9 +309,9 @@ pub(super) fn decode_startup_mode(
     field: &'static str,
 ) -> Result<StartupMode, CartridgeSaveBackendError> {
     match tag {
-        0 => Ok(StartupMode::SkipBoot),
+        // Tag 2 was `CustomBoot`, which entered the cartridge in the same state.
+        0 | 2 => Ok(StartupMode::SkipBoot),
         1 => Ok(StartupMode::RealBoot),
-        2 => Ok(StartupMode::CustomBoot),
         _ => unsupported_machine_save_state_tag(field, tag),
     }
 }

@@ -846,10 +846,9 @@ impl PersistedDesktopConsoleModel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 enum PersistedStartupMode {
     #[default]
-    #[serde(rename = "skip-boot")]
+    // Settings saved before `custom-boot` was removed still name it.
+    #[serde(rename = "skip-boot", alias = "custom-boot")]
     Skip,
-    #[serde(rename = "custom-boot")]
-    Custom,
     #[serde(rename = "real-boot")]
     Real,
 }
@@ -858,7 +857,6 @@ impl PersistedStartupMode {
     fn from_external(value: StartupMode) -> Self {
         match value {
             StartupMode::SkipBoot => Self::Skip,
-            StartupMode::CustomBoot => Self::Custom,
             StartupMode::RealBoot => Self::Real,
         }
     }
@@ -866,7 +864,6 @@ impl PersistedStartupMode {
     fn to_external(self) -> StartupMode {
         match self {
             Self::Skip => StartupMode::SkipBoot,
-            Self::Custom => StartupMode::CustomBoot,
             Self::Real => StartupMode::RealBoot,
         }
     }
