@@ -263,10 +263,6 @@ fn parser_helpers_accept_supported_values_and_reject_unknown_ones() {
     );
 
     assert_eq!(parse_startup_mode("skip-boot"), Ok(StartupMode::SkipBoot));
-    assert_eq!(
-        parse_startup_mode("custom-boot"),
-        Ok(StartupMode::CustomBoot)
-    );
     assert_eq!(parse_startup_mode("real-boot"), Ok(StartupMode::RealBoot));
     assert!(parse_startup_mode("warm-boot").is_err());
 

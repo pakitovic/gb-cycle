@@ -23,7 +23,7 @@ fn askama_index_escapes_case_data_and_supports_cli_columns() {
         fs::write(
             benchmark_dir.join(frontend).join("evil-idle-stats.toml"),
             format!(
-                "version = 1\nfrontend = \"{frontend}\"\nid = \"evil\"\nartifact_id = \"evil-idle\"\nrom = \"{}\"\nmodel = \"DMG\"\nstartup = \"custom-boot\"\nmode = \"permissive\"\ntest_runner = true\nduration_seconds = 1\ntarget_frames = 60\ncompleted_frames = 60\nelapsed_seconds = 1.0\nfps = 60.0\nspeed_percent = 100.0\n",
+                "version = 1\nfrontend = \"{frontend}\"\nid = \"evil\"\nartifact_id = \"evil-idle\"\nrom = \"{}\"\nmodel = \"DMG\"\nstartup = \"skip-boot\"\nmode = \"permissive\"\ntest_runner = true\nduration_seconds = 1\ntarget_frames = 60\ncompleted_frames = 60\nelapsed_seconds = 1.0\nfps = 60.0\nspeed_percent = 100.0\n",
                 rom.display()
             ),
         )

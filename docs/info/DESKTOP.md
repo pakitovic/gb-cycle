@@ -41,7 +41,7 @@ Run `gb-desktop --help` for the exhaustive flag list. The stable desktop-specifi
 
 | Area | Options |
 | --- | --- |
-| Hardware policy | `--model <DMG|MGB|LGB|CGB|AGB|SGB|SGB2>`, `--revision <dmg-cpu-0|dmg-cpu-c|cpu-mgb|cpu-cgb-0|cpu-cgb-b|cpu-cgb-c|cpu-cgb-d|cpu-cgb-e|cpu-agb-0|cpu-agb-a>`, `--sgb-standard <ntsc|pal>`, `--startup <skip-boot|custom-boot|real-boot>`, `--mode <strict|permissive|experimental>`, `--boot-rom-dir <dir>`, `--boot-rom-verify <off|warn|strict>` |
+| Hardware policy | `--model <DMG|MGB|LGB|CGB|AGB|SGB|SGB2>`, `--revision <dmg-cpu-0|dmg-cpu-c|cpu-mgb|cpu-cgb-0|cpu-cgb-b|cpu-cgb-c|cpu-cgb-d|cpu-cgb-e|cpu-agb-0|cpu-agb-a>`, `--sgb-standard <ntsc|pal>`, `--startup <skip-boot|real-boot>`, `--mode <strict|permissive|experimental>`, `--boot-rom-dir <dir>`, `--boot-rom-verify <off|warn|strict>` |
 | Automation | `--test-runner`, `--benchmark <case.toml>`, `--exit-after-frames <n>` |
 | Local links | `--link-rom <path>` for a local 2-player `DMG-04` session only |
 | Cartridge saves | `--save-dir <dir>`, `--save-key <key>`, `--save-policy <manual|on-close|on-write|debounced>`, `--no-saves` |
@@ -65,7 +65,7 @@ The desktop model contract mirrors [`CLI.md`](CLI.md): public model names are `D
 
 `--sgb-standard <ntsc|pal>` and `CONFIG -> SYSTEM -> VIDEO NTSC/PAL` apply only to original `SGB`. `SGB2` is fixed to its corrected NTSC SGB2 host profile and shows the item disabled rather than pretending a PAL variant exists.
 
-`CONFIG -> SYSTEM -> BOOT ROM` owns firmware search path and verification policy only. `RealBoot` derives the concrete firmware image from the effective model/revision/host profile, for example `cgbE_boot.bin`, `cgb_agb0_boot.bin`, `cgb_agb_boot.bin`, `sgb_boot.bin`, or `sgb2_boot.bin`; skip/custom boot still use the selected revision/profile for direct-start state but do not read boot-ROM bytes. `AGB` uses `cgb_agb0_boot.bin` for `CPU AGB 0` real boot and `cgb_agb_boot.bin` for `CPU AGB A` real boot; it does not require or load `gba_bios.bin`.
+`CONFIG -> SYSTEM -> BOOT ROM` owns firmware search path and verification policy only. `RealBoot` derives the concrete firmware image from the effective model/revision/host profile, for example `cgbE_boot.bin`, `cgb_agb0_boot.bin`, `cgb_agb_boot.bin`, `sgb_boot.bin`, or `sgb2_boot.bin`; `SkipBoot` still uses the selected revision/profile for direct-start state but does not read boot-ROM bytes. `AGB` uses `cgb_agb0_boot.bin` for `CPU AGB 0` real boot and `cgb_agb_boot.bin` for `CPU AGB A` real boot; it does not require or load `gba_bios.bin`.
 
 `--mode` and `CONFIG -> SYSTEM -> MODE` apply the complete `Strict`, `Permissive`, or `Experimental` compatibility preset. When a ROM is already loaded, cycling mode rebuilds the session under the next compatible preset; if the next preset would reject the cartridge metadata, desktop logs the skipped-mode reason to `stderr` and tries the following preset instead of interrupting the menu flow with a modal load error.
 

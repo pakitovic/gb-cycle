@@ -16,7 +16,7 @@ version = 1
 id = "dr-mario"
 rom = "Dr. Mario.gb"
 model = "DMG"
-startup = "custom-boot"
+startup = "skip-boot"
 mode = "permissive"
 palette = "grey"
 
@@ -74,7 +74,7 @@ version = 1
 id = "alone-in-the-dark"
 rom = "roms/alone.gbc"
 model = "CGB"
-startup = "custom-boot"
+startup = "skip-boot"
 mode = "permissive"
 screenshot = true
 stats = true
@@ -139,7 +139,7 @@ version = 1
 id = "repeat"
 rom = "repeat.gb"
 model = "DMG"
-startup = "custom-boot"
+startup = "skip-boot"
 mode = "permissive"
 
 [[run]]
@@ -174,7 +174,7 @@ version = 1
 id = "bad"
 rom = "bad.gb"
 model = "DMG"
-startup = "custom-boot"
+startup = "skip-boot"
 mode = "permissive"
 duration_seconds = 8
 
@@ -198,7 +198,7 @@ version = 1
 id = "bad"
 rom = "bad.gb"
 model = "DMG"
-startup = "custom-boot"
+startup = "skip-boot"
 mode = "permissive"
 "#,
     )
@@ -216,7 +216,7 @@ version = 1
 id = "bad"
 rom = "bad.gb"
 model = "DMG"
-startup = "custom-boot"
+startup = "skip-boot"
 mode = "permissive"
 
 [[run]]
@@ -246,7 +246,7 @@ version = 1
 id = "../bad"
 rom = "bad.gb"
 model = "DMG"
-startup = "custom-boot"
+startup = "skip-boot"
 mode = "permissive"
 
 [[run]]
@@ -267,7 +267,7 @@ version = 1
 id = "safe"
 rom = "bad.gb"
 model = "DMG"
-startup = "custom-boot"
+startup = "skip-boot"
 mode = "permissive"
 
 [[run]]
@@ -288,7 +288,7 @@ version = 1
 id = "bad"
 rom = "bad.gb"
 model = "DMG"
-startup = "custom-boot"
+startup = "skip-boot"
 mode = "permissive"
 
 [[run]]
@@ -309,7 +309,7 @@ version = 1
 id = "bad"
 rom = "bad.gb"
 model = "DMG"
-startup = "custom-boot"
+startup = "skip-boot"
 mode = "permissive"
 
 [[run]]
@@ -335,7 +335,7 @@ version = 1
 id = "bad"
 rom = "bad.gb"
 model = "DMG"
-startup = "custom-boot"
+startup = "skip-boot"
 mode = "permissive"
 
 [[run]]
@@ -360,7 +360,7 @@ version = 1
 id = "bad"
 rom = "bad.gb"
 model = "DMG"
-startup = "custom-boot"
+startup = "skip-boot"
 mode = "permissive"
 
 [[run]]

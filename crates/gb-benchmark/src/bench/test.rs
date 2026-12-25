@@ -12,7 +12,7 @@ fn write_case(path: &Path, id: &str, rom: &Path) {
     fs::write(
         path,
         format!(
-            "version = 1\nid = \"{id}\"\nrom = \"{}\"\nmodel = \"DMG\"\nstartup = \"custom-boot\"\nmode = \"permissive\"\n\n[[run]]\nid = \"idle\"\nduration_seconds = 1\n",
+            "version = 1\nid = \"{id}\"\nrom = \"{}\"\nmodel = \"DMG\"\nstartup = \"skip-boot\"\nmode = \"permissive\"\n\n[[run]]\nid = \"idle\"\nduration_seconds = 1\n",
             rom.display()
         ),
     )

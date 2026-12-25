@@ -14,8 +14,8 @@ The host implementation should keep explicit backend seams from Slice 0, but the
 
 | UI label | Machine profile | Host platform | GB core contract | Revision | Startup modes | RealBoot asset | Video standard | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `SUPER GB` | `SGB` | `Sgb` | DMG-compatible | `SGB-CPU 01` | `skip-boot`, `custom-boot`, `real-boot` | `sgb_boot.bin` | `PAL` or `NTSC` | Original Super Game Boy host shell; no physical Game Link port. |
-| `SUPER GB2` | `SGB2` | `Sgb2` | DMG-compatible | `CPU SGB2` | `skip-boot`, `custom-boot`, `real-boot` | `sgb2_boot.bin` | `NTSC` | Corrected clock versus SGB and physical Game Link support. |
+| `SUPER GB` | `SGB` | `Sgb` | DMG-compatible | `SGB-CPU 01` | `skip-boot`, `real-boot` | `sgb_boot.bin` | `PAL` or `NTSC` | Original Super Game Boy host shell; no physical Game Link port. |
+| `SUPER GB2` | `SGB2` | `Sgb2` | DMG-compatible | `CPU SGB2` | `skip-boot`, `real-boot` | `sgb2_boot.bin` | `NTSC` | Corrected clock versus SGB and physical Game Link support. |
 
 `MODEL: SGB` and `MODEL: SGB2` are frontend/manifest machine profiles resolved into the existing public axes, not permission to fork the GB core. `RealBoot` selects the SGB-profile-derived boot image and runs it through the normal CPU, bus, boot-overlay, and `FF50` machinery; `SkipBoot` synthesizes a coherent post-boot SGB/SGB2 handoff state and does not require boot ROM bytes.
 
@@ -52,7 +52,7 @@ Scope: make SGB/SGB2 startup and packet transport observable while keeping comma
 
 Implementation notes:
 
-- Model SGB/SGB2 startup through `skip-boot`, `custom-boot`, and `real-boot`; `real-boot` selects `sgb_boot.bin` for `SGB-CPU 01` and `sgb2_boot.bin` for `CPU SGB2`.
+- Model SGB/SGB2 startup through `skip-boot` and `real-boot`; `real-boot` selects `sgb_boot.bin` for `SGB-CPU 01` and `sgb2_boot.bin` for `CPU SGB2`.
 - Preserve cartridge-header SGB capability metadata and define the policy for SGB command acceptance when the header does or does not request SGB support.
 - Decode SGB command packets transmitted through JOYP/P1 bits 4 and 5, including reset/pulse framing, byte/bit accumulation, packet count, command ID, and invalid/incomplete packet tracing.
 - Add structured traces or snapshots for raw packet bytes before any command mutates palette, border, multiplayer, or audio state.
@@ -207,7 +207,7 @@ Implementation notes:
 
 - Decode and persist the remaining documented one-packet command IDs outside slices 7-9: `ATRC_EN`, `TEST_EN`, `ICON_EN`, and `OBJ_TRN`.
 - Treat `ICON_EN` bit 2 as explicit suppression of later command packets; record suppressed packet count and last suppressed command ID without mutating palette, border, audio, OBJ, or backend state.
-- Make `SkipBoot` and `CustomBoot` direct-start CPU state depend on `SgbHostProfile`: original SGB exposes `A=$01`, `C=$14`; SGB2 exposes `A=$FF`, `C=$14`; handheld DMG direct-start state remains unchanged.
+- Make `SkipBoot` direct-start CPU state depend on `SgbHostProfile`: original SGB exposes `A=$01`, `C=$14`; SGB2 exposes `A=$FF`, `C=$14`; handheld DMG direct-start state remains unchanged.
 - Replace one-frame `_TRN` completion as the production path with a deterministic five-frame transfer state that stores pending phase, target, partial payload, final payload, and counters in save state; keep the direct capture helper crate-internal only for deterministic tests/HLE seams.
 - Add deterministic packet busy/rejection state for `_TRN`, `OBJ_TRN`, and later long host operations, expressed in host frames/T-cycles instead of sleeps or wall-clock time.
 - Record `OBJ_TRN` enable/color-transfer control, palette IDs, copied OBJ palette data, and display-derived OAM payload snapshots even though full SNES OBJ composition is outside the current architecture.
@@ -215,7 +215,7 @@ Implementation notes:
 Acceptance criteria:
 
 - Unit tests prove `$0C`, `$0D`, `$0E`, and `$18` are recognized, mutate only their owning host state, survive save/load, and do not behave as silent unknown commands.
-- Startup tests prove DMG direct start still exposes `C=$13`, original SGB exposes `A=$01`, `C=$14`, and SGB2 exposes `A=$FF`, `C=$14` for `SkipBoot` and `CustomBoot`; RealBoot SGB/SGB2 asset selection remains covered separately.
+- Startup tests prove DMG direct start still exposes `C=$13`, original SGB exposes `A=$01`, `C=$14`, and SGB2 exposes `A=$FF`, `C=$14` for `SkipBoot`; RealBoot SGB/SGB2 asset selection remains covered separately.
 - Transfer tests prove `_TRN` does not complete at command dispatch, advances through the five-frame capture window, saves/restores mid-transfer exactly, and still feeds existing palette/border/attribute/audio/SNES transfer consumers.
 - Packet-gate tests prove packets sent while busy are rejected deterministically, packets suppressed by `ICON_EN` bit 2 are counted/traced without side effects, and packets after busy release are accepted normally.
 - External ROM coverage should stay in the extra report unless a public ROM has a clear oracle for the exact gap; Mooneye `acceptance/boot_regs-sgb.gb` and `acceptance/boot_regs-sgb2.gb` are the public oracle rows for the SGB/SGB2 direct-start fingerprints, while absence of comparable rows for other system-command and transfer behaviors remains an oracle gap rather than an implementation gap.

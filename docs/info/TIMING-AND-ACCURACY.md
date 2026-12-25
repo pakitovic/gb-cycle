@@ -27,7 +27,7 @@ Current executable resources include promoted DMG/SGB, promoted CGB, green extra
 - `T-cycle` is the fundamental project timing unit for powered-on core execution.
 - `M-cycle` is a descriptive grouping of four T-cycles, not the scheduler granularity.
 - `dot` is the LCD/PPU scan-domain unit; on DMG-family normal-speed execution it aligns with T-cycle reasoning, while CGB double speed separates CPU-visible scheduler cadence from LCD-domain dot cadence.
-- `RealBoot`, `SkipBoot`, and `CustomBoot` are startup modes with different evidence value; boot-ROM bytes are private/local and selected through model/revision policy rather than a repo-hosted firmware path.
+- `RealBoot` and `SkipBoot` are startup modes with different evidence value; boot-ROM bytes are private/local and selected through model/revision policy rather than a repo-hosted firmware path.
 - `Strict`, `Permissive`, and `Experimental` are execution/evidence modes around the same hardware model, not alternate timing models for already-supported hardware.
 
 When external documentation expresses timing in M-cycles, dots, frames, hertz, or microseconds, restate the behaviorally relevant value in T-cycles or in an explicit domain relationship before encoding it in code, tests, or deferred work.

@@ -2617,8 +2617,7 @@ fn next_sgb_video_standard(video_standard: SgbVideoStandard) -> SgbVideoStandard
 
 fn next_startup_mode(startup_mode: StartupMode) -> StartupMode {
     match startup_mode {
-        StartupMode::SkipBoot => StartupMode::CustomBoot,
-        StartupMode::CustomBoot => StartupMode::RealBoot,
+        StartupMode::SkipBoot => StartupMode::RealBoot,
         StartupMode::RealBoot => StartupMode::SkipBoot,
     }
 }
@@ -3843,7 +3842,6 @@ fn key_event_matches(
 fn startup_mode_name(startup_mode: StartupMode) -> &'static str {
     match startup_mode {
         StartupMode::SkipBoot => "skip-boot",
-        StartupMode::CustomBoot => "custom-boot",
         StartupMode::RealBoot => "real-boot",
     }
 }

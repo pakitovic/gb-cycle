@@ -30,8 +30,6 @@ impl BenchmarkModel {
 pub enum BenchmarkStartup {
     #[serde(rename = "skip-boot")]
     SkipBoot,
-    #[serde(rename = "custom-boot")]
-    CustomBoot,
     #[serde(rename = "real-boot")]
     RealBoot,
 }
@@ -40,7 +38,6 @@ impl BenchmarkStartup {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::SkipBoot => "skip-boot",
-            Self::CustomBoot => "custom-boot",
             Self::RealBoot => "real-boot",
         }
     }

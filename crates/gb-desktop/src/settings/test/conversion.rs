@@ -52,8 +52,8 @@ fn persisted_conversion_helpers_round_trip_external_values() {
         StartupMode::RealBoot
     );
     assert_eq!(
-        PersistedStartupMode::from_external(StartupMode::CustomBoot).to_external(),
-        StartupMode::CustomBoot
+        PersistedStartupMode::from_external(StartupMode::SkipBoot).to_external(),
+        StartupMode::SkipBoot
     );
     assert_eq!(
         PersistedExecutionMode::from_external(ExecutionMode::Experimental).to_external(),

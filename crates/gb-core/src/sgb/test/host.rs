@@ -81,37 +81,36 @@ fn host_state_is_inert_for_handheld_and_ready_for_sgb_profiles() {
 
 #[test]
 fn sgb_direct_boot_profiles_publish_sgb_cpu_fingerprint() {
-    for startup_mode in [StartupMode::SkipBoot, StartupMode::CustomBoot] {
-        let dmg = crate::Machine::new(
-            crate::MachineConfig::new(crate::ConsoleModel::GameBoy).with_startup_mode(startup_mode),
-        );
-        assert_eq!(dmg.cpu().startup_state().a, 0x01);
-        assert_eq!(dmg.cpu().startup_state().c, 0x13);
+    let dmg = crate::Machine::new(
+        crate::MachineConfig::new(crate::ConsoleModel::GameBoy)
+            .with_startup_mode(StartupMode::SkipBoot),
+    );
+    assert_eq!(dmg.cpu().startup_state().a, 0x01);
+    assert_eq!(dmg.cpu().startup_state().c, 0x13);
 
-        let sgb = crate::Machine::new(
-            crate::MachineConfig::new(crate::ConsoleModel::GameBoy)
-                .with_sgb_profile(SgbHostProfile::SgbNtsc)
-                .with_startup_mode(startup_mode),
-        );
-        assert_eq!(sgb.cpu().startup_state().a, 0x01);
-        assert_eq!(sgb.cpu().startup_state().f, 0x00);
-        assert_eq!(sgb.cpu().startup_state().c, 0x14);
-        assert_eq!(sgb.cpu().startup_state().e, 0x00);
-        assert_eq!(sgb.cpu().startup_state().h, 0xC0);
-        assert_eq!(sgb.cpu().startup_state().l, 0x60);
+    let sgb = crate::Machine::new(
+        crate::MachineConfig::new(crate::ConsoleModel::GameBoy)
+            .with_sgb_profile(SgbHostProfile::SgbNtsc)
+            .with_startup_mode(StartupMode::SkipBoot),
+    );
+    assert_eq!(sgb.cpu().startup_state().a, 0x01);
+    assert_eq!(sgb.cpu().startup_state().f, 0x00);
+    assert_eq!(sgb.cpu().startup_state().c, 0x14);
+    assert_eq!(sgb.cpu().startup_state().e, 0x00);
+    assert_eq!(sgb.cpu().startup_state().h, 0xC0);
+    assert_eq!(sgb.cpu().startup_state().l, 0x60);
 
-        let sgb2 = crate::Machine::new(
-            crate::MachineConfig::new(crate::ConsoleModel::GameBoy)
-                .with_sgb_profile(SgbHostProfile::Sgb2Ntsc)
-                .with_startup_mode(startup_mode),
-        );
-        assert_eq!(sgb2.cpu().startup_state().a, 0xFF);
-        assert_eq!(sgb2.cpu().startup_state().f, 0x00);
-        assert_eq!(sgb2.cpu().startup_state().c, 0x14);
-        assert_eq!(sgb2.cpu().startup_state().e, 0x00);
-        assert_eq!(sgb2.cpu().startup_state().h, 0xC0);
-        assert_eq!(sgb2.cpu().startup_state().l, 0x60);
-    }
+    let sgb2 = crate::Machine::new(
+        crate::MachineConfig::new(crate::ConsoleModel::GameBoy)
+            .with_sgb_profile(SgbHostProfile::Sgb2Ntsc)
+            .with_startup_mode(StartupMode::SkipBoot),
+    );
+    assert_eq!(sgb2.cpu().startup_state().a, 0xFF);
+    assert_eq!(sgb2.cpu().startup_state().f, 0x00);
+    assert_eq!(sgb2.cpu().startup_state().c, 0x14);
+    assert_eq!(sgb2.cpu().startup_state().e, 0x00);
+    assert_eq!(sgb2.cpu().startup_state().h, 0xC0);
+    assert_eq!(sgb2.cpu().startup_state().l, 0x60);
 }
 
 #[test]
@@ -540,7 +539,7 @@ fn configured_sgb_machines_construct_and_restore_with_host_state() {
     ] {
         let config = crate::MachineConfig::new(crate::ConsoleModel::GameBoy)
             .with_host_platform(host_platform)
-            .with_startup_mode(crate::StartupMode::SkipBoot);
+            .with_startup_mode(StartupMode::SkipBoot);
         let mut machine = crate::Machine::new(config.clone());
         assert_eq!(machine.config().operating_mode, crate::OperatingMode::Dmg);
         assert_eq!(machine.sgb_host().profile(), Some(profile));

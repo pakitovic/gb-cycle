@@ -748,7 +748,6 @@ fn parse_hardware_revision(revision: &str) -> Result<HardwareRevision, String> {
 fn parse_startup_mode(startup: &str) -> Result<StartupMode, String> {
     match startup {
         "skip-boot" => Ok(StartupMode::SkipBoot),
-        "custom-boot" => Ok(StartupMode::CustomBoot),
         "real-boot" => Ok(StartupMode::RealBoot),
         other => Err(format!("unsupported startup {other:?}")),
     }

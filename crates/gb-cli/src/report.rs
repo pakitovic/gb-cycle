@@ -169,7 +169,6 @@ pub(crate) fn format_header_parse_error(error: CartridgeHeaderParseError) -> Str
 pub(crate) fn startup_mode_name(startup_mode: StartupMode) -> &'static str {
     match startup_mode {
         StartupMode::SkipBoot => "skip-boot",
-        StartupMode::CustomBoot => "custom-boot",
         StartupMode::RealBoot => "real-boot",
     }
 }

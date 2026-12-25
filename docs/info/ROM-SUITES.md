@@ -156,7 +156,7 @@ cargo rom-suite-link docboy --suite docboy-dmg-link
 
 Cases run in parallel by default through Rayon. Use `--threads <n>` to cap local parallelism; CI matrix jobs normally omit it.
 
-Supported `model` values are `dmg`, `mgb`, `cgb`, `agb`, `sgb`, and `sgb2`. Supported `startup` values are `skip-boot`, `custom-boot`, and `real-boot`; omitted startup defaults to `skip-boot`.
+Supported `model` values are `dmg`, `mgb`, `cgb`, `agb`, `sgb`, and `sgb2`. Supported `startup` values are `skip-boot` and `real-boot`; omitted startup defaults to `skip-boot`.
 
 ## Rendering reports
 

@@ -15,7 +15,7 @@ const DEFAULT_TEMPLATE: &str = r#"version = 1
 id = "game"
 rom = "/roms/game.gb"
 model = "DMG"
-startup = "custom-boot"
+startup = "skip-boot"
 mode = "permissive"
 palette = "grey"
 screenshot = true
