@@ -57,17 +57,8 @@ impl PpuMode3RegisterLatches {
         self.visible.obj_height()
     }
 
-    /// The DMG family gates OBJ pixels with the register copy of the previous dot, and the CGB family with the live one.
-    pub(in crate::ppu) const fn pixel_transfer_obj_enabled(
-        self,
-        console_model: ConsoleModel,
-    ) -> bool {
-        let lcdc = if console_model.is_dmg_family() {
-            self.pipeline.lcdc
-        } else {
-            self.visible.lcdc
-        };
-        lcdc & LCDC_OBJ_ENABLE_BIT != 0
+    pub(in crate::ppu) const fn pixel_transfer_obj_enabled(self) -> bool {
+        self.visible.lcdc & LCDC_OBJ_ENABLE_BIT != 0
     }
 
     pub(in crate::ppu) const fn lcdc_bit_changed(self, bit: u8) -> bool {
@@ -95,10 +86,6 @@ impl PpuMode3LiveRegisterWriteContext {
 
     pub(in crate::ppu) const fn current_lcdc(self) -> u8 {
         self.current.lcdc
-    }
-
-    pub(in crate::ppu) const fn previous_lcdc(self) -> u8 {
-        self.previous.lcdc
     }
 }
 

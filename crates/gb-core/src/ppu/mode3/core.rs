@@ -83,9 +83,6 @@ impl Ppu {
             PpuStepRegion::Mode3BgEdge,
             || {
                 self.flush_pending_bg_fifo_fill();
-                if dmg_family {
-                    self.apply_pending_dmg_lcdc2_observed_write_effects(vram);
-                }
             },
         );
 

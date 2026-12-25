@@ -109,14 +109,8 @@ impl Ppu {
             .expect("visible transfer plans must carry a BG pixel");
         let bg_enabled = self.pixel_transfer_bg_enabled();
         let visible_x = self.runtime.bg_pipeline_state.visible_pixels_output;
-        let dmg_software_contract = self.operating_mode.uses_dmg_software_contract();
         let effective_bg_priority_pixel = if bg_enabled { bg_pixel.color } else { 0 };
         let obj_pixel = self.pop_obj_fifo_pixel();
-        let obj_pixel = if dmg_software_contract {
-            self.apply_dmg_lcdc2_live_obj_size_output_override(obj_pixel, visible_x, vram)
-        } else {
-            obj_pixel
-        };
         let output_pixel = self.mix_bg_and_obj(
             bg_pixel.color,
             bg_pixel.cgb_bg_attrs,
@@ -163,7 +157,6 @@ impl Ppu {
         }
         if self.operating_mode.uses_dmg_software_contract() {
             self.apply_dmg_late_window_enable_override_repaint_up_to(visible_x_index + 1, vram);
-            self.consume_dmg_lcdc1_obj_enable_visible_hold();
         }
         self.runtime.bg_pipeline_state.current_transfer_x = self
             .runtime

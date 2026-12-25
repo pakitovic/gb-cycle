@@ -53,8 +53,8 @@ This file is not a phase-progress ledger. The Phase `4` PPU work is considered c
 ### Live writes, startup, and window seams
 
 - Live `LCDC.3`, `LCDC.4`, `LCDC.6`, `SCX`, and `SCY` writes are resolved by `BgFetchTimeline` alone, from the dots in which the pixels leave the pipeline. Do not add per-tile, per-row, or per-sprite tables for them; correct the read dots or the write lead instead.
-- Treat the remaining Mode `3` live-write seams as narrow hypotheses: the DMG `LCDC.1` and the `LCDC.2` sprite tables and sprite-coupled `STAT` publication. Do not generalize them into wider rewrite permissions.
-- Keep sprite-phased live-write hypotheses declarative through observed policy tables, not ad hoc imperative branches.
+- Treat the remaining Mode `3` live-write seams as narrow hypotheses: the window tables listed in `docs/TODO.md` and sprite-coupled `STAT` publication. Do not generalize them into wider rewrite permissions.
+- Object live writes have no tables: `LCDC.1` and `LCDC.2` follow the dots of the pixel output and of the object plane reads. Correct those dots or the write lead instead of adding per-sprite cases.
 - Keep `current_transfer_x`-style ownership explicit for Mode `3` arbitration.
 - Keep the `WY` latch and runtime `WX` trigger distinct.
 - Keep the CGB-family `LCDC.5` line-local activation latch separate from DMG same-line window restart seams: Mode `2` writes affect the next scanline's latch, while Mode `3` writes can update the current latch and feed the active fetcher.

@@ -145,28 +145,26 @@ impl Ppu {
         }
     }
 
-    pub(super) fn obj_tile_index_and_row_for_mode3_fetch(
+    /// Tile and row that the object fetcher reads for a selected sprite. The row wraps to the height of the moment, so a sprite selected as `8x16` keeps drawing after `LCDC.2` is cleared.
+    pub(super) fn obj_fetch_tile_index_and_row(
         &self,
         sprite: PpuSelectedSprite,
-        selected_obj_height: u8,
-        fetch_obj_height: u8,
-    ) -> Option<(u8, u8)> {
-        if fetch_obj_height != 8 || selected_obj_height != 16 {
-            return self.obj_tile_index_and_row_for_height(sprite, fetch_obj_height);
-        }
-
-        let sprite_top = sprite.y.wrapping_sub(16);
-        let raw_row = self.ly.wrapping_sub(sprite_top);
-        if raw_row >= selected_obj_height {
-            return None;
-        }
-
-        let mut row = raw_row & 0x07;
+        height: u8,
+    ) -> (u8, u8) {
+        let line_in_sprite = self.ly.wrapping_sub(sprite.y.wrapping_sub(16));
+        let mut row = line_in_sprite & (height - 1);
         if sprite.attributes & CGB_OBJ_ATTR_Y_FLIP_BIT != 0 {
-            row = 7 - row;
+            row = height - 1 - row;
         }
 
-        Some((sprite.tile_index, row))
+        if height == 16 {
+            (
+                (sprite.tile_index & !0x01) + row / BG_TILE_WIDTH,
+                row % BG_TILE_WIDTH,
+            )
+        } else {
+            (sprite.tile_index, row)
+        }
     }
 
     pub(super) fn push_obj_pixels(
@@ -205,49 +203,6 @@ impl Ppu {
                 .get_mut(offset)
                 .expect("OBJ FIFO was extended to cover the target offset");
             if obj_pixel_has_priority_for_mode(priority_mode, candidate, *slot) {
-                *slot = candidate;
-            }
-        }
-    }
-
-    pub(super) fn rewrite_obj_fifo_pixels(
-        &mut self,
-        sprite: PpuSelectedSprite,
-        tile_low: u8,
-        tile_high: u8,
-        current_visible_x: u8,
-    ) {
-        let sprite_screen_x = sprite_screen_x(sprite);
-        let fifo_front_screen_x =
-            self.obj_fifo_front_screen_x_for_sprite(current_visible_x, sprite_screen_x);
-        let priority_mode = self.current_obj_priority_mode();
-        for tile_pixel in 0..BG_TILE_WIDTH {
-            let candidate = self.obj_pixel_from_sprite(
-                sprite,
-                obj_tile_pixel_value(tile_low, tile_high, tile_pixel, sprite.attributes),
-            );
-            let screen_x = sprite_screen_x + tile_pixel as i16;
-            if screen_x < fifo_front_screen_x || screen_x >= SCREEN_WIDTH as i16 {
-                continue;
-            }
-            if current_visible_x > 0 && screen_x < current_visible_x as i16 {
-                continue;
-            }
-
-            let offset = (screen_x - fifo_front_screen_x) as usize;
-            while self.obj_pipeline_state.fifo.len() <= offset {
-                self.obj_pipeline_state
-                    .fifo
-                    .push_back(ObjPixel::transparent());
-            }
-
-            let slot = self
-                .obj_pipeline_state
-                .fifo
-                .get_mut(offset)
-                .expect("OBJ FIFO was extended to cover the target offset");
-            let same_sprite = slot.sprite_x == sprite.x && slot.oam_index == sprite.oam_index;
-            if same_sprite || obj_pixel_has_priority_for_mode(priority_mode, candidate, *slot) {
                 *slot = candidate;
             }
         }

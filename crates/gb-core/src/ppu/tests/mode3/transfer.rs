@@ -81,9 +81,8 @@ fn current_bg_push_dot_ownership_distinguishes_fill_wait_and_obj_handoff_paths()
         attributes: 0,
     });
     let current_obj_hit_ownership = ppu.current_obj_hit_ownership();
-    let current_obj_height = ppu.current_obj_height();
     ppu.obj_pipeline_state
-        .queue_fetch_hit(0, current_obj_hit_ownership, current_obj_height);
+        .queue_fetch_hit(0, current_obj_hit_ownership);
 
     assert_eq!(
         ppu.current_bg_push_dot_ownership(),

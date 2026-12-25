@@ -23,13 +23,9 @@ impl Ppu {
             };
 
             if trigger_x == current_owner.match_x {
-                let mode3_line_start_obj_height =
-                    self.runtime.obj_pipeline_state.mode3_line_start_obj_height;
-                self.runtime.obj_pipeline_state.queue_fetch_hit(
-                    sprite_slot,
-                    current_owner,
-                    mode3_line_start_obj_height,
-                );
+                self.runtime
+                    .obj_pipeline_state
+                    .queue_fetch_hit(sprite_slot, current_owner);
             }
         }
     }
@@ -58,22 +54,16 @@ impl Ppu {
             return false;
         }
 
-        let Some((sprite_slot, selected_obj_height)) =
-            self.runtime.obj_pipeline_state.pop_pending_fetch_hit()
-        else {
+        let Some(sprite_slot) = self.runtime.obj_pipeline_state.pop_pending_fetch_hit() else {
             return false;
         };
         let Some(sprite) = self.runtime.mode2_scan_state.selected_sprite(sprite_slot) else {
             return false;
         };
-        let current_obj_height = self.current_obj_height();
 
-        self.runtime.obj_pipeline_state.start_fetch(
-            sprite_slot,
-            sprite,
-            selected_obj_height,
-            current_obj_height,
-        );
+        self.runtime
+            .obj_pipeline_state
+            .start_fetch(sprite_slot, sprite);
         let match_transfer_x = self.runtime.bg_pipeline_state.current_transfer_x;
         let match_layer_x = self.obj_match_layer_x(match_transfer_x);
         let match_tile = match_layer_x / 8;
@@ -223,18 +213,7 @@ impl Ppu {
         let resolved_sprite = fetch
             .sprite
             .map(|sprite| self.resolve_obj_fetch_sprite(oam, sprite, dma_oam_conflict));
-        let resolved_tile = resolved_sprite.and_then(|sprite| {
-            self.obj_tile_index_and_row_for_mode3_fetch(
-                sprite,
-                fetch.selected_obj_height,
-                fetch.latched_obj_height,
-            )
-        });
         self.runtime.obj_pipeline_state.fetch.resolved_sprite = resolved_sprite;
-        self.runtime.obj_pipeline_state.fetch.resolved_tile_index =
-            resolved_tile.map(|(tile_index, _)| tile_index);
-        self.runtime.obj_pipeline_state.fetch.resolved_tile_row =
-            resolved_tile.map(|(_, tile_row)| tile_row);
         self.runtime.obj_pipeline_state.fetch.stage = PpuObjFetcherStage::TileDataLow;
         self.runtime.obj_pipeline_state.fetch.stage_dot = 0;
     }
@@ -249,15 +228,8 @@ impl Ppu {
         vram: &VramBusView<'_>,
     ) {
         self.runtime.obj_pipeline_state.fetch.tile_low = fetch
-            .resolved_tile_index
-            .zip(fetch.resolved_tile_row)
-            .zip(fetch.resolved_sprite)
-            .map(|((tile_index, tile_row), sprite)| {
-                self.read_obj_tile_data_byte_for_resolved_tile(
-                    vram, sprite, tile_index, tile_row, 0,
-                )
-            })
-            .unwrap_or(0);
+            .resolved_sprite
+            .map_or(0, |sprite| self.read_obj_fetch_plane(vram, sprite, 0));
         self.runtime.obj_pipeline_state.fetch.stage = PpuObjFetcherStage::TileDataHigh;
         self.runtime.obj_pipeline_state.fetch.stage_dot = 0;
     }
@@ -271,35 +243,19 @@ impl Ppu {
         fetch: ObjFetchState,
         vram: &VramBusView<'_>,
     ) {
-        let tile_high = fetch
-            .resolved_tile_index
-            .zip(fetch.resolved_tile_row)
-            .zip(fetch.resolved_sprite)
-            .map(|((tile_index, tile_row), sprite)| {
-                self.read_obj_tile_data_byte_for_resolved_tile(
-                    vram, sprite, tile_index, tile_row, 1,
-                )
-            })
-            .unwrap_or(0);
-        self.runtime.obj_pipeline_state.fetch.tile_high = tile_high;
-        self.record_obj_tile_data_read(tile_high);
         let resolved_sprite = fetch
             .resolved_sprite
             .expect("active OBJ fetch must keep resolved metadata until FIFO push");
+        let tile_high = self.read_obj_fetch_plane(vram, resolved_sprite, 1);
+        self.runtime.obj_pipeline_state.fetch.tile_high = tile_high;
+        self.record_obj_tile_data_read(tile_high);
         if self.obj_enabled() {
-            let (tile_low, tile_high) = self.dmg_lcdc2_live_obj_size_push_bytes(
+            self.push_obj_pixels(
                 resolved_sprite,
                 fetch.tile_low,
                 tile_high,
-                vram,
-            );
-            self.push_obj_pixels(
-                resolved_sprite,
-                tile_low,
-                tile_high,
                 self.runtime.bg_pipeline_state.visible_pixels_output,
             );
-            self.repaint_observed_startup_obj_prefix_overlap(resolved_sprite, tile_low, tile_high);
         }
         self.runtime
             .obj_pipeline_state
@@ -331,109 +287,18 @@ impl Ppu {
         }
     }
 
-    fn repaint_observed_startup_obj_prefix_overlap(
+    /// Reads one plane of the object tile. Each read builds its address from the `LCDC.2` of its own dot, so a size change between them mixes planes of two tiles.
+    fn read_obj_fetch_plane(
         &mut self,
+        vram: &VramBusView<'_>,
         sprite: PpuSelectedSprite,
-        tile_low: u8,
-        tile_high: u8,
-    ) {
-        self.repaint_observed_obj_scanline_overlap(
-            sprite,
-            tile_low,
-            tile_high,
-            self.runtime.bg_pipeline_state.visible_pixels_output,
-            true,
-        );
-    }
-
-    pub(in crate::ppu) fn repaint_observed_obj_scanline_overlap(
-        &mut self,
-        sprite: PpuSelectedSprite,
-        tile_low: u8,
-        tile_high: u8,
-        overlap_end_visible_x: u8,
-        background_only: bool,
-    ) {
-        if !self.operating_mode.uses_dmg_software_contract()
-            || self.runtime.panel.visible_output != PpuVisibleOutputState::Driving
-            || overlap_end_visible_x == 0
-        {
-            return;
-        }
-
-        let sprite_screen_x = sprite_screen_x(sprite);
-        let overlap_start = sprite_screen_x.max(0) as u8;
-        let overlap_end = (sprite_screen_x + BG_TILE_WIDTH as i16)
-            .min(i16::from(overlap_end_visible_x))
-            .min(SCREEN_WIDTH as i16) as u8;
-        if overlap_start >= overlap_end {
-            return;
-        }
-
-        let bg_enabled = self.pixel_transfer_bg_enabled();
-        for visible_x in overlap_start..overlap_end {
-            let tile_pixel = i16::from(visible_x) - sprite_screen_x;
-            if !(0..BG_TILE_WIDTH as i16).contains(&tile_pixel) {
-                continue;
-            }
-
-            let candidate = self.obj_pixel_from_sprite(
-                sprite,
-                obj_tile_pixel_value(tile_low, tile_high, tile_pixel as u8, sprite.attributes),
-            );
-            if background_only && candidate.is_transparent() {
-                continue;
-            }
-
-            let visible_x = visible_x as usize;
-            if background_only
-                && self.runtime.panel.current_scanline_mixed_pixels[visible_x].source
-                    != MixedPixelSource::Background
-            {
-                continue;
-            }
-
-            let bg_pixel = self.runtime.panel.current_scanline_bg_pixels[visible_x];
-            let cgb_bg_attrs =
-                self.runtime.panel.current_scanline_mixed_pixels[visible_x].cgb_bg_attrs;
-            let effective_bg_priority_pixel = if bg_enabled { bg_pixel } else { 0 };
-            let output_pixel = if candidate.is_transparent() {
-                MixedPixel::background_with_cgb_attrs(bg_pixel, cgb_bg_attrs)
-            } else {
-                self.mix_bg_and_obj(
-                    bg_pixel,
-                    cgb_bg_attrs,
-                    effective_bg_priority_pixel,
-                    candidate,
-                )
-            };
-            let dmg_bg_forced_white =
-                self.dmg_bg_panel_dot_is_forced_white(bg_enabled, output_pixel);
-            let scanline_pixel = if self.runtime.panel.visible_output
-                == PpuVisibleOutputState::Driving
-                && !dmg_bg_forced_white
-            {
-                output_pixel.color
-            } else {
-                0
-            };
-            let panel_pixel = if dmg_bg_forced_white {
-                0
-            } else {
-                self.map_mixed_pixel_to_panel_shade(output_pixel)
-            };
-
-            self.runtime.panel.current_scanline_mixed_pixels[visible_x] = output_pixel;
-            self.runtime.panel.current_scanline_dmg_bg_forced_white[visible_x] =
-                dmg_bg_forced_white;
-            self.runtime.panel.current_scanline_pixels[visible_x] = scanline_pixel;
-            self.write_framebuffer_pixel(
-                self.ly as usize * SCREEN_WIDTH,
-                visible_x,
-                output_pixel,
-                panel_pixel,
-            );
-        }
+        plane: u16,
+    ) -> u8 {
+        let (tile_index, tile_row) =
+            self.obj_fetch_tile_index_and_row(sprite, self.obj_fetch_height());
+        self.runtime.obj_pipeline_state.fetch.resolved_tile_index = Some(tile_index);
+        self.runtime.obj_pipeline_state.fetch.resolved_tile_row = Some(tile_row);
+        self.read_obj_tile_data_byte_for_resolved_tile(vram, sprite, tile_index, tile_row, plane)
     }
 
     pub(in crate::ppu) fn fetched_same_x_obj_sprite_count_for_active_fetch(&self) -> usize {

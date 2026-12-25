@@ -102,6 +102,20 @@ impl Ppu {
             != 0
     }
 
+    /// Object height that the object fetcher uses for a tile data read on this dot. The DMG family sees an `LCDC.2` write as early as `LCDC.1`, and the CGB family on the T-cycle that commits it (Mealybug `m3_lcdc_obj_size_change` and `m3_lcdc_obj_size_change_scx`).
+    pub(in crate::ppu) fn obj_fetch_height(&self) -> u8 {
+        let is_dmg_family = self.console_model.is_dmg_family();
+        let lcdc = self.register_with_announced_write(PpuRegister::Lcdc, self.lcdc, |leads| {
+            if is_dmg_family { leads.enable } else { 0 }
+        });
+
+        PpuVisibleRegisters {
+            lcdc,
+            ..self.current_mmio_visible_registers()
+        }
+        .obj_height()
+    }
+
     /// Object height that the OAM scan compares on this dot.
     ///
     /// The scan already sees a write that commits on the same T-cycle. The CGB family still sees the old value too, so on that dot either height being `16` is enough (Gambatte `sprites/late_sizechange*`).

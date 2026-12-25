@@ -608,12 +608,14 @@ fn dmg_pixel_output_uses_the_committed_bgp() {
 }
 
 #[test]
-fn dmg_obj_pixels_use_the_delayed_lcdc_copy_from_the_first_visible_pixel() {
-    for visible_x in [0, 1] {
+fn dmg_obj_pixels_use_the_live_lcdc_obj_enable_bit() {
+    for (visible_x, visible_lcdc, expected) in
+        [(0, 0x93, 2), (1, 0x93, 2), (0, 0x91, 1), (1, 0x91, 1)]
+    {
         let mut ppu = Ppu::new(ConsoleModel::GameBoy);
         ppu.visible_output = PpuVisibleOutputState::Driving;
-        ppu.visible_registers.lcdc = 0x93;
-        ppu.pipeline_registers.lcdc = 0x91;
+        ppu.visible_registers.lcdc = visible_lcdc;
+        ppu.pipeline_registers.lcdc = visible_lcdc ^ LCDC_OBJ_ENABLE_BIT;
         ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS + u16::from(visible_x);
         ppu.bg_pipeline_state.current_transfer_x = 8 + visible_x;
         ppu.bg_pipeline_state.visible_pixels_output = visible_x;
@@ -632,8 +634,8 @@ fn dmg_obj_pixels_use_the_delayed_lcdc_copy_from_the_first_visible_pixel() {
 
         assert_eq!(
             ppu.snapshot().current_scanline_pixels[usize::from(visible_x)],
-            1,
-            "x={visible_x}"
+            expected,
+            "x={visible_x} lcdc={visible_lcdc:#04X}"
         );
     }
 }
@@ -733,8 +735,7 @@ fn dmg_lcdc0_write_reaches_the_pixels_output_within_the_last_three_dots() {
             ppu.line_dot = 104;
             ppu.bg_pipeline_state.visible_pixels_output = visible_pixels;
             ppu.bg_pipeline_state.current_transfer_x = visible_pixels + 8;
-            ppu.dmg_panel_live_write_state
-                .recent_visible_pixel_line_dots = output_dots;
+            ppu.recent_visible_pixel_line_dots = output_dots;
             for x in 0..usize::from(visible_pixels) {
                 let shade = if was_forced_white { 0 } else { 2 };
                 ppu.current_scanline_mixed_pixels[x] = MixedPixel::background(2);
@@ -781,8 +782,7 @@ fn cgb_dmg_software_lcdc0_repaint_updates_rgb555_white_and_forced_blank_paths() 
         ppu.bg_pipeline_state.visible_pixels_output = 4;
         ppu.bg_pipeline_state.current_transfer_x = 12;
         // Only the pixels output on the last two dots are still ahead of the `LCDC.0` lookup.
-        ppu.dmg_panel_live_write_state
-            .recent_visible_pixel_line_dots = [101, 102, 103, 104];
+        ppu.recent_visible_pixel_line_dots = [101, 102, 103, 104];
         for x in 0..4 {
             ppu.current_scanline_mixed_pixels[x] = MixedPixel::background(2);
             ppu.current_scanline_pixels[x] = 2;
@@ -998,8 +998,7 @@ fn dmg_palette_lead_ppu(line_dot: u16, first_x: usize, ages: &[u16], pixel: Mixe
     for (x, age) in (first_x..).zip(ages) {
         ppu.current_scanline_mixed_pixels[x] = pixel;
         ppu.framebuffer[x] = 1;
-        ppu.dmg_panel_live_write_state
-            .recent_visible_pixel_line_dots[x % PALETTE_WRITE_LEAD_DOTS] = line_dot - age;
+        ppu.recent_visible_pixel_line_dots[x % PALETTE_WRITE_LEAD_DOTS] = line_dot - age;
     }
     ppu
 }
@@ -1102,8 +1101,7 @@ fn cgb_dmg_software_bgp_cpu_commit_recolors_recent_bg_pixels_through_cgb_adapter
         // An object stall separates the first pixel from the rest, so it is already past the palette lookup.
         let line_dot = ppu.line_dot;
         for (x, age) in [(21, 5), (22, 2), (23, 1), (24, 0)] {
-            ppu.dmg_panel_live_write_state
-                .recent_visible_pixel_line_dots[x % PALETTE_WRITE_LEAD_DOTS] = line_dot - age;
+            ppu.recent_visible_pixel_line_dots[x % PALETTE_WRITE_LEAD_DOTS] = line_dot - age;
         }
 
         ppu.write_register_with_source(0xFF47, 0x02, PpuRegisterWriteSource::CpuMmioCommit);
@@ -1184,8 +1182,7 @@ fn cgb_dmg_software_obp0_write_during_mode3_recolors_recent_obj_pixels_through_c
         ppu.framebuffer[2..6].fill(2);
         ppu.framebuffer_rgb555[2..6].fill(0x1111);
         for (x, output_line_dot) in [(2, 197), (3, 198), (4, 199), (5, 200)] {
-            ppu.dmg_panel_live_write_state
-                .recent_visible_pixel_line_dots[x % PALETTE_WRITE_LEAD_DOTS] = output_line_dot;
+            ppu.recent_visible_pixel_line_dots[x % PALETTE_WRITE_LEAD_DOTS] = output_line_dot;
         }
 
         ppu.write_register(0xFF48, 0x04);

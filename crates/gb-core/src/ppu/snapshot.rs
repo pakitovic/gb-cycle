@@ -53,8 +53,6 @@ pub struct PpuSnapshot {
     pub obj_fetcher_stage_dot: u8,
     pub obj_fetcher_requested_sprite: Option<PpuSelectedSprite>,
     pub obj_fetcher_resolved_sprite: Option<PpuSelectedSprite>,
-    pub obj_fetcher_selected_obj_height: u8,
-    pub obj_fetcher_latched_obj_height: u8,
     pub obj_fetcher_resolved_tile_index: Option<u8>,
     pub obj_fetcher_resolved_tile_row: Option<u8>,
     pub obj_fetcher_tile_low_address: Option<u16>,
