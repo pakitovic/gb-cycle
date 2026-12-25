@@ -225,7 +225,7 @@ impl Ppu {
             && self
                 .runtime
                 .bg_pipeline_state
-                .second_to_last_pixel_dot
+                .last_pixel_reached_dot
                 .is_some()
             && self.line_dot >= self.current_mode0_stat_irq_start_dot();
         if last_pixel_stalled {
@@ -235,11 +235,11 @@ impl Ppu {
         access_mode
     }
 
-    /// The Mode `0` start that the STAT request assumes. The request already follows from the last pixel but one, so a window or object stall on the last pixel delays Mode `0` but not the request.
+    /// The Mode `0` start that the STAT request assumes. The request follows from the pipeline reaching the last pixel with no object match left, so a window start on that pixel delays Mode `0` but not the request, and an object delays both.
     fn mode0_stat_reference_dot(&self) -> u16 {
         let mode0_start_dot = self.current_mode0_start_dot();
-        match self.runtime.bg_pipeline_state.second_to_last_pixel_dot {
-            Some(dot) => mode0_start_dot.min(dot + SECOND_TO_LAST_PIXEL_TO_MODE0_DOTS),
+        match self.runtime.bg_pipeline_state.last_pixel_reached_dot {
+            Some(dot) => mode0_start_dot.min(dot + LAST_PIXEL_REACHED_TO_MODE0_DOTS),
             None => mode0_start_dot,
         }
     }

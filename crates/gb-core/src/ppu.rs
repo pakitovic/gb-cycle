@@ -62,8 +62,8 @@ const CGB_LY_CHANGE_LEAD_DOTS: u16 = 2;
 const LCD_REENABLE_INITIAL_LINE_DOT: u16 = 6;
 const LCD_REENABLE_LINE0_TOTAL_DOTS: u16 = DOTS_PER_SCANLINE - 2;
 const DMG_MODE0_STAT_IRQ_DELAY_DOTS: u16 = 1;
-/// Dots from the last pixel but one to Mode `0` on a line that does not stall its last pixel.
-const SECOND_TO_LAST_PIXEL_TO_MODE0_DOTS: u16 = 2;
+/// Dots from reaching the last pixel to Mode `0` when no window start stalls that pixel.
+const LAST_PIXEL_REACHED_TO_MODE0_DOTS: u16 = 2;
 const CPU_LCDC_ENABLE_EFFECT_DELAY_T_CYCLES: u8 = 5;
 /// AGE `stat-mode-ds` and `stat-mode-window-ds` place every CPU access one dot earlier in the frame than an enable at normal speed does.
 const DOUBLE_SPEED_CPU_LCDC_ENABLE_EFFECT_DELAY_T_CYCLES: u8 =

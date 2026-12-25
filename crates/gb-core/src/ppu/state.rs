@@ -1038,9 +1038,9 @@ pub(super) struct BgPipelineState {
     pub(super) mode3_started: bool,
     pub(super) initial_scx_capture_pending: bool,
     pub(super) mode0_start_dot: u16,
-    /// Dot that output the last pixel but one, which is what the Mode `0` STAT request follows.
+    /// Dot on which the pipeline reached the last pixel with no object match left on it, which is what the Mode `0` STAT request follows.
     #[serde(default)]
-    pub(super) second_to_last_pixel_dot: Option<u16>,
+    pub(super) last_pixel_reached_dot: Option<u16>,
     pub(super) initial_scx_discard: u8,
     pub(super) scx_discard_remaining: u8,
     #[serde(default)]
@@ -1274,7 +1274,7 @@ impl BgPipelineState {
         self.mode3_started = false;
         self.initial_scx_capture_pending = false;
         self.mode0_start_dot = MODE0_START_DOT;
-        self.second_to_last_pixel_dot = None;
+        self.last_pixel_reached_dot = None;
         self.initial_scx_discard = 0;
         self.scx_discard_remaining = 0;
         self.fine_scroll = FineScrollState::default();
@@ -1302,7 +1302,7 @@ impl BgPipelineState {
         self.initial_scx_capture_pending = true;
         self.initial_scx_discard = 0;
         self.mode0_start_dot = MODE0_START_DOT;
-        self.second_to_last_pixel_dot = None;
+        self.last_pixel_reached_dot = None;
         self.scx_discard_remaining = 0;
         self.fine_scroll = FineScrollState::default();
         self.fifo.clear();
@@ -1675,7 +1675,7 @@ impl Default for BgPipelineState {
             mode3_started: false,
             initial_scx_capture_pending: false,
             mode0_start_dot: MODE0_START_DOT,
-            second_to_last_pixel_dot: None,
+            last_pixel_reached_dot: None,
             initial_scx_discard: 0,
             scx_discard_remaining: 0,
             fine_scroll: FineScrollState::default(),

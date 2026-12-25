@@ -75,7 +75,10 @@ impl Ppu {
             observer,
             records_ppu_regions,
             PpuStepRegion::Mode3ObjEdge,
-            || self.advance_mode3_object_edge(),
+            || {
+                self.advance_mode3_object_edge();
+                self.hold_last_pixel_for_object_match();
+            },
         );
         if observe_ppu_step_region_when(
             observer,
@@ -131,6 +134,24 @@ impl Ppu {
         self.latch_object_fetch_hits();
         let _ =
             self.try_start_object_fetch_from_current_dot(ObjFetchStartSource::FifoBackedTransfer);
+    }
+
+    /// An object match on the last pixel holds the Mode `0` STAT source until its fetch ends. The hardware gates HBlank with the match itself (`WODU = XANO & XENA`), so a match that still waits for a window start counts too.
+    fn hold_last_pixel_for_object_match(&mut self) {
+        if self
+            .runtime
+            .bg_pipeline_state
+            .last_pixel_reached_dot
+            .is_none()
+        {
+            return;
+        }
+
+        let object_fetch_active =
+            self.runtime.obj_pipeline_state.fetch.stage != PpuObjFetcherStage::Idle;
+        if self.obj_enabled() && (object_fetch_active || self.current_dot_has_pending_obj_hit()) {
+            self.runtime.bg_pipeline_state.last_pixel_reached_dot = Some(self.line_dot);
+        }
     }
 
     #[cfg(test)]

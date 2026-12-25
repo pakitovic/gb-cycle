@@ -694,6 +694,88 @@ fn dmg_mode0_stat_request_follows_mode0_by_one_dot_for_every_scx() {
     }
 }
 
+/// Dots of the Mode `0` STAT requests on line `2` and the Mode `0` start of that line, with one object on the line for each entry of `sprite_xs`.
+fn mode0_requests_with_objects(
+    model: ConsoleModel,
+    lcdc: u8,
+    wx: u8,
+    sprite_xs: &[u8],
+) -> (Vec<u16>, u16) {
+    let mut ppu = PpuTestRig::with_model(model).with_startup_state(PpuStartupState {
+        lcdc,
+        stat: 0x08,
+        scy: 0x00,
+        scx: 0x00,
+        ly: 0x00,
+        lyc: 0x00,
+        bgp: 0xFC,
+        wy: 0x00,
+        wx,
+        obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
+    });
+    for (index, &x) in (0..).zip(sprite_xs) {
+        ppu.write_oam_entry(index, 18, x, 0);
+    }
+    ppu.advance_until_line_start(2);
+    drain_ppu_interrupts(&mut ppu.ppu);
+
+    let mut request_dots = Vec::new();
+    for _ in 0..DOTS_PER_SCANLINE - 1 {
+        ppu.tick();
+        if !drain_ppu_interrupts(&mut ppu.ppu).is_empty() {
+            request_dots.push(ppu.line_dot);
+        }
+    }
+    (request_dots, ppu.snapshot().mode0_start_dot)
+}
+
+/// HBlank waits for the object matches at `X = 167`, so the request keeps its distance to Mode `0` whatever the last pixel fetches.
+#[test]
+fn mode0_stat_request_waits_for_objects_on_the_last_pixel() {
+    let layouts: [&[u8]; 6] = [
+        &[166],
+        &[167],
+        &[167, 167],
+        &[0, 167],
+        &[160, 166, 167],
+        &[167; 10],
+    ];
+    for model in [ConsoleModel::GameBoy, ConsoleModel::GameBoyColor] {
+        let (without_objects, plain_mode0) = mode0_requests_with_objects(model, 0x93, 0, &[]);
+        let distance = without_objects[0] - plain_mode0;
+
+        for lcdc in [0x93, 0x97] {
+            for sprite_xs in layouts {
+                let (requests, mode0) = mode0_requests_with_objects(model, lcdc, 0, sprite_xs);
+                assert!(mode0 > plain_mode0);
+                assert_eq!(
+                    requests,
+                    [mode0 + distance],
+                    "{model:?} LCDC={lcdc:02X} {sprite_xs:?}"
+                );
+            }
+        }
+    }
+}
+
+/// A window start on the last pixel delays Mode `0` but not the request (Gambatte `m2int_wxA6_m0irq_*`), unless an object match on that pixel still waits for its fetch (`m2int_wxA6_spxA7_m0irq_*`).
+#[test]
+fn cgb_window_start_on_the_last_pixel_holds_the_request_only_with_an_object() {
+    let requests = |wx, sprite_xs| {
+        mode0_requests_with_objects(ConsoleModel::GameBoyColor, 0xB3, wx, sprite_xs)
+    };
+    let (plain_requests, plain_mode0) = requests(200, &[]);
+
+    let (window_requests, window_mode0) = requests(166, &[]);
+    assert_eq!(window_requests, plain_requests);
+    assert_eq!(window_mode0, plain_mode0 + 6);
+
+    let (object_requests, object_mode0) = requests(166, &[167]);
+    assert!(object_mode0 > window_mode0);
+    assert_eq!(object_requests.len(), 1);
+    assert!(object_requests[0] > plain_requests[0]);
+}
+
 #[test]
 fn if_write_on_the_mode0_request_dot_cancels_only_that_dmg_request() {
     let mut ppu = dmg_mode0_stat_ppu(3);
