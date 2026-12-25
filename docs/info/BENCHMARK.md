@@ -62,7 +62,7 @@ version = 1
 id = "game"
 rom = "roms/game.gb"
 model = "DMG"
-startup = "custom-boot"
+startup = "skip-boot"
 mode = "permissive"
 palette = "grey"
 screenshot = true
@@ -99,7 +99,7 @@ hold_frames = 8
 | `id` | Case artifact prefix; must contain only ASCII letters, digits, `-`, and `_`. |
 | `rom` | ROM path for the benchmark suite; relative paths are resolved from the TOML directory. |
 | `model` | One of `DMG`, `MGB`, `LGB`, `CGB`, or `AGB`. SGB/SGB2 benchmark cases are not part of this contract. |
-| `startup` | One of `skip-boot`, `custom-boot`, or `real-boot`. |
+| `startup` | One of `skip-boot` or `real-boot`. |
 | `mode` | One of `strict`, `permissive`, or `experimental`. |
 | `palette` | Optional; currently `grey` and only meaningful when `model = "DMG"`. |
 | `screenshot` / `stats` | Optional top-level defaults for all runs; both default to `true`. |

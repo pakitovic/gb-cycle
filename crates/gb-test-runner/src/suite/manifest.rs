@@ -821,7 +821,6 @@ fn parse_execution_mode(execution_mode: &str) -> Result<ExecutionMode, String> {
 fn parse_startup_mode(startup: &str) -> Result<StartupMode, String> {
     match startup {
         "skip-boot" => Ok(StartupMode::SkipBoot),
-        "custom-boot" => Ok(StartupMode::CustomBoot),
         "real-boot" => Ok(StartupMode::RealBoot),
         other => Err(format!("unsupported startup {other:?}")),
     }

@@ -15,7 +15,7 @@ fn speed_percent_matches_presented_frame_stats() {
         artifact_id: "bench-run".to_string(),
         rom: PathBuf::from("bench.gb"),
         model: BenchmarkModel::Dmg,
-        startup: BenchmarkStartup::CustomBoot,
+        startup: BenchmarkStartup::SkipBoot,
         mode: BenchmarkMode::Permissive,
         palette: Some(BenchmarkPalette::Grey),
         duration_seconds: 1,

@@ -211,6 +211,21 @@ sgb_border = \"on\"
 }
 
 #[test]
+fn settings_with_the_removed_custom_boot_startup_load_as_skip_boot() {
+    let path = unique_test_path("removed-custom-boot");
+    let mut settings = PersistedDesktopSettings::default();
+    settings.launch.startup_mode = PersistedStartupMode::Skip;
+    settings.save(&path).expect("settings should be writable");
+    let saved = fs::read_to_string(&path).expect("settings should be readable");
+    let old = saved.replace("\"skip-boot\"", "\"custom-boot\"");
+    assert_ne!(old, saved);
+    fs::write(&path, old).expect("old settings should be writable");
+
+    let reloaded = PersistedDesktopSettings::load(&path).expect("old settings should load");
+    assert_eq!(reloaded.launch.startup_mode, PersistedStartupMode::Skip);
+}
+
+#[test]
 fn display_palette_settings_round_trip_each_palette() {
     for (index, display_palette) in [
         DesktopDisplayPalette::Grey,

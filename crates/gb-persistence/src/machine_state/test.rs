@@ -118,17 +118,17 @@ fn machine_save_state_metadata_codec_covers_tags_fingerprints_and_overrides() {
         Err(CartridgeSaveBackendError::UnsupportedMachineSaveStateTag { .. })
     ));
 
-    for value in [
-        StartupMode::SkipBoot,
-        StartupMode::CustomBoot,
-        StartupMode::RealBoot,
-    ] {
+    for value in [StartupMode::SkipBoot, StartupMode::RealBoot] {
         assert_eq!(
             decode_startup_mode(encode_startup_mode(value), "startup_mode")
                 .expect("startup mode tag should decode"),
             value
         );
     }
+    assert_eq!(
+        decode_startup_mode(2, "startup_mode").expect("removed CustomBoot tag should decode"),
+        StartupMode::SkipBoot
+    );
     assert!(matches!(
         decode_startup_mode(0xFF, "startup_mode"),
         Err(CartridgeSaveBackendError::UnsupportedMachineSaveStateTag { .. })

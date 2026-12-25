@@ -573,7 +573,6 @@ fn desktop_model_from_benchmark(model: BenchmarkModel) -> DesktopConsoleModel {
 fn startup_mode_from_benchmark(startup: BenchmarkStartup) -> StartupMode {
     match startup {
         BenchmarkStartup::SkipBoot => StartupMode::SkipBoot,
-        BenchmarkStartup::CustomBoot => StartupMode::CustomBoot,
         BenchmarkStartup::RealBoot => StartupMode::RealBoot,
     }
 }

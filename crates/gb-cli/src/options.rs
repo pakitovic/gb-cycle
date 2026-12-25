@@ -122,7 +122,7 @@ pub(crate) enum DefaultRunBudget {
 impl DefaultRunBudget {
     pub(crate) fn for_startup_mode(startup_mode: StartupMode) -> Self {
         match startup_mode {
-            StartupMode::SkipBoot | StartupMode::CustomBoot => Self::SkipBootFrames {
+            StartupMode::SkipBoot => Self::SkipBootFrames {
                 frame_limit: DEFAULT_SKIP_BOOT_FRAME_LIMIT,
             },
             StartupMode::RealBoot => Self::RealBootPostHandoff {

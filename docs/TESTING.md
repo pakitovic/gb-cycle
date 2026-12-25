@@ -93,7 +93,7 @@ Keep detailed edge-case lists in the owning hardware handbook and use this secti
 - CPU, interrupts, timer, DMA, bus, and scheduler tests should name the ordering contract and retain enough trace or snapshot context to isolate T-cycle-level divergence.
 - PPU and LCD tests should distinguish blocking framebuffer oracles from informational captures; tolerance-based image comparison must be an explicitly named oracle.
 - APU tests should separate core timing/mixer semantics from frontend audio delivery.
-- Boot/startup tests should distinguish `RealBoot`, `SkipBoot`, and `CustomBoot`, including `FF50` handoff and model-specific cartridge-entry state.
+- Boot/startup tests should distinguish `RealBoot` and `SkipBoot`, including `FF50` handoff and model-specific cartridge-entry state.
 - Cartridge and mapper tests should cover header parsing, diagnostics, bank behavior, persistence, and special-cartridge identification.
 - Joypad, serial, link, and adapter tests should enter through typed core/runner seams instead of frontend host loops.
 - CGB-only ROMs and model-specific CGB behavior must stay out of DMG closure metrics until explicitly promoted as CGB evidence.

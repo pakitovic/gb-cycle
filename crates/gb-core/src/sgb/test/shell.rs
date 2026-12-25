@@ -3,11 +3,7 @@ use super::support::*;
 
 #[test]
 fn sgb_shell_default_border_loads_for_all_sgb_hosts() {
-    for startup_mode in [
-        StartupMode::RealBoot,
-        StartupMode::SkipBoot,
-        StartupMode::CustomBoot,
-    ] {
+    for startup_mode in [StartupMode::RealBoot, StartupMode::SkipBoot] {
         let mut host = SgbHost::new_with_startup(HostPlatform::Sgb, startup_mode);
         assert!(host.snapshot().shell.enabled);
         assert!(host.snapshot().shell.default_border_loaded);

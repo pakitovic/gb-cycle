@@ -25,7 +25,7 @@ fn benchmark_helpers_apply_cases_and_write_artifacts() {
         artifact_id: "bench-dmg".to_string(),
         rom: rom_path.clone(),
         model: BenchmarkModel::Dmg,
-        startup: BenchmarkStartup::CustomBoot,
+        startup: BenchmarkStartup::RealBoot,
         mode: BenchmarkMode::Permissive,
         palette: Some(BenchmarkPalette::Grey),
         duration_seconds: 2,
@@ -41,7 +41,7 @@ fn benchmark_helpers_apply_cases_and_write_artifacts() {
         DesktopConsoleModel::GameBoy
     );
     assert_eq!(options.config.launch.revision, HardwareRevision::DmgCpuC);
-    assert_eq!(options.config.launch.startup_mode, StartupMode::CustomBoot);
+    assert_eq!(options.config.launch.startup_mode, StartupMode::RealBoot);
     assert_eq!(
         options.config.launch.execution_mode,
         ExecutionMode::Permissive
@@ -74,10 +74,6 @@ fn benchmark_helpers_apply_cases_and_write_artifacts() {
     assert_eq!(
         super::super::startup_mode_from_benchmark(BenchmarkStartup::SkipBoot),
         StartupMode::SkipBoot
-    );
-    assert_eq!(
-        super::super::startup_mode_from_benchmark(BenchmarkStartup::CustomBoot),
-        StartupMode::CustomBoot
     );
     assert_eq!(
         super::super::startup_mode_from_benchmark(BenchmarkStartup::RealBoot),

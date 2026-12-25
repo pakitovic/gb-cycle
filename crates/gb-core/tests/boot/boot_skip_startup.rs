@@ -52,7 +52,7 @@ fn skip_boot_uses_the_centralized_synthetic_startup_state() {
 }
 
 #[test]
-fn dmg0_direct_skip_and_custom_boot_share_the_verified_startup_contract() {
+fn dmg0_machine_skip_boot_shares_the_verified_startup_contract() {
     let boot = BootController::new(
         ConsoleModel::GameBoy,
         HardwareRevision::DmgCpu0,
@@ -83,31 +83,29 @@ fn dmg0_direct_skip_and_custom_boot_share_the_verified_startup_contract() {
         StartupMemoryPolicy::DmgBootLogoVram
     );
 
-    for startup_mode in [StartupMode::SkipBoot, StartupMode::CustomBoot] {
-        let mut machine = Machine::new(
-            MachineConfig::new(ConsoleModel::GameBoy)
-                .with_revision(HardwareRevision::DmgCpu0)
-                .with_startup_mode(startup_mode),
-        );
-        let snapshot = machine.snapshot();
+    let mut machine = Machine::new(
+        MachineConfig::new(ConsoleModel::GameBoy)
+            .with_revision(HardwareRevision::DmgCpu0)
+            .with_startup_mode(StartupMode::SkipBoot),
+    );
+    let snapshot = machine.snapshot();
 
-        assert_eq!(machine.boot().revision(), HardwareRevision::DmgCpu0);
-        assert_eq!(machine.cpu().startup_state(), direct_boot.cpu);
-        assert_eq!(
-            snapshot.timer.system_counter,
-            direct_boot.timer.system_counter
-        );
-        assert_eq!(snapshot.apu.div_apu, direct_boot.apu.div_apu);
-        assert_eq!(snapshot.ppu.ly, direct_boot.ppu.ly);
-        assert_eq!(snapshot.ppu.lcdc, direct_boot.ppu.lcdc);
-        assert_eq!(
-            machine.boot().startup_memory_policy(),
-            direct_boot.startup_memory_policy
-        );
-        assert_eq!(machine.read_bus(0xFF04), direct_boot.io.div);
-        assert_eq!(machine.read_bus(0xFF41), direct_boot.io.stat);
-        assert_eq!(machine.read_bus(0xFF44), direct_boot.io.ly);
-    }
+    assert_eq!(machine.boot().revision(), HardwareRevision::DmgCpu0);
+    assert_eq!(machine.cpu().startup_state(), direct_boot.cpu);
+    assert_eq!(
+        snapshot.timer.system_counter,
+        direct_boot.timer.system_counter
+    );
+    assert_eq!(snapshot.apu.div_apu, direct_boot.apu.div_apu);
+    assert_eq!(snapshot.ppu.ly, direct_boot.ppu.ly);
+    assert_eq!(snapshot.ppu.lcdc, direct_boot.ppu.lcdc);
+    assert_eq!(
+        machine.boot().startup_memory_policy(),
+        direct_boot.startup_memory_policy
+    );
+    assert_eq!(machine.read_bus(0xFF04), direct_boot.io.div);
+    assert_eq!(machine.read_bus(0xFF41), direct_boot.io.stat);
+    assert_eq!(machine.read_bus(0xFF44), direct_boot.io.ly);
 }
 
 #[test]
