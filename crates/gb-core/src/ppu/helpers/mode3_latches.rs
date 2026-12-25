@@ -38,17 +38,6 @@ impl PpuMode3RegisterLatches {
         }
     }
 
-    pub(in crate::ppu) const fn bg_fetch_registers(
-        self,
-        use_pipeline_snapshot: bool,
-    ) -> PpuVisibleRegisters {
-        if use_pipeline_snapshot {
-            self.pipeline
-        } else {
-            self.visible
-        }
-    }
-
     pub(in crate::ppu) const fn mode3_start_scx(self) -> u8 {
         self.visible.scx
     }
@@ -82,116 +71,6 @@ impl PpuMode3LiveRegisterWriteContext {
 
     pub(in crate::ppu) const fn current_lcdc(self) -> u8 {
         self.current.lcdc
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub(in crate::ppu) struct PpuMode3BackgroundFetchContext {
-    tilemap_registers: PpuVisibleRegisters,
-    tiledata_registers: PpuVisibleRegisters,
-    next_fetch_pixel: u16,
-    ly: u8,
-}
-
-impl PpuMode3BackgroundFetchContext {
-    pub(in crate::ppu) const fn new(
-        tilemap_registers: PpuVisibleRegisters,
-        tiledata_registers: PpuVisibleRegisters,
-        next_fetch_pixel: u16,
-        ly: u8,
-    ) -> Self {
-        Self {
-            tilemap_registers,
-            tiledata_registers,
-            next_fetch_pixel,
-            ly,
-        }
-    }
-
-    pub(in crate::ppu) const fn tile_index_address(self) -> u16 {
-        let bg_x = self
-            .tilemap_registers
-            .scx
-            .wrapping_add(self.next_fetch_pixel as u8);
-        let bg_y = self.tilemap_registers.scy.wrapping_add(self.ly);
-        let tile_map_base = if self.tilemap_registers.lcdc & LCDC_BG_TILE_MAP_BIT != 0 {
-            0x1C00
-        } else {
-            0x1800
-        };
-        let tile_x = (bg_x / BG_TILE_WIDTH) as usize;
-        let tile_y = (bg_y / BG_TILE_WIDTH) as usize;
-        (tile_map_base + tile_y * BG_TILE_MAP_WIDTH as usize + tile_x) as u16
-    }
-
-    #[allow(dead_code)]
-    pub(in crate::ppu) const fn tile_data_address(self, tile_index: u8, plane: u16) -> u16 {
-        self.tile_data_address_for_row(tile_index, self.tile_data_row(), plane)
-    }
-
-    pub(in crate::ppu) const fn tile_data_row(self) -> u16 {
-        (self.tiledata_registers.scy.wrapping_add(self.ly) % BG_TILE_WIDTH) as u16
-    }
-
-    pub(in crate::ppu) const fn tile_data_address_for_row(
-        self,
-        tile_index: u8,
-        tile_row: u16,
-        plane: u16,
-    ) -> u16 {
-        let tile_data_base = bg_tile_data_base(self.tiledata_registers.lcdc, tile_index);
-        tile_data_base + tile_row * TILE_ROW_BYTES + plane
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub(in crate::ppu) struct PpuMode3WindowFetchContext {
-    registers: PpuVisibleRegisters,
-    window_line_counter: u8,
-    window_tilemap_x: u8,
-}
-
-impl PpuMode3WindowFetchContext {
-    pub(in crate::ppu) const fn new(
-        registers: PpuVisibleRegisters,
-        window_line_counter: u8,
-        window_tilemap_x: u8,
-    ) -> Self {
-        Self {
-            registers,
-            window_line_counter,
-            window_tilemap_x,
-        }
-    }
-
-    pub(in crate::ppu) const fn tile_index_address(self) -> u16 {
-        let tile_map_base = if self.registers.lcdc & LCDC_WINDOW_TILE_MAP_BIT != 0 {
-            0x1C00
-        } else {
-            0x1800
-        };
-        let tile_x = self.window_tilemap_x as usize;
-        let tile_y = (self.window_line_counter / BG_TILE_WIDTH) as usize;
-        (tile_map_base + tile_y * BG_TILE_MAP_WIDTH as usize + tile_x) as u16
-    }
-
-    #[allow(dead_code)]
-    pub(in crate::ppu) const fn tile_data_address(self, tile_index: u8, plane: u16) -> u16 {
-        self.tile_data_address_for_row(tile_index, self.tile_data_row(), plane)
-    }
-
-    pub(in crate::ppu) const fn tile_data_row(self) -> u16 {
-        (self.window_line_counter % BG_TILE_WIDTH) as u16
-    }
-
-    pub(in crate::ppu) const fn tile_data_address_for_row(
-        self,
-        tile_index: u8,
-        tile_row: u16,
-        plane: u16,
-    ) -> u16 {
-        let tile_data_base = bg_tile_data_base(self.registers.lcdc, tile_index);
-        tile_data_base + tile_row * TILE_ROW_BYTES + plane
     }
 }
 

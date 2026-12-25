@@ -1,8 +1,8 @@
 use super::super::*;
 
 #[test]
-#[ignore = "diagnostic state for the sprite-extended post-visible publication seam without startup placeholders"]
-fn cpu_stat_read_logs_sprite_extended_post_visible_tail_without_startup_placeholders() {
+#[ignore = "diagnostic state for the sprite-extended post-visible publication seam"]
+fn cpu_stat_read_logs_sprite_extended_post_visible_tail() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
     ppu.apply_startup_state(PpuStartupState {
         lcdc: 0x91,
@@ -22,7 +22,6 @@ fn cpu_stat_read_logs_sprite_extended_post_visible_tail_without_startup_placehol
     ppu.blank_frame_active = false;
     ppu.bg_pipeline_state.mode3_started = true;
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT + 58;
-    ppu.bg_pipeline_state.startup_source_state = Mode3StartupSourceState::FifoBacked;
     ppu.bg_pipeline_state.current_transfer_x = 167;
     ppu.bg_pipeline_state.visible_pixels_output = 159;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
@@ -44,7 +43,7 @@ fn cpu_stat_read_logs_sprite_extended_post_visible_tail_without_startup_placehol
         ppu.line_dot = line_dot;
         let stat = ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation);
         println!(
-            "x8_tail line_dot={} stat_mode={} current_mode={:?} current_mode0_start_dot={} bg_base_mode0_start_dot={} current_transfer_x={} bg_lane={:?} bg_source_window={:?} bg_readiness={:?} startup_fifo_placeholders={} bg_fifo_len={} obj_stage={:?} obj_pending_hit_match_x={:?} obj_pending_hit_len={}",
+            "x8_tail line_dot={} stat_mode={} current_mode={:?} current_mode0_start_dot={} bg_base_mode0_start_dot={} current_transfer_x={} bg_lane={:?} bg_readiness={:?} bg_fifo_len={} obj_stage={:?} obj_pending_hit_match_x={:?} obj_pending_hit_len={}",
             line_dot,
             stat & 0x03,
             ppu.current_access_mode(),
@@ -52,10 +51,7 @@ fn cpu_stat_read_logs_sprite_extended_post_visible_tail_without_startup_placehol
             ppu.bg_pipeline_state.mode0_start_dot,
             ppu.bg_pipeline_state.current_transfer_x,
             ppu.current_transfer().map(|transfer| transfer.context.lane),
-            ppu.current_transfer()
-                .map(|transfer| transfer.context.source_window),
             ppu.current_transfer().map(|transfer| transfer.readiness),
-            ppu.bg_pipeline_state.startup_fifo_placeholders,
             ppu.bg_pipeline_state.fifo.len(),
             ppu.obj_pipeline_state.fetch.stage,
             ppu.obj_pipeline_state.pending_match_x,
@@ -85,11 +81,10 @@ fn cpu_stat_read_keeps_drawing_for_terminal_x167_visible_tail_without_obj_work()
     ppu.blank_frame_active = false;
     ppu.bg_pipeline_state.mode3_started = true;
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT + 15;
-    ppu.bg_pipeline_state.startup_source_state = Mode3StartupSourceState::FifoBacked;
     ppu.bg_pipeline_state.current_transfer_x = 167;
     ppu.bg_pipeline_state.visible_pixels_output = 159;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
-    ppu.bg_pipeline_state.startup_fifo_placeholders = 4;
+    ppu.bg_pipeline_state.fifo.extend([0; 4]);
     ppu.bg_pipeline_state.fifo.extend(std::iter::repeat_n(0, 9));
     ppu.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileDataLow;
     ppu.bg_pipeline_state.fetcher.stage_dot = 1;
@@ -142,11 +137,10 @@ fn cpu_stat_read_keeps_drawing_for_terminal_x167_visible_tail_with_pending_same_
     ppu.blank_frame_active = false;
     ppu.bg_pipeline_state.mode3_started = true;
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT + 15;
-    ppu.bg_pipeline_state.startup_source_state = Mode3StartupSourceState::FifoBacked;
     ppu.bg_pipeline_state.current_transfer_x = 167;
     ppu.bg_pipeline_state.visible_pixels_output = 159;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
-    ppu.bg_pipeline_state.startup_fifo_placeholders = 1;
+    ppu.bg_pipeline_state.fifo.extend([0; 1]);
     ppu.bg_pipeline_state.fifo.extend(std::iter::repeat_n(0, 9));
     ppu.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileDataHigh;
     ppu.bg_pipeline_state.fetcher.stage_dot = 0;
@@ -197,7 +191,6 @@ fn cpu_stat_read_keeps_drawing_for_terminal_x167_visible_tail_with_ready_push_an
     ppu.blank_frame_active = false;
     ppu.bg_pipeline_state.mode3_started = true;
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT + 60;
-    ppu.bg_pipeline_state.startup_source_state = Mode3StartupSourceState::FifoBacked;
     ppu.bg_pipeline_state.current_transfer_x = 167;
     ppu.bg_pipeline_state.visible_pixels_output = 159;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
@@ -265,11 +258,10 @@ fn cpu_stat_read_keeps_drawing_for_terminal_x167_visible_tail_while_blank_frame_
     ppu.blank_frame_active = true;
     ppu.bg_pipeline_state.mode3_started = true;
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT + 15;
-    ppu.bg_pipeline_state.startup_source_state = Mode3StartupSourceState::FifoBacked;
     ppu.bg_pipeline_state.current_transfer_x = 167;
     ppu.bg_pipeline_state.visible_pixels_output = 159;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
-    ppu.bg_pipeline_state.startup_fifo_placeholders = 4;
+    ppu.bg_pipeline_state.fifo.extend([0; 4]);
     ppu.bg_pipeline_state.fifo.extend(std::iter::repeat_n(0, 9));
     ppu.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileDataLow;
     ppu.bg_pipeline_state.fetcher.stage_dot = 1;
@@ -322,11 +314,10 @@ fn cpu_stat_read_keeps_drawing_for_terminal_x165_visible_tail_while_blank_frame_
     ppu.blank_frame_active = true;
     ppu.bg_pipeline_state.mode3_started = true;
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT + 54;
-    ppu.bg_pipeline_state.startup_source_state = Mode3StartupSourceState::FifoBacked;
     ppu.bg_pipeline_state.current_transfer_x = 165;
     ppu.bg_pipeline_state.visible_pixels_output = 157;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
-    ppu.bg_pipeline_state.startup_fifo_placeholders = 4;
+    ppu.bg_pipeline_state.fifo.extend([0; 4]);
     ppu.bg_pipeline_state.fifo.extend(std::iter::repeat_n(0, 9));
     ppu.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileDataLow;
     ppu.bg_pipeline_state.fetcher.stage_dot = 1;
@@ -374,11 +365,9 @@ fn cpu_stat_read_keeps_mode3_for_terminal_x166_visible_tail_without_blank_frame(
     ppu.blank_frame_active = false;
     ppu.bg_pipeline_state.mode3_started = true;
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT + 59;
-    ppu.bg_pipeline_state.startup_source_state = Mode3StartupSourceState::FifoBacked;
     ppu.bg_pipeline_state.current_transfer_x = 166;
     ppu.bg_pipeline_state.visible_pixels_output = 158;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
-    ppu.bg_pipeline_state.startup_fifo_placeholders = 0;
     ppu.bg_pipeline_state.fifo.extend(std::iter::repeat_n(0, 2));
     ppu.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileDataLow;
     ppu.bg_pipeline_state.fetcher.stage_dot = 1;
@@ -406,7 +395,7 @@ fn cpu_stat_read_keeps_mode3_for_terminal_x166_visible_tail_without_blank_frame(
 }
 
 #[test]
-fn cpu_stat_read_keeps_mode3_for_terminal_placeholder_only_visible_tail() {
+fn cpu_stat_read_keeps_mode3_for_terminal_blank_visible_tail() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
     ppu.apply_startup_state(PpuStartupState {
         lcdc: 0x91,
@@ -426,12 +415,10 @@ fn cpu_stat_read_keeps_mode3_for_terminal_placeholder_only_visible_tail() {
     ppu.blank_frame_active = true;
     ppu.bg_pipeline_state.mode3_started = true;
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT + 24;
-    ppu.bg_pipeline_state.startup_source_state = Mode3StartupSourceState::FifoBacked;
     ppu.bg_pipeline_state.current_transfer_x = 164;
     ppu.bg_pipeline_state.visible_pixels_output = 156;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
-    ppu.bg_pipeline_state.startup_fifo_placeholders = 4;
-    ppu.bg_pipeline_state.fifo.extend(std::iter::repeat_n(0, 4));
+    ppu.bg_pipeline_state.fifo.extend([0; 8]);
     ppu.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileIndex;
     ppu.bg_pipeline_state.fetcher.stage_dot = 0;
     ppu.line_dot = MODE0_START_DOT + 24;
@@ -478,11 +465,10 @@ fn cpu_stat_read_keeps_mode3_for_terminal_x163_visible_tail_even_with_one_real_f
     ppu.blank_frame_active = true;
     ppu.bg_pipeline_state.mode3_started = true;
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT + 28;
-    ppu.bg_pipeline_state.startup_source_state = Mode3StartupSourceState::FifoBacked;
     ppu.bg_pipeline_state.current_transfer_x = 163;
     ppu.bg_pipeline_state.visible_pixels_output = 155;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
-    ppu.bg_pipeline_state.startup_fifo_placeholders = 4;
+    ppu.bg_pipeline_state.fifo.extend([0; 4]);
     ppu.bg_pipeline_state.fifo.extend(std::iter::repeat_n(0, 5));
     ppu.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::Push;
     ppu.bg_pipeline_state.fetcher.stage_dot = 0;

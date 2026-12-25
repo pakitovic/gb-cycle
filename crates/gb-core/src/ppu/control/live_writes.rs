@@ -138,12 +138,11 @@ impl Ppu {
         };
 
         let framebuffer_index = context.row_start + x;
-        let bgwin_source =
-            match self.runtime.panel.current_scanline_bg_dot_contexts[x].map(|dot| dot.source) {
-                Some(PpuBgFetcherSource::Background) => PpuFramebufferLayerSource::Background,
-                Some(PpuBgFetcherSource::Window) => PpuFramebufferLayerSource::Window,
-                None => PpuFramebufferLayerSource::Backdrop,
-            };
+        let bgwin_source = match self.runtime.panel.current_scanline_bg_sources[x] {
+            Some(PpuBgFetcherSource::Background) => PpuFramebufferLayerSource::Background,
+            Some(PpuBgFetcherSource::Window) => PpuFramebufferLayerSource::Window,
+            None => PpuFramebufferLayerSource::Backdrop,
+        };
 
         self.runtime.panel.current_scanline_dmg_bg_forced_white[x] = dmg_bg_forced_white;
         self.runtime.panel.current_scanline_pixels[x] = scanline_pixel;

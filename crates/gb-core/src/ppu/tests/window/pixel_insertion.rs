@@ -21,7 +21,6 @@ fn make_armed_ppu(model: ConsoleModel, wx: u8, visible_pixels_output: u8) -> Ppu
     ppu.bg_pipeline_state.push.cached.source = PpuBgFetcherSource::Background;
     ppu.bg_pipeline_state.push.cached.tile_low = 0xFF;
     ppu.bg_pipeline_state.push.cached.tile_high = 0xFF;
-    ppu.bg_pipeline_state.push.next_fetch_pixel = u16::from(visible_pixels_output) + 8;
     ppu
 }
 
@@ -47,6 +46,7 @@ fn disabled_window_push_at_wx_inserts_one_blank_pixel_and_keeps_the_row_pending(
 
     let _ = ppu.bg_pipeline_state.fifo.pop_front();
     ppu.bg_pipeline_state.visible_pixels_output += 1;
+    ppu.bg_pipeline_state.current_transfer_x += 1;
 
     assert_eq!(ppu.advance_bg_push(), BgPushDotResult::QueuedFill);
     ppu.flush_pending_bg_fifo_fill();
@@ -89,45 +89,18 @@ fn pixel_insertion_needs_the_frame_wy_latch_a_clear_window_bit_and_dmg_hardware(
 }
 
 #[test]
-fn pixel_insertion_logical_wx_wraps_past_the_right_edge_to_zero() {
-    let mut ppu = make_armed_ppu(ConsoleModel::GameBoy, 0, 161);
-
-    assert_eq!(
-        ppu.advance_bg_push(),
-        BgPushDotResult::InsertedDisabledWindowPixel
-    );
-}
-
-#[test]
-fn startup_seed_push_matches_wx_seven_minus_fine_scx_and_leads_the_row_with_a_blank_pixel() {
+fn first_tile_of_the_line_matches_wx_seven_minus_fine_scx() {
     for fine_scx in 0..8u8 {
         let mut ppu = make_armed_ppu(ConsoleModel::GameBoy, 7 - fine_scx, 0);
-        ppu.bg_pipeline_state.current_transfer_x = 0;
-        ppu.bg_pipeline_state.initial_scx_discard = fine_scx;
-        ppu.bg_pipeline_state.push.cached = ppu
-            .bg_pipeline_state
-            .push
-            .cached
-            .with_origin(BgCachedSliceOrigin::StartupAlignmentSeed);
+        ppu.bg_pipeline_state.current_transfer_x = 8 - fine_scx;
 
         assert_eq!(
             ppu.advance_bg_push(),
             BgPushDotResult::InsertedDisabledWindowPixel,
             "fine scx {fine_scx}"
         );
-        assert!(ppu.bg_pipeline_state.fill.pending);
-        assert!(ppu.bg_pipeline_state.fill.leading_blank_pixel);
-        let placeholders = ppu.bg_pipeline_state.fill.startup_dummy_pixels as usize;
-        ppu.flush_pending_bg_fifo_fill();
-        let fifo = ppu
-            .bg_pipeline_state
-            .fifo
-            .iter()
-            .copied()
-            .collect::<Vec<_>>();
-        assert_eq!(fifo.len(), placeholders + 1 + 8);
-        assert_eq!(fifo[placeholders], 0);
-        assert!(fifo[placeholders + 1..].iter().all(|&color| color == 3));
+        assert_eq!(ppu.bg_pipeline_state.fifo.len(), 1);
+        assert_eq!(ppu.advance_bg_push(), BgPushDotResult::WaitingForEmptyFifo);
     }
 }
 

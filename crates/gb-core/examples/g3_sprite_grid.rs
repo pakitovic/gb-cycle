@@ -164,12 +164,11 @@ fn main() {
             if trace && trace_visits <= TRACE_MAX_VISITS && (80..=120).contains(&line_dot) {
                 let snapshot = machine.ppu().snapshot();
                 println!(
-                    "fetcher visit={trace_visits} dot={line_dot} tx={} bg={:?}/{} fifo={} ph={} obj={:?}/{} m0={mode0_start_dot} raw={}",
+                    "fetcher visit={trace_visits} dot={line_dot} tx={} bg={:?}/{} fifo={} obj={:?}/{} m0={mode0_start_dot} raw={}",
                     snapshot.bg_current_transfer_x,
                     snapshot.bg_fetcher_stage,
                     snapshot.bg_fetcher_stage_dot,
                     snapshot.bg_fifo_pixels.len(),
-                    snapshot.bg_startup_fifo_placeholders,
                     snapshot.obj_fetcher_stage,
                     snapshot.obj_fetcher_stage_dot,
                     snapshot.mode0_start_dot,

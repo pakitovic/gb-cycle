@@ -222,10 +222,6 @@ impl PpuTestRig {
         f(self, &oam, &vram)
     }
 
-    pub(super) fn advance_mode3_output_phase_with_ppu_vram(&mut self) -> Mode3TransferDot {
-        self.with_ppu_vram(|ppu, vram| ppu.advance_mode3_output_phase_with_vram(vram))
-    }
-
     pub(super) fn advance_bg_fetcher_with_ppu_vram(&mut self) -> bool {
         self.with_ppu_vram(|ppu, vram| ppu.advance_bg_fetcher(vram))
     }
@@ -470,6 +466,10 @@ pub(super) fn write_oam_entry_with_attributes(
     oam_bytes[entry_start + 3] = attributes;
 }
 
+/// Mode `3` dot on which a line without fine scroll outputs its first pixel.
+pub(super) const MODE3_FIRST_VISIBLE_PIXEL_DOT: u16 =
+    MODE3_PIPELINE_START_DOT + BG_TILE_WIDTH as u16;
+
 pub(super) fn write_oam_corruption_row(oam_bytes: &mut [u8; 160], row: u8, words: [u16; 4]) {
     for (word_index, value) in words.into_iter().enumerate() {
         write_oam_word(oam_bytes, row, word_index, value);
@@ -515,11 +515,20 @@ pub(super) fn apply_tile_sel_line_write_replay(ppu: &mut Ppu) {
         return;
     }
 
-    if snapshot.line_dot == 104 {
-        ppu.write_register(0xFF40, 0x93);
-    } else if snapshot.line_dot == 112 {
-        ppu.write_register(0xFF40, 0x83);
+    let writes = [(104, 0x93), (112, 0x83)];
+    let line_dot = snapshot.line_dot;
+    if let Some(&(_, value)) = writes.iter().find(|write| write.0 == line_dot) {
+        ppu.write_register(0xFF40, value);
     }
+    let announced_write = writes.iter().find_map(|&(write_dot, value)| {
+        let t_cycles_to_commit = u16::checked_sub(write_dot, line_dot + 1)?;
+        (t_cycles_to_commit < 4).then_some(CpuAnnouncedWrite {
+            address: 0xFF40,
+            value,
+            t_cycles_to_commit: t_cycles_to_commit as u8,
+        })
+    });
+    ppu.set_announced_cpu_write(announced_write);
 }
 
 /// Runs one line and applies each write at the end of its line dot, where CPU writes land. As on the machine, the PPU also learns of each write up to four T-cycles before.

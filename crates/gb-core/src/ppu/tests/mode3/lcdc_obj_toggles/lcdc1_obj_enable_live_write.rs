@@ -109,12 +109,7 @@ fn cgb_dmg_software_disabling_lcdc1_reaches_the_pixels_output_within_the_last_tw
                     ppu.recent_visible_pixel_line_dots[x % PALETTE_WRITE_LEAD_DOTS] =
                         output_dots[x - 1];
                     ppu.current_scanline_bg_pixels[x] = 2;
-                    ppu.current_scanline_bg_dot_contexts[x] = Some(PpuRecentBgDotContext {
-                        source: PpuBgFetcherSource::Window,
-                        fetch_x: 0,
-                        pixel_index: x as u8,
-                        tile_index: 0,
-                    });
+                    ppu.current_scanline_bg_sources[x] = Some(PpuBgFetcherSource::Window);
                     ppu.current_scanline_mixed_pixels[x] = MixedPixel::object(1, false);
                     ppu.framebuffer_rgb555[x] = 0x1111;
                     ppu.framebuffer_layer_sources[x] = PpuFramebufferLayerSource::Object;

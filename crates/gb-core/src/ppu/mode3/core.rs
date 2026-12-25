@@ -25,7 +25,6 @@ impl Ppu {
             observe_ppu_step_region(observer, PpuStepRegion::Mode3Startup, || {
                 let mode3_start_scx = self.mode3_register_latches().mode3_start_scx();
                 self.runtime.bg_pipeline_state.start_line(mode3_start_scx);
-                self.start_bg_fetch_timeline_line();
             });
         }
         if self.line_dot == MODE2_DOTS + MODE3_WINDOW_CARRY_SAMPLE_DOT {
@@ -48,7 +47,7 @@ impl Ppu {
             PpuStepRegion::Mode3Control,
             || self.line_dot < self.current_mode0_start_dot(),
         );
-        if !in_pixel_transfer {
+        if !in_pixel_transfer || self.runtime.bg_pipeline_state.consume_startup_delay_dot() {
             return;
         }
 
@@ -59,7 +58,7 @@ impl Ppu {
             || {
                 self.finish_window_match(vram);
                 self.advance_cgb_window_cancellation(vram);
-                self.record_window_rematch_dot();
+                self.update_window_read_lost();
             },
         );
         observe_ppu_step_region_when(
@@ -87,6 +86,7 @@ impl Ppu {
                 if handled && in_alignment_stall {
                     let _ = self.advance_bg_fetcher(vram);
                 } else if handled {
+                    self.finish_tile_data_high_read(vram);
                     self.count_window_tile_waiting_dot();
                 }
                 handled
@@ -148,19 +148,11 @@ impl Ppu {
         &mut self,
         vram: &VramBusView<'_>,
     ) -> Mode3TransferDot {
-        if self
-            .runtime
-            .bg_pipeline_state
-            .consume_startup_transfer_entry_delay_dot()
-        {
-            return Mode3TransferDot::not_served();
-        }
-
-        let transfer_dot = if !self.current_dot_arbitration().can_serve_bg_transfer() {
+        if !self.current_dot_arbitration().can_serve_bg_transfer() {
             self.runtime.bg_pipeline_state.extend_mode3_by_one_dot();
             Mode3TransferDot::not_served()
         } else if self.wait_for_fine_scroll_wrap() {
-            return Mode3TransferDot::not_served();
+            Mode3TransferDot::not_served()
         } else {
             match self.current_transfer() {
                 None => Mode3TransferDot::not_served(),
@@ -176,12 +168,7 @@ impl Ppu {
                     ..
                 }) => self.execute_transfer_service_plan(plan, vram),
             }
-        };
-
-        self.runtime
-            .bg_pipeline_state
-            .consume_startup_source_window_dot();
-        transfer_dot
+        }
     }
 
     #[cfg(test)]
@@ -211,11 +198,12 @@ impl Ppu {
         }
 
         let scx = self.fine_scroll_comparator_scx();
-        let line_dot = self.line_dot;
         let state = &mut self.runtime.bg_pipeline_state;
         if state.advance_fine_scroll(scx) {
-            state.bg_fetch_timeline.first_slice_start_dot =
-                line_dot + 1 - FINE_SCROLL_COMPARE_DELAY_DOTS;
+            state.restart_first_tile_after_fine_scroll_wrap();
+        } else if state.fifo.is_empty() && state.push.pending {
+            // The new alignment has already used up the pixels that held the first tile back.
+            self.push_first_tile_after_realignment();
         }
     }
 
@@ -248,9 +236,7 @@ impl Ppu {
     }
 
     pub(in crate::ppu) fn current_transfer(&self) -> Option<Mode3CurrentTransfer> {
-        self.mode3_transfer_policy().current_transfer(
-            self.runtime.bg_pipeline_state.fifo.is_empty(),
-            self.runtime.bg_pipeline_state.effective_fifo_is_empty(),
-        )
+        self.mode3_transfer_policy()
+            .current_transfer(self.runtime.bg_pipeline_state.fifo.is_empty())
     }
 }

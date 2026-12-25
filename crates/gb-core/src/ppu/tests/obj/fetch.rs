@@ -140,7 +140,7 @@ fn smaller_raw_obj_x_values_start_fetch_earlier_during_mode3_startup() {
 
     assert!(left_edge < first_visible);
     assert!(left_edge >= MODE2_DOTS);
-    assert!(first_visible >= MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS - 1);
+    assert!(first_visible >= MODE2_DOTS + MODE3_FIRST_VISIBLE_PIXEL_DOT - 1);
 }
 
 #[test]
@@ -151,7 +151,7 @@ fn overlapped_obj_fetch_uses_explicit_one_dot_stage_progression() {
 
     ppu.visible_registers.lcdc = 0x82;
     ppu.lcdc = 0x82;
-    ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
+    ppu.line_dot = MODE2_DOTS + MODE3_FIRST_VISIBLE_PIXEL_DOT;
     ppu.bg_pipeline_state.current_transfer_x = 8;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
     ppu.bg_pipeline_state.fifo.push_back(0);

@@ -30,8 +30,6 @@ fn mode3_latch_helpers_expose_the_expected_register_snapshots_and_accessors() {
     let latches = PpuMode3RegisterLatches::new(visible, pipeline);
     assert_eq!(latches.visible(), visible);
     assert_eq!(latches.pipeline(), pipeline);
-    assert_eq!(latches.bg_fetch_registers(false), visible);
-    assert_eq!(latches.bg_fetch_registers(true), pipeline);
     assert_eq!(latches.mode3_start_scx(), visible.scx);
     assert_eq!(latches.current_obj_height(), 16);
     let obj_disable = PpuMode3RegisterLatches::new(
@@ -53,7 +51,7 @@ fn mode3_latch_helpers_expose_the_expected_register_snapshots_and_accessors() {
 }
 
 #[test]
-fn mode3_fetch_and_window_helper_contexts_keep_addressing_rules_explicit() {
+fn window_activation_state_tells_wx166_and_wx0_apart() {
     let registers = PpuVisibleRegisters {
         lcdc: 0xF7,
         scy: 0x09,
@@ -64,14 +62,6 @@ fn mode3_fetch_and_window_helper_contexts_keep_addressing_rules_explicit() {
         wy: 0x04,
         wx: 0x00,
     };
-
-    let bg_fetch = PpuMode3BackgroundFetchContext::new(registers, registers, 0x10, 0x07);
-    assert_eq!(bg_fetch.tile_index_address(), 0x1844);
-    assert_eq!(bg_fetch.tile_data_address(0x05, 1), 0x0051);
-
-    let window_fetch = PpuMode3WindowFetchContext::new(registers, 0x0A, 0x03);
-    assert_eq!(window_fetch.tile_index_address(), 0x1C23);
-    assert_eq!(window_fetch.tile_data_address(0x05, 1), 0x0055);
 
     let activation = PpuMode3WindowActivationState::new(
         registers.wx,

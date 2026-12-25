@@ -31,6 +31,9 @@ const CGB_DOUBLE_SPEED_WINDOW_COMPARATOR_LEADS: WindowComparatorLeads = WindowCo
     live_wy: Some(1),
 };
 
+/// Dots before its commit from which a DMG write reaches the BG/window fetcher.
+const DMG_BG_FETCH_WRITE_LEAD_DOTS: u8 = 2;
+
 /// Line dots on which the frame latch compares `WY` with the current line and with the next one.
 const WINDOW_FRAME_LATCH_CURRENT_LINE_DOT: u16 = 450;
 const WINDOW_FRAME_LATCH_NEXT_LINE_DOT: u16 = 454;
@@ -141,6 +144,34 @@ impl Ppu {
         } else {
             self.register_with_announced_write(PpuRegister::Scx, self.scx, |_| 0)
         }
+    }
+
+    /// A register as the BG/window fetcher sees it on the dot that ends a VRAM read. A write that commits on that dot counts, and the DMG family also sees one that commits two dots later.
+    pub(in crate::ppu) fn bg_fetch_register(&self, register: PpuRegister, committed: u8) -> u8 {
+        let lead_dots = if self.console_model.is_dmg_family() {
+            DMG_BG_FETCH_WRITE_LEAD_DOTS
+        } else {
+            0
+        };
+        self.register_with_write_in_next_dots(register, committed, lead_dots)
+    }
+
+    /// `LCDC` as the CGB-family fetcher sees it one dot after [`Self::bg_fetch_register`].
+    pub(in crate::ppu) fn cgb_bg_fetch_lcdc_on_next_dot(&self) -> u8 {
+        self.register_with_write_in_next_dots(PpuRegister::Lcdc, self.lcdc, 1)
+    }
+
+    /// A register with the write that commits on this dot or on one of the next `dots`.
+    fn register_with_write_in_next_dots(
+        &self,
+        register: PpuRegister,
+        committed: u8,
+        dots: u8,
+    ) -> u8 {
+        let t_cycles_per_dot = 1 + u8::from(self.runtime.stat_state.cpu_double_speed);
+        self.register_with_announced_write(register, committed, |_| {
+            (dots + 1) * t_cycles_per_dot - 1
+        })
     }
 
     /// `WX` as the window comparators see it on this dot.

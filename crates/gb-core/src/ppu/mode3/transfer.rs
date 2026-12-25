@@ -11,20 +11,17 @@ impl Ppu {
         self.execute_transfer_service_execution(plan, pixel, vram)
     }
 
-    fn take_transfer_service_bg_pixel(&mut self, plan: Mode3TransferServicePlan) -> Option<u8> {
-        if matches!(
-            plan.execution,
-            Mode3TransferServiceExecution::EmitVisiblePixel
-        ) {
-            None
-        } else if plan.requires_real_bg_fifo_pixel() {
-            self.runtime.bg_pipeline_state.pop_real_fifo_pixel()
-        } else if plan.requires_effective_bg_fifo_pixel() {
-            self.runtime
-                .bg_pipeline_state
-                .consume_effective_fifo_pixel()
-        } else {
-            None
+    fn take_transfer_service_bg_pixel(
+        &mut self,
+        plan: Mode3TransferServicePlan,
+    ) -> Option<BgFifoPixel> {
+        match plan.execution {
+            Mode3TransferServiceExecution::EmitVisiblePixel => None,
+            Mode3TransferServiceExecution::ConsumeScxDiscard
+            | Mode3TransferServiceExecution::AdvancePreVisibleWithBgPop
+            | Mode3TransferServiceExecution::AdvanceHiddenWithBgAndObjPop => {
+                self.runtime.bg_pipeline_state.drop_fifo_pixel()
+            }
         }
     }
 
@@ -44,7 +41,7 @@ impl Ppu {
     fn execute_transfer_service_execution(
         &mut self,
         plan: Mode3TransferServicePlan,
-        pixel: Option<u8>,
+        pixel: Option<BgFifoPixel>,
         vram: &VramBusView<'_>,
     ) -> Mode3TransferDot {
         match plan.execution {
@@ -66,35 +63,30 @@ impl Ppu {
     fn execute_transfer_scx_discard(
         &mut self,
         plan: Mode3TransferServicePlan,
-        pixel: Option<u8>,
+        pixel: Option<BgFifoPixel>,
     ) -> Mode3TransferDot {
-        let _ = pixel
-            .expect("startup scx discard must consume one effective BG FIFO slot before output");
+        let _ = pixel.expect("startup scx discard must consume one BG FIFO pixel before output");
         self.runtime.bg_pipeline_state.scx_discard_remaining -= 1;
-        self.record_hidden_pixel_drop();
         Mode3TransferDot::served(plan.result_kind, true)
     }
 
     fn execute_transfer_previsible_bg_pop(
         &mut self,
         plan: Mode3TransferServicePlan,
-        pixel: Option<u8>,
+        pixel: Option<BgFifoPixel>,
     ) -> Mode3TransferDot {
-        let _ =
-            pixel.expect("pre-visible startup transfer must consume one effective BG FIFO slot");
+        let _ = pixel.expect("pre-visible startup transfer must consume one BG FIFO pixel");
         self.runtime.bg_pipeline_state.current_transfer_x += 1;
-        self.record_hidden_pixel_drop();
         Mode3TransferDot::served(plan.result_kind, false)
     }
 
     fn execute_transfer_hidden_bg_and_obj_pop(
         &mut self,
         plan: Mode3TransferServicePlan,
-        pixel: Option<u8>,
+        pixel: Option<BgFifoPixel>,
     ) -> Mode3TransferDot {
-        let _ = pixel.expect("hidden transfer must consume one effective BG FIFO slot");
+        let _ = pixel.expect("hidden transfer must consume one BG FIFO pixel");
         self.runtime.bg_pipeline_state.current_transfer_x += 1;
-        self.record_hidden_pixel_drop();
         let _ = self.pop_obj_fifo_pixel();
         Mode3TransferDot::served(plan.result_kind, false)
     }
@@ -105,7 +97,7 @@ impl Ppu {
         vram: &VramBusView<'_>,
     ) -> Mode3TransferDot {
         let bg_pixel = self
-            .pop_visible_bg_fifo_pixel(vram)
+            .pop_visible_bg_fifo_pixel()
             .expect("visible transfer plans must carry a BG pixel");
         let bg_pixel = self.cancelled_window_pixel(bg_pixel, vram);
         let bg_enabled = self.pixel_transfer_bg_enabled();
@@ -168,25 +160,12 @@ impl Ppu {
         Mode3TransferDot::served(plan.result_kind, false)
     }
 
-    pub(in crate::ppu) fn pop_visible_bg_fifo_pixel(
-        &mut self,
-        vram: &VramBusView<'_>,
-    ) -> Option<BgOutputPixel> {
+    pub(in crate::ppu) fn pop_visible_bg_fifo_pixel(&mut self) -> Option<BgOutputPixel> {
         let visible_x = self.runtime.bg_pipeline_state.visible_pixels_output as usize;
-        let pixel = self.runtime.bg_pipeline_state.pop_visible_fifo_pixel()?;
-        let Some(cached) = pixel.cached else {
-            self.runtime.panel.current_scanline_bg_dot_contexts[visible_x] = None;
-            return Some(BgOutputPixel::new(pixel.color, pixel.cgb_bg_attrs()));
-        };
-        self.runtime.panel.current_scanline_bg_dot_contexts[visible_x] =
-            Some(PpuRecentBgDotContext {
-                source: cached.cached.source,
-                fetch_x: cached.cached.fetch_x,
-                pixel_index: cached.pixel_index,
-                tile_index: cached.cached.tile_index,
-            });
-        let (color, attributes) = self.bg_fetch_timeline_pixel(cached, pixel.color, vram);
-        Some(BgOutputPixel::new(color, attributes))
+        let pixel = self.runtime.bg_pipeline_state.pop_fifo_pixel()?;
+        self.runtime.panel.current_scanline_bg_sources[visible_x] =
+            pixel.cached.map(|cached| cached.cached.source);
+        Some(BgOutputPixel::new(pixel.color, pixel.cgb_bg_attrs()))
     }
 
     /// Whether Mode `3` stops for the selected sprites. The CGB family fetches them even with `LCDC.1` clear and only hides their pixels (Gambatte `oamdma/late_sp*_ds`, `sprites/late_disable_ds`).

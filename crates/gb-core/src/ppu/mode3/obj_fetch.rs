@@ -248,7 +248,10 @@ impl Ppu {
             .expect("active OBJ fetch must keep resolved metadata until FIFO push");
         let tile_high = self.read_obj_fetch_plane(vram, resolved_sprite, 1);
         self.runtime.obj_pipeline_state.fetch.tile_high = tile_high;
-        self.record_obj_tile_data_read(tile_high);
+        self.runtime
+            .bg_pipeline_state
+            .tile_data_latches
+            .unsigned_area = tile_high;
         if self.obj_enabled() {
             self.push_obj_pixels(
                 resolved_sprite,

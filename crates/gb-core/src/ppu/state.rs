@@ -450,22 +450,14 @@ impl Mode3TransferLane {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) enum Mode3TransferSourceWindow {
-    AbstractStartup,
-    FifoBacked,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Mode3TransferContext {
     pub(super) lane: Mode3TransferLane,
-    pub(super) source_window: Mode3TransferSourceWindow,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Mode3TransferServicePlan {
     pub(super) result_kind: Mode3TransferDotKind,
     pub(super) execution: Mode3TransferServiceExecution,
-    pub(super) backing: Mode3TransferBacking,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -496,50 +488,6 @@ pub(super) enum Mode3TransferServiceExecution {
     AdvancePreVisibleWithBgPop,
     AdvanceHiddenWithBgAndObjPop,
     EmitVisiblePixel,
-}
-
-impl Mode3TransferServiceExecution {
-    pub(super) const fn requires_effective_bg_fifo_pixel(self) -> bool {
-        matches!(
-            self,
-            Self::ConsumeScxDiscard
-                | Self::AdvancePreVisibleWithBgPop
-                | Self::AdvanceHiddenWithBgAndObjPop
-        )
-    }
-
-    pub(super) const fn requires_real_bg_fifo_pixel(self) -> bool {
-        matches!(self, Self::EmitVisiblePixel)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) enum Mode3TransferBacking {
-    Abstract,
-    FifoBacked,
-}
-
-impl Mode3TransferServicePlan {
-    pub(super) const fn requires_effective_bg_fifo_pixel(self) -> bool {
-        self.execution.requires_effective_bg_fifo_pixel() && !self.requires_real_bg_fifo_pixel()
-    }
-
-    pub(super) const fn requires_real_bg_fifo_pixel(self) -> bool {
-        self.execution.requires_real_bg_fifo_pixel()
-            || (matches!(self.backing, Mode3TransferBacking::FifoBacked)
-                && matches!(
-                    self.execution,
-                    Mode3TransferServiceExecution::ConsumeScxDiscard
-                        | Mode3TransferServiceExecution::AdvanceHiddenWithBgAndObjPop
-                ))
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) enum Mode3StartupSourceState {
-    EntryDelay { remaining: u8 },
-    Abstract { remaining: u8 },
-    FifoBacked,
 }
 
 pub(super) const fn register_affects_pixel(
@@ -857,20 +805,6 @@ impl BgFifo {
         self.entries.iter().map(|pixel| pixel.cached)
     }
 
-    #[cfg(test)]
-    pub(super) fn cached_len(&self) -> usize {
-        self.entries.len()
-    }
-
-    pub(super) fn cached_front(&self) -> Option<Option<BgFifoPixelCached>> {
-        self.entries.front().map(|pixel| pixel.cached)
-    }
-
-    #[cfg(test)]
-    pub(super) fn cached_slot(&self, index: usize) -> Option<Option<BgFifoPixelCached>> {
-        self.entries.get(index).map(|pixel| pixel.cached)
-    }
-
     pub(super) fn first_cached(&self) -> Option<BgFifoPixelCached> {
         self.entries.iter().find_map(|pixel| pixel.cached)
     }
@@ -905,7 +839,7 @@ impl BgFifo {
 
     #[cfg(test)]
     pub(super) fn pop_front(&mut self) -> Option<u8> {
-        self.pop_front_pixel().map(BgFifoPixel::color)
+        self.pop_front_pixel().map(|pixel| pixel.color)
     }
 
     pub(super) fn pop_front_pixel(&mut self) -> Option<BgFifoPixel> {
@@ -950,7 +884,6 @@ pub(super) struct CgbWindowActivationBackground {
     pub(super) push: BgPushState,
     pub(super) fill: BgFifoFillState,
     pub(super) fifo: BgFifo,
-    pub(super) startup_fifo_placeholders: u8,
 }
 
 /// A CGB-family window that `LCDC.5` cancelled before its first tile was read.
@@ -988,7 +921,7 @@ pub(super) struct FineScrollState {
     wrap_dots_done: u16,
     /// Whether the pipeline advanced on each of the last dots, newest in bit `0`. An object stalls the comparator too.
     recent_pipeline_dots: u8,
-    /// Pixel of the first tile that the pipeline dropped before the match, in case it has to go back. The placeholders cover all the dots that it runs ahead except the last one.
+    /// Pixel of the first tile that the pipeline dropped before the match, in case it has to go back. The junk pixels cover all the dots that it runs ahead except the last one.
     dropped_tile_pixel: Option<BgFifoPixel>,
 }
 
@@ -1033,8 +966,6 @@ pub(super) struct BgPipelineState {
     pub(super) push: BgPushState,
     pub(super) fill: BgFifoFillState,
     pub(super) fifo: BgFifo,
-    pub(super) startup_fetch_seam: BgStartupFetchSeamState,
-    pub(super) startup_fifo_placeholders: u8,
     pub(super) mode3_started: bool,
     pub(super) initial_scx_capture_pending: bool,
     pub(super) mode0_start_dot: u16,
@@ -1045,7 +976,9 @@ pub(super) struct BgPipelineState {
     pub(super) scx_discard_remaining: u8,
     #[serde(default)]
     pub(super) fine_scroll: FineScrollState,
-    pub(super) startup_source_state: Mode3StartupSourceState,
+    /// Dots left until the fetcher and the pixel output start together.
+    #[serde(default)]
+    pub(super) startup_delay_dots: u8,
     pub(super) startup_pre_visible_transfer_dots_remaining: u8,
     pub(super) transfer_phase: Mode3TransferPhase,
     pub(super) current_transfer_x: u8,
@@ -1077,190 +1010,28 @@ pub(super) struct BgPipelineState {
     pub(super) window_start_count_this_line: u8,
     pub(super) wx166_armed_this_line: bool,
     #[serde(default)]
-    pub(super) bg_fetch_timeline: BgFetchTimeline,
+    pub(super) tile_data_latches: BgTileDataLatches,
+    /// `WX` matches again on this dot under the active window, which makes the CGB family lose the VRAM read of the window tile.
+    #[serde(default)]
+    pub(super) window_read_lost: bool,
 }
 
 impl BgPipelineState {
     pub(super) fn dynamic_payload_bytes(&self) -> usize {
-        self.fifo
-            .dynamic_payload_bytes()
-            .saturating_add(self.bg_fetch_timeline.dynamic_payload_bytes())
-    }
-}
-
-/// Register values left by a CPU write, and the line dot that committed it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct BgFetchRegisters {
-    pub(super) line_dot: u16,
-    pub(super) lcdc: u8,
-    pub(super) scy: u8,
-    pub(super) scx: u8,
-}
-
-impl BgFetchRegisters {
-    /// Whether both register sets fetch the same background tiles.
-    fn fetches_background_like(self, other: Self) -> bool {
-        const FETCH_LCDC_BITS: u8 =
-            LCDC_BG_TILE_MAP_BIT | LCDC_BG_WINDOW_TILE_DATA_BIT | LCDC_WINDOW_TILE_MAP_BIT;
-        (self.lcdc ^ other.lcdc) & FETCH_LCDC_BITS == 0
-            && (self.scy, self.scx) == (other.scy, other.scx)
-    }
-
-    pub(super) const fn window_enabled(self) -> bool {
-        self.lcdc & LCDC_WINDOW_ENABLE_BIT != 0
+        self.fifo.dynamic_payload_bytes()
     }
 }
 
 /// Dots from the start of a BG/window slice fetch to the end of its last read.
 pub(super) const BG_SLICE_FETCH_DOTS: u16 = 6;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct ObjTileDataRead {
-    pub(super) line_dot: u16,
-    pub(super) value: u8,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct BgFirstWindowSlice {
-    pub(super) fetch_x: u16,
-    pub(super) fetch_start_dot: u16,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct BgVisibleSlice {
-    pub(super) source: PpuBgFetcherSource,
-    pub(super) fetch_x: u16,
-    pub(super) window_tile_map_address: u16,
-    pub(super) fetch_start_dot: u16,
-    /// Pipeline position when the fetch started, or `None` for the first slice of the line, which reads the column of `SCX` alone.
-    pub(super) fetch_transfer_x: Option<u8>,
-    /// `None` while no register write could reach the slice, so the FIFO pixels are right as they are.
-    pub(super) decoded: Option<BgDecodedSlice>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct BgDecodedSlice {
-    #[serde(default)]
-    pub(super) tile_index: u8,
-    pub(super) attributes: Option<CgbBgTileAttributes>,
-    pub(super) tile_low: u8,
-    pub(super) tile_high: u8,
-}
-
-impl BgDecodedSlice {
-    pub(super) fn pixel_value(self, pixel_index: u8) -> u8 {
-        bg_tile_pixel_value_with_cgb_attrs(
-            self.tile_low,
-            self.tile_high,
-            pixel_index,
-            self.attributes.unwrap_or_default(),
-        )
-    }
-}
-
-/// Bytes that a lost VRAM read leaves in the fetcher.
+/// Tile-data bytes that stay on the VRAM bus between reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct BgFetchLatches {
-    pub(super) tile_index: u8,
-    pub(super) attributes: Option<CgbBgTileAttributes>,
-    pub(super) tile_high: u8,
-}
-
-/// Rebuilds the dot of each BG/window VRAM read from the pixels that leave the pipeline.
-///
-/// The fetch of a slice starts when the previous slice reaches the head of the pipeline and takes six consecutive dots, even if an object fetch stalls the pixels meanwhile. A slice is decoded when its first visible pixel is output, after its last read, so the register history of the line is enough to know what each read saw. The exception is a DMG write that lands right after the first window pixel but reached the fetcher before it: it decodes the slice again.
-#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct BgFetchTimeline {
-    pub(super) register_writes: Vec<BgFetchRegisters>,
-    /// Whether a write on this line changed what a background slice reads. An `LCDC.5` write alone only reaches window slices.
-    #[serde(default)]
-    pub(super) background_reads_changed: bool,
-    pub(super) obj_tile_data_reads: Vec<ObjTileDataRead>,
-    /// Dots on which `WX` matched again under the active window. The CGB family loses the VRAM read that starts on such a dot.
-    #[serde(default)]
-    pub(super) window_rematch_dots: Vec<u16>,
-    /// What the fetcher latches held after the last slice.
-    #[serde(default)]
-    pub(super) previous_tile: BgFetchLatches,
-    /// Last tile-data byte read through unsigned addressing, by either the BG/window or the object fetcher.
-    pub(super) tile_data_latch: u8,
-    /// A line fetches its first BG slice, the one that holds the first visible pixel, at this dot. Object stalls come later than its reads.
-    #[serde(default)]
-    pub(super) first_slice_start_dot: u16,
-    pub(super) current_slice_start_dot: u16,
-    /// Pipeline position when the current slice starts its fetch. The tile-map column follows from this position plus the live `SCX`, not from the slice number.
-    pub(super) current_slice_transfer_x: u8,
-    pub(super) last_visible_pixel_dot: u16,
-    pub(super) first_window_slice: Option<BgFirstWindowSlice>,
-    pub(super) visible_slice: Option<BgVisibleSlice>,
-    pub(super) visible_slice_redecode_pending: bool,
-}
-
-impl BgFetchTimeline {
-    fn dynamic_payload_bytes(&self) -> usize {
-        std::mem::size_of_val(self.register_writes.as_slice())
-            .saturating_add(std::mem::size_of_val(self.obj_tile_data_reads.as_slice()))
-            .saturating_add(std::mem::size_of_val(self.window_rematch_dots.as_slice()))
-    }
-
-    pub(super) fn start_line(&mut self, registers: BgFetchRegisters) {
-        self.latch_obj_tile_data_reads_before(u16::MAX);
-        self.register_writes.clear();
-        self.register_writes.push(registers);
-        self.window_rematch_dots.clear();
-        self.background_reads_changed = false;
-        self.first_slice_start_dot = FIRST_SLICE_FETCH_START_DOT;
-        self.current_slice_start_dot = 0;
-        self.current_slice_transfer_x = 0;
-        self.last_visible_pixel_dot = 0;
-        self.first_window_slice = None;
-        self.visible_slice = None;
-        self.visible_slice_redecode_pending = false;
-    }
-
-    /// Whether a write that followed the values of the line start can change a slice of `source`.
-    pub(super) fn has_register_writes(&self, source: PpuBgFetcherSource) -> bool {
-        match source {
-            PpuBgFetcherSource::Background => self.background_reads_changed,
-            PpuBgFetcherSource::Window => {
-                self.register_writes.len() > 1 || !self.window_rematch_dots.is_empty()
-            }
-        }
-    }
-
-    pub(super) fn record_write(&mut self, registers: BgFetchRegisters) {
-        if let Some(last) = self.register_writes.last() {
-            let changes_background = !last.fetches_background_like(registers);
-            if !changes_background && last.window_enabled() == registers.window_enabled() {
-                return;
-            }
-            self.background_reads_changed |= changes_background;
-        }
-        self.register_writes.push(registers);
-        self.visible_slice_redecode_pending |= self
-            .visible_slice
-            .is_some_and(|slice| registers.line_dot < slice.fetch_start_dot + BG_SLICE_FETCH_DOTS);
-    }
-
-    /// Returns the registers after the writes committed up to and including `line_dot`.
-    pub(super) fn registers_at(&self, line_dot: u16) -> BgFetchRegisters {
-        self.register_writes
-            .iter()
-            .rev()
-            .find(|write| write.line_dot <= line_dot)
-            .or(self.register_writes.first())
-            .copied()
-            .unwrap_or_default()
-    }
-
-    pub(super) fn latch_obj_tile_data_reads_before(&mut self, line_dot: u16) {
-        let count = self
-            .obj_tile_data_reads
-            .partition_point(|read| read.line_dot < line_dot);
-        if let Some(read) = self.obj_tile_data_reads.drain(..count).next_back() {
-            self.tile_data_latch = read.value;
-        }
-    }
+pub(super) struct BgTileDataLatches {
+    /// Last plane that the BG/window fetcher read. A lost read repeats it.
+    pub(super) plane: u8,
+    /// Last byte read through unsigned addressing, by either the BG/window or the object fetcher.
+    pub(super) unsigned_area: u8,
 }
 
 impl BgPipelineState {
@@ -1269,8 +1040,6 @@ impl BgPipelineState {
         self.push.reset();
         self.fill.reset();
         self.fifo.clear();
-        self.startup_fetch_seam = BgStartupFetchSeamState::Inactive;
-        self.startup_fifo_placeholders = 0;
         self.mode3_started = false;
         self.initial_scx_capture_pending = false;
         self.mode0_start_dot = MODE0_START_DOT;
@@ -1278,8 +1047,8 @@ impl BgPipelineState {
         self.initial_scx_discard = 0;
         self.scx_discard_remaining = 0;
         self.fine_scroll = FineScrollState::default();
-        self.startup_source_state = Mode3StartupSourceState::FifoBacked;
-        self.startup_pre_visible_transfer_dots_remaining = MODE3_ABSTRACT_PREVISIBLE_TRANSFER_DOTS;
+        self.startup_delay_dots = 0;
+        self.startup_pre_visible_transfer_dots_remaining = MODE3_PRE_VISIBLE_TRANSFER_DOTS;
         self.transfer_phase = Mode3TransferPhase::Priming;
         self.current_transfer_x = 0;
         self.visible_pixels_output = 0;
@@ -1295,6 +1064,7 @@ impl BgPipelineState {
         self.wx166_armed_this_line = false;
         self.window_pixel_insertion_disabled_this_line = false;
         self.window_activation_transfer_x = None;
+        self.window_read_lost = false;
     }
 
     pub(super) fn start_line(&mut self, _scx: u8) {
@@ -1306,12 +1076,10 @@ impl BgPipelineState {
         self.scx_discard_remaining = 0;
         self.fine_scroll = FineScrollState::default();
         self.fifo.clear();
-        self.startup_fetch_seam = BgStartupFetchSeamState::AlignmentSeedPending;
-        self.startup_fifo_placeholders = MODE3_ABSTRACT_SOURCE_WINDOW_DOTS;
-        self.startup_source_state = Mode3StartupSourceState::EntryDelay {
-            remaining: MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT as u8,
-        };
-        self.startup_pre_visible_transfer_dots_remaining = MODE3_ABSTRACT_PREVISIBLE_TRANSFER_DOTS;
+        // Hardware shifts out one tile of junk while it fetches the first one.
+        self.fifo.extend([0; BG_TILE_WIDTH as usize]);
+        self.startup_delay_dots = MODE3_PIPELINE_START_DOT as u8;
+        self.startup_pre_visible_transfer_dots_remaining = MODE3_PRE_VISIBLE_TRANSFER_DOTS;
         self.transfer_phase = Mode3TransferPhase::Priming;
         self.current_transfer_x = 0;
         self.obj_alignment_paid_tile = None;
@@ -1365,15 +1133,31 @@ impl BgPipelineState {
         self.fine_scroll.wrap_dots_done = wrap_dots_done;
         self.current_transfer_x = pre_visible as u8;
         self.startup_pre_visible_transfer_dots_remaining =
-            MODE3_ABSTRACT_PREVISIBLE_TRANSFER_DOTS.saturating_sub(self.current_transfer_x);
+            MODE3_PRE_VISIBLE_TRANSFER_DOTS.saturating_sub(self.current_transfer_x);
 
         let still_dropped = discarded as u8 + self.current_transfer_x;
         for _ in still_dropped..dropped {
             self.return_startup_pixel();
         }
         for _ in dropped..still_dropped {
-            let _ = self.consume_effective_fifo_pixel();
+            if self.drop_fifo_pixel().is_none() {
+                // The first tile is still waiting for the FIFO to empty.
+                self.push.leading_pixel_skip += 1;
+            }
         }
+    }
+
+    /// A wrap sends the pipeline back to the start of the line, so the tile fetched so far never reaches the screen and the first one is fetched again. The comparator runs behind the pipeline, so that fetch has already spent a dot.
+    pub(super) fn restart_first_tile_after_fine_scroll_wrap(&mut self) {
+        let dropped =
+            self.initial_scx_discard - self.scx_discard_remaining + self.current_transfer_x;
+        self.fine_scroll.dropped_tile_pixel = None;
+        self.fill.reset();
+        self.push.reset();
+        self.fifo.clear();
+        self.fifo.extend((dropped..BG_TILE_WIDTH).map(|_| 0));
+        self.fetcher.start_background();
+        self.fetcher.stage_dot = (FINE_SCROLL_COMPARE_DELAY_DOTS - 1) as u8;
     }
 
     fn return_startup_pixel(&mut self) {
@@ -1381,22 +1165,7 @@ impl BgPipelineState {
             self.fifo.push_front_pixel(pixel);
             return;
         }
-        self.startup_fifo_placeholders += 1;
-        self.startup_source_state = match self.startup_source_state {
-            Mode3StartupSourceState::Abstract { remaining } => Mode3StartupSourceState::Abstract {
-                remaining: remaining + 1,
-            },
-            Mode3StartupSourceState::FifoBacked => {
-                Mode3StartupSourceState::Abstract { remaining: 1 }
-            }
-            entry_delay @ Mode3StartupSourceState::EntryDelay { .. } => entry_delay,
-        };
-        // Once the first tile is queued, the placeholders in front of it are real FIFO entries.
-        if self.fill.pending {
-            self.fill.startup_dummy_pixels += 1;
-        } else if !self.fifo.is_empty() {
-            self.fifo.push_front(0);
-        }
+        self.fifo.push_front(0);
     }
 
     pub(super) fn prepare_window_line(&mut self) {
@@ -1415,53 +1184,10 @@ impl BgPipelineState {
         self.mode0_start_dot += 1;
     }
 
-    pub(super) fn consume_startup_transfer_entry_delay_dot(&mut self) -> bool {
-        if !self.mode3_started {
-            return false;
-        }
-
-        match self.startup_source_state {
-            Mode3StartupSourceState::EntryDelay { remaining } => {
-                debug_assert!(
-                    remaining > 0,
-                    "entry delay state must keep a positive countdown"
-                );
-                if remaining == 1 {
-                    self.startup_source_state = Mode3StartupSourceState::Abstract {
-                        remaining: MODE3_ABSTRACT_SOURCE_WINDOW_DOTS,
-                    };
-                } else {
-                    self.startup_source_state = Mode3StartupSourceState::EntryDelay {
-                        remaining: remaining - 1,
-                    };
-                }
-                true
-            }
-            Mode3StartupSourceState::Abstract { .. } | Mode3StartupSourceState::FifoBacked => false,
-        }
-    }
-
-    pub(super) fn consume_startup_source_window_dot(&mut self) {
-        if !self.mode3_started {
-            return;
-        }
-
-        match self.startup_source_state {
-            Mode3StartupSourceState::Abstract { remaining } => {
-                debug_assert!(
-                    remaining > 0,
-                    "abstract startup state must keep a positive countdown"
-                );
-                if remaining == 1 {
-                    self.startup_source_state = Mode3StartupSourceState::FifoBacked;
-                } else {
-                    self.startup_source_state = Mode3StartupSourceState::Abstract {
-                        remaining: remaining - 1,
-                    };
-                }
-            }
-            Mode3StartupSourceState::EntryDelay { .. } | Mode3StartupSourceState::FifoBacked => {}
-        }
+    pub(super) fn consume_startup_delay_dot(&mut self) -> bool {
+        let waiting = self.startup_delay_dots > 0;
+        self.startup_delay_dots = self.startup_delay_dots.saturating_sub(1);
+        waiting
     }
 
     pub(super) fn consume_startup_pre_visible_transfer_dot(&mut self) {
@@ -1470,49 +1196,17 @@ impl BgPipelineState {
         }
     }
 
-    pub(super) fn effective_fifo_is_empty(&self) -> bool {
-        self.startup_fifo_placeholders == 0 && self.fifo.is_empty()
-    }
-
-    pub(super) fn fifo_contains_real_pixels(&self) -> bool {
-        self.fifo.len() > self.startup_fifo_placeholders as usize
-    }
-
-    pub(super) fn consume_effective_fifo_pixel(&mut self) -> Option<u8> {
-        if self.startup_fifo_placeholders > 0 {
-            self.startup_fifo_placeholders -= 1;
-            self.pop_fifo_pixel().map(BgFifoPixel::color).or(Some(0))
-        } else {
-            self.pop_real_fifo_pixel()
-        }
-    }
-
-    pub(super) fn pop_real_fifo_pixel(&mut self) -> Option<u8> {
+    /// Drops one FIFO pixel left of the screen.
+    pub(super) fn drop_fifo_pixel(&mut self) -> Option<BgFifoPixel> {
         let pixel = self.pop_fifo_pixel()?;
         if !self.fine_scroll.matched && pixel.cached.is_some() {
             self.fine_scroll.dropped_tile_pixel = Some(pixel);
         }
-        Some(pixel.color())
+        Some(pixel)
     }
 
     pub(super) fn pop_fifo_pixel(&mut self) -> Option<BgFifoPixel> {
         self.fifo.pop_front_pixel()
-    }
-
-    pub(super) fn pop_visible_fifo_pixel(&mut self) -> Option<BgFifoPixel> {
-        if self.startup_fifo_placeholders == 1
-            && self.fifo.len() > self.startup_fifo_placeholders as usize
-            && matches!(self.fifo.cached_front(), Some(None))
-        {
-            self.startup_fifo_placeholders -= 1;
-            let _ = self.pop_fifo_pixel();
-        }
-
-        self.pop_fifo_pixel()
-    }
-
-    pub(super) fn push_dummy_fifo_pixels(&mut self, count: u8) {
-        self.fifo.extend(std::iter::repeat_n(0, count as usize));
     }
 
     #[cfg(test)]
@@ -1532,135 +1226,6 @@ impl BgPipelineState {
             ));
         }
     }
-
-    pub(super) fn peek_startup_background_fetch_origin(&self) -> BgCachedSliceOrigin {
-        match self.startup_fetch_seam {
-            BgStartupFetchSeamState::PostAlignment {
-                next_startup_continuation_slice,
-                startup_continuation_visible_tiles_remaining,
-                ..
-            } if startup_continuation_visible_tiles_remaining > 0 => {
-                BgCachedSliceOrigin::from_startup_continuation_slice(
-                    next_startup_continuation_slice,
-                )
-            }
-            BgStartupFetchSeamState::Inactive
-            | BgStartupFetchSeamState::AlignmentSeedPending
-            | BgStartupFetchSeamState::PostAlignment { .. } => BgCachedSliceOrigin::Ordinary,
-        }
-    }
-
-    pub(super) fn startup_alignment_seed_pending(&self) -> bool {
-        matches!(
-            self.startup_fetch_seam,
-            BgStartupFetchSeamState::AlignmentSeedPending
-        )
-    }
-
-    pub(super) fn startup_background_tilemap_uses_pipeline_snapshot(&self) -> bool {
-        match self.startup_fetch_seam {
-            BgStartupFetchSeamState::Inactive => false,
-            BgStartupFetchSeamState::AlignmentSeedPending => true,
-            BgStartupFetchSeamState::PostAlignment {
-                delayed_background_tilemap_tiles_remaining,
-                ..
-            } => delayed_background_tilemap_tiles_remaining > 0,
-        }
-    }
-
-    pub(super) fn startup_background_tiledata_uses_pipeline_snapshot(&self) -> bool {
-        match self.startup_fetch_seam {
-            BgStartupFetchSeamState::Inactive => false,
-            BgStartupFetchSeamState::AlignmentSeedPending => true,
-            BgStartupFetchSeamState::PostAlignment {
-                delayed_background_tileindex_read_tiles_remaining: _,
-                delayed_background_tiledata_tiles_remaining,
-                ..
-            } => delayed_background_tiledata_tiles_remaining > 0,
-        }
-    }
-
-    pub(super) fn startup_background_tileindex_reads_on_stage_one(&self) -> bool {
-        match self.startup_fetch_seam {
-            BgStartupFetchSeamState::Inactive | BgStartupFetchSeamState::AlignmentSeedPending => {
-                false
-            }
-            BgStartupFetchSeamState::PostAlignment {
-                delayed_background_tileindex_read_tiles_remaining,
-                ..
-            } => delayed_background_tileindex_read_tiles_remaining > 0,
-        }
-    }
-
-    pub(super) fn begin_post_alignment_followup(&mut self) {
-        self.startup_fetch_seam = BgStartupFetchSeamState::PostAlignment {
-            first_real_push_skips_entry_delay: true,
-            next_startup_continuation_slice: BgStartupContinuationSlice::VisibleTile2,
-            startup_continuation_visible_tiles_remaining: 2,
-            delayed_background_tileindex_read_tiles_remaining: 1,
-            delayed_background_tilemap_tiles_remaining: 0,
-            delayed_background_tiledata_tiles_remaining: 1,
-        };
-    }
-
-    pub(super) fn take_startup_first_real_push_skip_entry_delay(&mut self) -> bool {
-        let skip_entry_delay = match &mut self.startup_fetch_seam {
-            BgStartupFetchSeamState::PostAlignment {
-                first_real_push_skips_entry_delay,
-                ..
-            } => {
-                let skip = *first_real_push_skips_entry_delay;
-                *first_real_push_skips_entry_delay = false;
-                skip
-            }
-            BgStartupFetchSeamState::Inactive | BgStartupFetchSeamState::AlignmentSeedPending => {
-                false
-            }
-        };
-        self.maybe_finish_startup_fetch_seam();
-        skip_entry_delay
-    }
-
-    pub(super) fn advance_startup_background_fetch_tile(&mut self) {
-        if let BgStartupFetchSeamState::PostAlignment {
-            next_startup_continuation_slice,
-            startup_continuation_visible_tiles_remaining,
-            delayed_background_tileindex_read_tiles_remaining,
-            delayed_background_tilemap_tiles_remaining,
-            delayed_background_tiledata_tiles_remaining,
-            ..
-        } = &mut self.startup_fetch_seam
-        {
-            if *startup_continuation_visible_tiles_remaining > 0 {
-                *next_startup_continuation_slice = next_startup_continuation_slice.next();
-                *startup_continuation_visible_tiles_remaining -= 1;
-            }
-            if *delayed_background_tileindex_read_tiles_remaining > 0 {
-                *delayed_background_tileindex_read_tiles_remaining -= 1;
-            }
-            if *delayed_background_tilemap_tiles_remaining > 0 {
-                *delayed_background_tilemap_tiles_remaining -= 1;
-            }
-            if *delayed_background_tiledata_tiles_remaining > 0 {
-                *delayed_background_tiledata_tiles_remaining -= 1;
-            }
-        }
-        self.maybe_finish_startup_fetch_seam();
-    }
-
-    pub(super) fn maybe_finish_startup_fetch_seam(&mut self) {
-        if let BgStartupFetchSeamState::PostAlignment {
-            first_real_push_skips_entry_delay: false,
-            next_startup_continuation_slice: _,
-            startup_continuation_visible_tiles_remaining: 0,
-            delayed_background_tileindex_read_tiles_remaining: 0,
-            delayed_background_tilemap_tiles_remaining: 0,
-            delayed_background_tiledata_tiles_remaining: 0,
-        } = self.startup_fetch_seam
-        {
-            self.startup_fetch_seam = BgStartupFetchSeamState::Inactive;
-        }
-    }
 }
 
 impl Default for BgPipelineState {
@@ -1670,8 +1235,6 @@ impl Default for BgPipelineState {
             push: BgPushState::default(),
             fill: BgFifoFillState::default(),
             fifo: BgFifo::default(),
-            startup_fetch_seam: BgStartupFetchSeamState::Inactive,
-            startup_fifo_placeholders: 0,
             mode3_started: false,
             initial_scx_capture_pending: false,
             mode0_start_dot: MODE0_START_DOT,
@@ -1679,8 +1242,8 @@ impl Default for BgPipelineState {
             initial_scx_discard: 0,
             scx_discard_remaining: 0,
             fine_scroll: FineScrollState::default(),
-            startup_source_state: Mode3StartupSourceState::FifoBacked,
-            startup_pre_visible_transfer_dots_remaining: MODE3_ABSTRACT_PREVISIBLE_TRANSFER_DOTS,
+            startup_delay_dots: 0,
+            startup_pre_visible_transfer_dots_remaining: MODE3_PRE_VISIBLE_TRANSFER_DOTS,
             transfer_phase: Mode3TransferPhase::Priming,
             current_transfer_x: 0,
             visible_pixels_output: 0,
@@ -1696,40 +1259,8 @@ impl Default for BgPipelineState {
             wx166_armed_this_line: false,
             window_pixel_insertion_disabled_this_line: false,
             window_activation_transfer_x: None,
-            bg_fetch_timeline: BgFetchTimeline::default(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) enum BgStartupFetchSeamState {
-    #[default]
-    Inactive,
-    AlignmentSeedPending,
-    PostAlignment {
-        first_real_push_skips_entry_delay: bool,
-        next_startup_continuation_slice: BgStartupContinuationSlice,
-        startup_continuation_visible_tiles_remaining: u8,
-        delayed_background_tileindex_read_tiles_remaining: u8,
-        delayed_background_tilemap_tiles_remaining: u8,
-        delayed_background_tiledata_tiles_remaining: u8,
-    },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) enum BgStartupContinuationSlice {
-    #[default]
-    None,
-    VisibleTile2,
-    VisibleTile3,
-}
-
-impl BgStartupContinuationSlice {
-    pub(super) const fn next(self) -> Self {
-        match self {
-            Self::None => Self::None,
-            Self::VisibleTile2 => Self::VisibleTile3,
-            Self::VisibleTile3 => Self::None,
+            tile_data_latches: BgTileDataLatches::default(),
+            window_read_lost: false,
         }
     }
 }
@@ -1739,26 +1270,27 @@ pub(super) struct BgFetcherState {
     pub(super) source: PpuBgFetcherSource,
     pub(super) stage: PpuBgFetcherStage,
     pub(super) stage_dot: u8,
-    pub(super) cached_origin: BgCachedSliceOrigin,
     /// Line dot in which the current tile-index read became possible.
     pub(super) tile_index_ready_line_dot: u16,
     pub(super) window_tile_waiting_dots: u16,
-    pub(super) fetch_x: u16,
-    pub(super) next_fetch_pixel: u16,
-    pub(super) post_alignment_fetch_restart_delay_dots: u8,
+    /// What the background tile-index read adds to `SCX` to get its tile-map column.
+    #[serde(default)]
+    pub(super) background_column_offset: u8,
     pub(super) window_tilemap_x: u8,
-    pub(super) bg_resume_fetch_pixel: u16,
-    pub(super) rewind_bg_resume_after_first_tile_index_dot: bool,
     pub(super) first_window_tile_after_activation: bool,
     pub(super) first_window_tile_leading_pixel_skip: u8,
     pub(super) tile_map_address: u16,
     pub(super) tile_data_address: u16,
-    pub(super) tile_low_address: u16,
-    pub(super) tile_high_address: u16,
     pub(super) tile_index: u8,
     pub(super) cgb_bg_attrs: Option<CgbBgTileAttributes>,
+    /// Row of the layer that the tile-index read used.
+    #[serde(default)]
+    pub(super) row: u8,
     pub(super) tile_low: u8,
     pub(super) tile_high: u8,
+    /// The high plane was read while an object fetch already held the fetcher.
+    #[serde(default)]
+    pub(super) tile_high_read: bool,
 }
 
 impl BgFetcherState {
@@ -1767,82 +1299,36 @@ impl BgFetcherState {
     }
 
     pub(super) fn start_background(&mut self) {
-        self.source = PpuBgFetcherSource::Background;
-        self.start_common(0);
+        self.restart(PpuBgFetcherSource::Background, PpuBgFetcherStage::TileIndex);
+        self.background_column_offset = 0;
     }
 
-    pub(super) fn start_window(&mut self, bg_resume_fetch_pixel: u16) {
-        self.start_window_with_pixel_offset(bg_resume_fetch_pixel, 0);
-    }
-
-    pub(super) fn start_window_with_pixel_offset(
-        &mut self,
-        bg_resume_fetch_pixel: u16,
-        window_pixel_offset: u16,
-    ) {
-        let tile_width = u16::from(BG_TILE_WIDTH);
-        let aligned_fetch_x = (window_pixel_offset / tile_width) * tile_width;
-        self.source = PpuBgFetcherSource::Window;
-        self.stage = PpuBgFetcherStage::WindowActivating;
-        self.stage_dot = 0;
-        self.cached_origin = BgCachedSliceOrigin::Ordinary;
-        self.window_tile_waiting_dots = 0;
-        self.fetch_x = aligned_fetch_x;
-        self.next_fetch_pixel = aligned_fetch_x;
-        self.post_alignment_fetch_restart_delay_dots = 0;
-        self.window_tilemap_x = (window_pixel_offset / tile_width) as u8;
-        self.bg_resume_fetch_pixel = bg_resume_fetch_pixel;
-        self.rewind_bg_resume_after_first_tile_index_dot = true;
+    /// `background_column_offset` is the one of the background tile that the fetcher resumes at if `LCDC.5` cancels the window.
+    pub(super) fn start_window(&mut self, background_column_offset: u8) {
+        self.restart(
+            PpuBgFetcherSource::Window,
+            PpuBgFetcherStage::WindowActivating,
+        );
+        self.background_column_offset = background_column_offset;
         self.first_window_tile_after_activation = true;
-        self.first_window_tile_leading_pixel_skip = (window_pixel_offset % tile_width) as u8;
-        self.tile_map_address = 0;
-        self.tile_data_address = 0;
-        self.tile_low_address = 0;
-        self.tile_high_address = 0;
-        self.tile_index = 0;
-        self.cgb_bg_attrs = None;
-        self.tile_low = 0;
-        self.tile_high = 0;
     }
 
-    pub(super) fn start_common(&mut self, bg_resume_fetch_pixel: u16) {
-        self.stage = PpuBgFetcherStage::TileIndex;
-        self.stage_dot = 0;
-        self.cached_origin = BgCachedSliceOrigin::Ordinary;
-        self.window_tile_waiting_dots = 0;
-        self.fetch_x = 0;
-        self.next_fetch_pixel = 0;
-        self.post_alignment_fetch_restart_delay_dots = 0;
-        self.window_tilemap_x = 0;
-        self.bg_resume_fetch_pixel = bg_resume_fetch_pixel;
-        self.rewind_bg_resume_after_first_tile_index_dot = false;
-        self.first_window_tile_after_activation = false;
-        self.first_window_tile_leading_pixel_skip = 0;
-        self.tile_map_address = 0;
-        self.tile_data_address = 0;
-        self.tile_low_address = 0;
-        self.tile_high_address = 0;
-        self.tile_index = 0;
-        self.cgb_bg_attrs = None;
-        self.tile_low = 0;
-        self.tile_high = 0;
+    /// The tile index, the attributes and the plane bytes stay in their latches, because a lost read repeats them.
+    fn restart(&mut self, source: PpuBgFetcherSource, stage: PpuBgFetcherStage) {
+        *self = Self {
+            source,
+            stage,
+            tile_index: self.tile_index,
+            cgb_bg_attrs: self.cgb_bg_attrs,
+            ..Self::default()
+        };
     }
 
     pub(super) fn abort_window_to_background(&mut self) {
-        if self.source != PpuBgFetcherSource::Window {
-            return;
-        }
-
         self.source = PpuBgFetcherSource::Background;
-        self.cached_origin = BgCachedSliceOrigin::Ordinary;
         self.window_tile_waiting_dots = 0;
-        self.fetch_x = self.bg_resume_fetch_pixel;
-        self.next_fetch_pixel = self.bg_resume_fetch_pixel;
-        self.post_alignment_fetch_restart_delay_dots = 0;
-        self.window_tilemap_x = 0;
         self.first_window_tile_after_activation = false;
         self.first_window_tile_leading_pixel_skip = 0;
-        self.cgb_bg_attrs = None;
     }
 }
 
@@ -1853,7 +1339,6 @@ pub(super) struct BgPushState {
     pub(super) entry_delay_remaining: u8,
     pub(super) just_activated_window_tile: bool,
     pub(super) leading_pixel_skip: u8,
-    pub(super) next_fetch_pixel: u16,
     pub(super) cached: BgCachedSlice,
 }
 
@@ -1876,23 +1361,7 @@ impl BgPushState {
         } else {
             1
         };
-        self.next_fetch_pixel = fetcher.fetch_x.wrapping_add(BG_TILE_WIDTH as u16);
         self.cached = BgCachedSlice::from_fetcher(fetcher);
-    }
-
-    pub(super) fn queue_startup_alignment_seed_from_fetcher(&mut self, fetcher: BgFetcherState) {
-        self.pending = true;
-        self.disposition = BgPushDisposition::Ready;
-        self.just_activated_window_tile = fetcher.first_window_tile_after_activation;
-        self.leading_pixel_skip = if self.just_activated_window_tile {
-            fetcher.first_window_tile_leading_pixel_skip
-        } else {
-            0
-        };
-        self.entry_delay_remaining = 0;
-        self.next_fetch_pixel = fetcher.fetch_x.wrapping_add(BG_TILE_WIDTH as u16);
-        self.cached = BgCachedSlice::from_fetcher(fetcher)
-            .with_origin(BgCachedSliceOrigin::StartupAlignmentSeed);
     }
 
     pub(super) fn interrupt_for_object_fetch(&mut self) {
@@ -1913,7 +1382,6 @@ impl BgPushState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct BgFifoFillState {
     pub(super) pending: bool,
-    pub(super) startup_dummy_pixels: u8,
     pub(super) leading_pixel_skip: u8,
     pub(super) includes_real_tile_pixels: bool,
     pub(super) cached: BgCachedSlice,
@@ -1930,52 +1398,17 @@ impl BgFifoFillState {
 
     pub(super) fn queue_from_push(&mut self, push: BgPushState) {
         self.pending = true;
-        self.startup_dummy_pixels = 0;
         self.leading_pixel_skip = push.leading_pixel_skip;
         self.includes_real_tile_pixels = true;
         self.cached = push.cached;
-    }
-
-    pub(super) fn queue_startup_alignment_from_push(
-        &mut self,
-        push: BgPushState,
-        startup_dummy_pixels: u8,
-    ) {
-        self.pending = true;
-        self.startup_dummy_pixels = startup_dummy_pixels;
-        self.leading_pixel_skip = push.leading_pixel_skip;
-        self.includes_real_tile_pixels = true;
-        self.cached = push.cached.with_origin(push.cached.queued_fill_origin());
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) enum BgCachedSliceOrigin {
-    #[default]
-    Ordinary,
-    StartupAlignmentSeed,
-    StartupAlignmentFill,
-    StartupContinuation(BgStartupContinuationSlice),
-}
-
-impl BgCachedSliceOrigin {
-    pub(super) const fn from_startup_continuation_slice(slice: BgStartupContinuationSlice) -> Self {
-        match slice {
-            BgStartupContinuationSlice::None => Self::Ordinary,
-            slice => Self::StartupContinuation(slice),
-        }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct BgCachedSlice {
     pub(super) source: PpuBgFetcherSource,
-    pub(super) origin: BgCachedSliceOrigin,
-    pub(super) fetch_x: u16,
     pub(super) tile_map_address: u16,
     pub(super) tile_data_address: u16,
-    pub(super) tile_low_address: u16,
-    pub(super) tile_high_address: u16,
     pub(super) tile_index: u8,
     pub(super) cgb_bg_attrs: Option<CgbBgTileAttributes>,
     pub(super) tile_low: u8,
@@ -1983,37 +1416,16 @@ pub(super) struct BgCachedSlice {
 }
 
 impl BgCachedSlice {
-    pub(super) const fn latches(self) -> BgFetchLatches {
-        BgFetchLatches {
-            tile_index: self.tile_index,
-            attributes: self.cgb_bg_attrs,
-            tile_high: self.tile_high,
-        }
-    }
-
     pub(super) fn from_fetcher(fetcher: BgFetcherState) -> Self {
         Self {
             source: fetcher.source,
-            origin: fetcher.cached_origin,
-            fetch_x: fetcher.fetch_x,
             tile_map_address: fetcher.tile_map_address,
             tile_data_address: fetcher.tile_data_address,
-            tile_low_address: fetcher.tile_low_address,
-            tile_high_address: fetcher.tile_high_address,
             tile_index: fetcher.tile_index,
             cgb_bg_attrs: fetcher.cgb_bg_attrs,
             tile_low: fetcher.tile_low,
             tile_high: fetcher.tile_high,
         }
-    }
-
-    pub(super) fn with_origin(mut self, origin: BgCachedSliceOrigin) -> Self {
-        self.origin = origin;
-        self
-    }
-
-    pub(super) const fn is_startup_alignment_seed(self) -> bool {
-        matches!(self.origin, BgCachedSliceOrigin::StartupAlignmentSeed)
     }
 
     pub(super) const fn cgb_bg_attrs_or_default(self) -> CgbBgTileAttributes {
@@ -2030,13 +1442,6 @@ impl BgCachedSlice {
             pixel_index,
             self.cgb_bg_attrs_or_default(),
         )
-    }
-
-    pub(super) const fn queued_fill_origin(self) -> BgCachedSliceOrigin {
-        match self.origin {
-            BgCachedSliceOrigin::StartupAlignmentSeed => BgCachedSliceOrigin::StartupAlignmentFill,
-            origin => origin,
-        }
     }
 }
 
@@ -2064,10 +1469,6 @@ pub(super) struct BgFifoPixel {
 impl BgFifoPixel {
     pub(super) const fn new(color: u8, cached: Option<BgFifoPixelCached>) -> Self {
         Self { color, cached }
-    }
-
-    pub(super) const fn color(self) -> u8 {
-        self.color
     }
 
     pub(super) const fn cgb_bg_attrs(self) -> Option<CgbBgTileAttributes> {
@@ -2166,6 +1567,7 @@ impl AnnouncedPpuWrite {
         match PpuRegister::from_address(write.address) {
             Some(
                 register @ (PpuRegister::Lcdc
+                | PpuRegister::Scy
                 | PpuRegister::Scx
                 | PpuRegister::Wy
                 | PpuRegister::Wx),
