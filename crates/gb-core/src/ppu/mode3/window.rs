@@ -33,7 +33,7 @@ impl Ppu {
         }
 
         self.maybe_disable_dmg_window_pixel_insertion_for_line();
-        self.maybe_record_dmg_window_reenable_resume();
+        self.maybe_record_cgb_dmg_window_reenable_resume();
 
         let cgb_dmg_software_contract =
             self.console_model.is_cgb_family() && self.operating_mode.uses_dmg_software_contract();
@@ -256,19 +256,17 @@ impl Ppu {
         front
     }
 
-    fn maybe_record_dmg_window_reenable_resume(&mut self) {
+    /// The CGB-C/D hardware capture for `m3_lcdc_win_en_change_multiple_wx` shows that only a sparse set of same-line `LCDC.5` aborts leaves a later re-enable segment behind.
+    const fn cgb_dmg_window_reenable_leaves_a_segment(wx: u8) -> bool {
+        matches!(wx, 21..=23 | 28..=31 | 33 | 36 | 37)
+    }
+
+    /// The segment does not count as a second window start; it is a bounded repaint over pixels that were already emitted.
+    fn maybe_record_cgb_dmg_window_reenable_resume(&mut self) {
         let visible_wx = self.mode3_register_latches().visible().wx;
-        let cgb_dmg_software_contract =
-            self.console_model.is_cgb_family() && self.operating_mode.uses_dmg_software_contract();
-        let supported_wx = if self.console_model.is_dmg_family() {
-            matches!(visible_wx, 28 | 29 | 35)
-        } else if cgb_dmg_software_contract {
-            // The CGB-C/D hardware capture for `m3_lcdc_win_en_change_multiple_wx` shows that only a sparse set of same-line LCDC.5 aborts leave a later re-enable segment behind. The segment does not count as a second window start; it is a bounded repaint over pixels that were already emitted.
-            matches!(visible_wx, 21 | 22 | 23 | 28 | 29 | 30 | 31 | 33 | 36 | 37)
-        } else {
-            false
-        };
-        if !supported_wx
+        if !self.console_model.is_cgb_family()
+            || !self.operating_mode.uses_dmg_software_contract()
+            || !Self::cgb_dmg_window_reenable_leaves_a_segment(visible_wx)
             || self
                 .runtime
                 .bg_pipeline_state
@@ -301,31 +299,26 @@ impl Ppu {
         ));
     }
 
-    pub(super) fn maybe_arm_dmg_late_window_enable_override_after_transfer_dot(
-        &mut self,
-        _transfer_dot: Mode3TransferDot,
-    ) {
-        if self.console_model.is_cgb_family()
-            && self.operating_mode.uses_dmg_software_contract()
-            && self.maybe_arm_cgb_dmg_late_window_enable_override_after_transfer_dot()
-        {
-            return;
-        }
-
+    pub(super) fn maybe_arm_cgb_dmg_window_reenable_repaint(&mut self) {
         let visible_wx = self.mode3_register_latches().visible().wx;
-        if !self.console_model.is_dmg_family()
+        if !self.console_model.is_cgb_family()
+            || !self.operating_mode.uses_dmg_software_contract()
             || !self.runtime.bg_pipeline_state.window_wy_latch
             || !self
                 .mode3_register_latches()
                 .lcdc_bit_changed(LCDC_WINDOW_ENABLE_BIT)
             || !self.mode3_register_latches().visible().window_enabled()
             || !self.mode3_register_latches().visible().bg_enabled()
-            || visible_wx < 15
         {
             return;
         }
 
         let visible_output = self.runtime.bg_pipeline_state.visible_pixels_output;
+        if self.maybe_arm_cgb_dmg_lcdc5_fixed_panel_repaint(visible_wx, visible_output)
+            || !Self::cgb_dmg_window_reenable_leaves_a_segment(visible_wx)
+        {
+            return;
+        }
         if let Some(pending_resume) = self
             .runtime
             .bg_pipeline_state
@@ -333,127 +326,12 @@ impl Ppu {
             .pending_window_reenable_resume
             .take()
         {
-            let segment_pixels = match visible_wx {
-                28 | 29 => 8,
-                35 => 8,
-                _ => 0,
-            };
-            let end_x = pending_resume.onset_x.saturating_add(segment_pixels);
             self.arm_dmg_late_window_enable_override(
                 pending_resume.onset_x,
-                end_x,
+                pending_resume.onset_x.saturating_add(BG_TILE_WIDTH),
                 pending_resume.window_origin_x,
             );
-            return;
         }
-
-        if self.count_emitted_window_pixels_this_line() != 0 {
-            return;
-        }
-
-        let Some(window_origin_x) = self.visible_window_origin_x() else {
-            return;
-        };
-
-        if (13..=14).contains(&visible_output) && matches!(visible_wx, 15..=21) {
-            if window_origin_x == 8 {
-                self.repaint_current_scanline_background_dot(8, 0);
-                return;
-            }
-
-            let onset_x = window_origin_x.max(10);
-            self.arm_dmg_late_window_enable_override(
-                onset_x,
-                onset_x.saturating_add(Self::DMG_LATE_WINDOW_ENABLE_SEGMENT_PIXELS),
-                window_origin_x,
-            );
-            return;
-        }
-
-        if (33..=34).contains(&visible_output) && visible_wx == 39 {
-            self.repaint_current_scanline_background_dot(32, 0);
-            return;
-        }
-
-        if (41..=42).contains(&visible_output) && matches!(visible_wx, 44..=49) {
-            let onset_x = window_origin_x.max(38);
-            self.arm_dmg_late_window_enable_override(onset_x, SCREEN_WIDTH as u8, window_origin_x);
-        }
-    }
-
-    fn maybe_arm_cgb_dmg_late_window_enable_override_after_transfer_dot(&mut self) -> bool {
-        let visible_wx = self.mode3_register_latches().visible().wx;
-        if !self.runtime.bg_pipeline_state.window_wy_latch
-            || !self
-                .mode3_register_latches()
-                .lcdc_bit_changed(LCDC_WINDOW_ENABLE_BIT)
-            || !self.mode3_register_latches().visible().window_enabled()
-            || !self.mode3_register_latches().visible().bg_enabled()
-        {
-            return false;
-        }
-
-        let visible_output = self.runtime.bg_pipeline_state.visible_pixels_output;
-        if self.maybe_arm_cgb_dmg_lcdc5_fixed_panel_repaint(visible_wx, visible_output) {
-            return true;
-        }
-        if self
-            .runtime
-            .bg_pipeline_state
-            .dmg_window_restart
-            .pending_window_reenable_resume
-            .is_some()
-        {
-            let segment_pixels = match visible_wx {
-                21 | 22 | 23 | 28 | 29 | 30 | 31 | 33 | 36 | 37 => 8,
-                _ => 0,
-            };
-            if segment_pixels == 0 {
-                return false;
-            }
-            let pending_resume = self
-                .runtime
-                .bg_pipeline_state
-                .dmg_window_restart
-                .pending_window_reenable_resume
-                .take()
-                .expect("pending resume checked above");
-            self.arm_dmg_late_window_enable_override(
-                pending_resume.onset_x,
-                pending_resume.onset_x.saturating_add(segment_pixels),
-                pending_resume.window_origin_x,
-            );
-            return true;
-        }
-
-        if self.count_emitted_window_pixels_this_line() != 0 {
-            return false;
-        }
-
-        let Some(window_origin_x) = self.visible_window_origin_x() else {
-            return false;
-        };
-
-        // These CGB-family DMG-software windows are observed as direct late-enable repaints, not fetcher restarts, on the experimental CGB-C/D oracle. Keeping them in the repaint path preserves the global window line counter used by later rows.
-        if (13..=14).contains(&visible_output) && matches!(visible_wx, 19..=23) {
-            self.arm_dmg_late_window_enable_override(
-                window_origin_x,
-                window_origin_x.saturating_add(24),
-                window_origin_x,
-            );
-            return true;
-        }
-
-        if (41..=42).contains(&visible_output) && matches!(visible_wx, 47..=49) {
-            self.arm_dmg_late_window_enable_override(
-                window_origin_x,
-                SCREEN_WIDTH as u8,
-                window_origin_x,
-            );
-            return true;
-        }
-
-        false
     }
 
     fn maybe_arm_cgb_dmg_lcdc5_fixed_panel_repaint(

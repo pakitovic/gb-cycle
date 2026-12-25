@@ -1,7 +1,6 @@
 use super::*;
 
 impl Ppu {
-    pub(super) const DMG_LATE_WINDOW_ENABLE_SEGMENT_PIXELS: u8 = 24;
     pub(super) const DMG_VISIBLE_WINDOW_ORIGIN_WX: u8 = 7;
     pub(super) const DMG_LOW_WX_CANCEL_ONLY_PREVIOUS_WX_MIN: u8 = 6;
     pub(super) const DMG_ONE_HIDDEN_PREFIX_SKIP: u8 = 1;
@@ -135,10 +134,6 @@ impl Ppu {
                 }
                 if dmg_family {
                     self.maybe_apply_pending_dmg_previsible_wx_onset_glitch_repaint(vram);
-                    self.apply_dmg_late_window_enable_override_repaint_up_to(
-                        usize::from(self.runtime.bg_pipeline_state.visible_pixels_output),
-                        vram,
-                    );
                 }
             },
         );
