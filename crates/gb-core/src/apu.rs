@@ -162,9 +162,6 @@ pub enum ApuCh4Nr43LfsrAction {
     PlainStep,
     ForcedShortStep,
     ForcedShortStepThenLowShiftCorruption,
-    StepThenAndPrevious,
-    StepThenSetFeedbackBits,
-    SetFeedbackBits,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

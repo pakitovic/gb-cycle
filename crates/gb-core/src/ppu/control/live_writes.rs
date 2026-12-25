@@ -55,17 +55,20 @@ impl Ppu {
 
         let previous_obj_enabled = write_context.previous_lcdc() & LCDC_OBJ_ENABLE_BIT != 0;
         let obj_enabled = write_context.current_lcdc() & LCDC_OBJ_ENABLE_BIT != 0;
+        if self.console_model.is_cgb_family() {
+            if previous_obj_enabled && !obj_enabled {
+                let affected =
+                    self.visible_pixels_output_within_dots(CGB_LCDC_OBJ_ENABLE_LEAD_DOTS);
+                self.repaint_dmg_lcdc1_panel_range(affected.start as u8, affected.end as u8);
+            }
+            return;
+        }
+
         if previous_obj_enabled && !obj_enabled {
             let visible_pixels_output = self.runtime.bg_pipeline_state.visible_pixels_output;
-            let onset_visible_x =
-                self.dmg_single_selected_sprite_phase_policy()
-                    .and_then(|policy| {
-                        if self.console_model.is_cgb_family() {
-                            policy.cgb_dmg_software_lcdc1_disable_onset_visible_x()
-                        } else {
-                            policy.observed_lcdc1_disable_onset_visible_x()
-                        }
-                    });
+            let onset_visible_x = self
+                .dmg_single_selected_sprite_phase_policy()
+                .and_then(PpuMode3SingleSpritePhasePolicy::observed_lcdc1_disable_onset_visible_x);
 
             if let Some(onset_visible_x) = onset_visible_x {
                 let (override_enabled, hold_pixels) = if onset_visible_x <= visible_pixels_output {
