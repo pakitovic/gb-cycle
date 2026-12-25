@@ -31,7 +31,6 @@ pub(super) fn trace_channel4_live_nr43_write(
     noise: &mut Channel4NoiseSignalState,
     nr43_live_write: &mut Channel4Nr43LiveWriteState,
 ) -> ApuCh4Nr43LiveWriteTrace {
-    seed_channel4_noise_counter_phase_if_uninitialized(old_nr43, noise, nr43_live_write);
     Channel4Nr43LiveWriteResolver::new(
         profile,
         runtime_active,
@@ -77,13 +76,6 @@ pub(super) fn step_channel4_lfsr(noise: &mut Channel4NoiseSignalState) {
         noise.lfsr_state = (noise.lfsr_state & !(1 << NOISE_LFSR_SHORT_WIDTH_FEEDBACK_BIT))
             | (feedback_bit << NOISE_LFSR_SHORT_WIDTH_FEEDBACK_BIT);
     }
-}
-
-fn seed_channel4_noise_counter_phase_if_uninitialized(
-    _old_nr43: u8,
-    _noise: &Channel4NoiseSignalState,
-    _nr43_live_write: &mut Channel4Nr43LiveWriteState,
-) {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -483,18 +475,6 @@ impl<'a> Channel4Nr43LiveWriteResolver<'a> {
                 step_channel4_lfsr(self.noise);
                 apply_channel4_feedback_bit_corruption(self.noise);
             }
-            ApuCh4Nr43LfsrAction::StepThenAndPrevious => {
-                let previous_lfsr = self.noise.lfsr_state;
-                step_channel4_lfsr(self.noise);
-                self.noise.lfsr_state &= previous_lfsr | 1;
-            }
-            ApuCh4Nr43LfsrAction::StepThenSetFeedbackBits => {
-                step_channel4_lfsr(self.noise);
-                set_channel4_feedback_bits(self.noise);
-            }
-            ApuCh4Nr43LfsrAction::SetFeedbackBits => {
-                set_channel4_feedback_bits(self.noise);
-            }
         }
     }
 }
@@ -587,59 +567,9 @@ fn apply_channel4_feedback_bit_corruption(noise: &mut Channel4NoiseSignalState) 
     noise.lfsr_state |= (noise.lfsr_state & previous_feedback_mask) << 1;
 }
 
-fn set_channel4_feedback_bits(noise: &mut Channel4NoiseSignalState) {
-    let feedback_mask = if noise.short_width_mode {
-        0x4040
-    } else {
-        0x4000
-    };
-    noise.lfsr_state |= feedback_mask;
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn resolver_with_lfsr(
-        lfsr_state: u16,
-        short_width_mode: bool,
-    ) -> Channel4Nr43LiveWriteResolver<'static> {
-        let noise = Box::leak(Box::new(Channel4NoiseSignalState {
-            clock_shift: 0,
-            short_width_mode,
-            clock_divider_code: 0,
-            period_timer: 0,
-            lfsr_state,
-        }));
-        let live = Box::leak(Box::new(Channel4Nr43LiveWriteState::default()));
-        Channel4Nr43LiveWriteResolver::new(
-            Channel4Nr43LiveWriteProfile::DmgPreCgbD,
-            false,
-            0,
-            0,
-            noise,
-            live,
-        )
-    }
-
-    #[test]
-    fn richer_lfsr_actions_cover_feedback_bit_variants() {
-        let mut set_feedback = resolver_with_lfsr(0x0001, false);
-        set_feedback.apply_lfsr_action(ApuCh4Nr43LfsrAction::SetFeedbackBits);
-        assert_eq!(set_feedback.noise.lfsr_state, 0x4001);
-
-        let mut step_then_set_feedback = resolver_with_lfsr(0x4001, true);
-        let previous = step_then_set_feedback.noise.lfsr_state;
-        step_then_set_feedback.apply_lfsr_action(ApuCh4Nr43LfsrAction::StepThenSetFeedbackBits);
-        assert_ne!(step_then_set_feedback.noise.lfsr_state, previous);
-        assert_ne!(step_then_set_feedback.noise.lfsr_state & 0x4040, 0);
-
-        let mut step_then_and_previous = resolver_with_lfsr(0x2000, false);
-        let before_and = step_then_and_previous.noise.lfsr_state;
-        step_then_and_previous.apply_lfsr_action(ApuCh4Nr43LfsrAction::StepThenAndPrevious);
-        assert_ne!(step_then_and_previous.noise.lfsr_state, before_and);
-        assert_eq!(step_then_and_previous.noise.lfsr_state & !before_and, 0);
-    }
 
     #[test]
     fn zelda_tail_staircase_matches_expected_pass_actions() {

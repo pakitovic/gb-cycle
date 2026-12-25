@@ -1896,7 +1896,7 @@ fn desktop_trace_helpers_cover_bus_address_joypad_and_apu_formatting() {
             bit_from: true,
             bit_to: false,
             category: ApuCh4Nr43LiveWriteCategory::Category1,
-            action: ApuCh4Nr43LfsrAction::SetFeedbackBits,
+            action: ApuCh4Nr43LfsrAction::ForcedShortStep,
             lfsr_before: 0x1FFF,
             lfsr_after: 0x5FFF,
         }),
