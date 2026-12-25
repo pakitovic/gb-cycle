@@ -28,9 +28,13 @@ use trace::CpuTraceBusActivity;
 const LAST_MACHINE_CYCLE_T: u8 = 3;
 const DMG_HALT_WAKE_SAMPLE_T_CYCLE: u8 = 1;
 const CGB_HALT_WAKE_SAMPLE_T_CYCLE: u8 = 0;
-/// First idle T-cycles of a `HALT` with `IME = 0` in which a new request still triggers the `HALT` bug, as AGE `halt-m0-interrupt` measures.
-const DMG_HALT_BUG_WINDOW_T_CYCLES: u8 = 3;
-const CGB_HALT_BUG_WINDOW_T_CYCLES: u8 = 4;
+/// First idle T-cycles of `HALT` that do not follow the ordinary wake grid. `HALT` reads the next opcode in them, and then a DMG-family CPU misses one wake sample.
+const DMG_HALT_ENTRY_T_CYCLES: u8 = DMG_HALT_OPCODE_READ_T_CYCLES + DMG_HALT_MISSED_SAMPLE_T_CYCLES;
+const CGB_HALT_ENTRY_T_CYCLES: u8 = 4;
+/// T-cycles in which a new request still finds the opcode read of `HALT`, as AGE `halt-m0-interrupt` measures.
+const DMG_HALT_OPCODE_READ_T_CYCLES: u8 = 3;
+/// T-cycles between that opcode read and the wake sample that the DMG family misses (Gambatte `late_m0int_halt_m0stat_scx3_2b`, `late_m0irq_halt_m0stat_scx3_2b`).
+const DMG_HALT_MISSED_SAMPLE_T_CYCLES: u8 = 2;
 
 const FLAG_Z: u8 = 0x80;
 const FLAG_N: u8 = 0x40;
@@ -199,7 +203,9 @@ enum ImeState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct HaltRequestContext {
     ime_enabled: bool,
-    had_pending_ei: bool,
+    /// Whether an interrupt that `HALT` finds pending returns to the `HALT` opcode instead of the one after it.
+    #[serde(alias = "had_pending_ei")]
+    returns_to_opcode: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -233,6 +239,8 @@ pub struct CpuCore {
     #[serde(default)]
     halt_bug_window_t_cycles: u8,
     #[serde(default)]
+    halt_returns_to_opcode: bool,
+    #[serde(default)]
     late_halt_bug_fetch: bool,
     /// `IE` as an interrupt dispatch read it after the upper-byte `PC` push.
     #[serde(default)]
@@ -259,6 +267,8 @@ pub struct CpuSaveState {
     halt_idle_t_cycle: u8,
     #[serde(default)]
     halt_bug_window_t_cycles: u8,
+    #[serde(default)]
+    halt_returns_to_opcode: bool,
     #[serde(default)]
     late_halt_bug_fetch: bool,
     /// `IE` as an interrupt dispatch read it after the upper-byte `PC` push.
@@ -291,6 +301,7 @@ impl CpuCore {
             halt_control: self.halt_control,
             halt_idle_t_cycle: self.halt_idle_t_cycle,
             halt_bug_window_t_cycles: self.halt_bug_window_t_cycles,
+            halt_returns_to_opcode: self.halt_returns_to_opcode,
             late_halt_bug_fetch: self.late_halt_bug_fetch,
             dispatch_interrupt_enable: self.dispatch_interrupt_enable,
             prefetched_opcode: self.prefetched_opcode,
@@ -312,6 +323,7 @@ impl CpuCore {
         self.halt_control = state.halt_control;
         self.halt_idle_t_cycle = state.halt_idle_t_cycle;
         self.halt_bug_window_t_cycles = state.halt_bug_window_t_cycles;
+        self.halt_returns_to_opcode = state.halt_returns_to_opcode;
         self.late_halt_bug_fetch = state.late_halt_bug_fetch;
         self.dispatch_interrupt_enable = state.dispatch_interrupt_enable;
         self.prefetched_opcode = state.prefetched_opcode;

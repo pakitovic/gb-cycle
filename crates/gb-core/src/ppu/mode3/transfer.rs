@@ -148,6 +148,15 @@ impl Ppu {
         if self.uses_dmg_palette_live_write_model() || self.console_model.is_cgb_family() {
             self.record_visible_pixel_line_dot(visible_x_index);
         }
+        if self.is_cgb_native_mode() {
+            self.runtime.panel.recent_cgb_pixel_layers
+                [visible_x_index % CGB_LCDC_PIXEL_LEAD_DOTS] = (self.pixel_transfer_obj_enabled()
+                && !obj_pixel.is_transparent())
+            .then_some(CgbPixelLayers {
+                bg_attrs: bg_pixel.cgb_bg_attrs,
+                obj: obj_pixel,
+            });
+        }
         self.runtime.bg_pipeline_state.current_transfer_x = self
             .runtime
             .bg_pipeline_state

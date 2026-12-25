@@ -497,7 +497,7 @@ fn dmg_stat_write_quirk_uses_explicit_line_dot_windows() {
     hblank_start.apply_startup_state(startup);
     hblank_start.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     hblank_start.blank_frame_active = false;
-    hblank_start.line_dot = hblank_start.current_mode0_start_dot();
+    hblank_start.line_dot = hblank_start.current_mode0_stat_irq_start_dot();
 
     hblank_start.write_register(0xFF41, 0x00);
 
@@ -508,7 +508,7 @@ fn dmg_stat_write_quirk_uses_explicit_line_dot_windows() {
     hblank_quirk.apply_startup_state(startup);
     hblank_quirk.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     hblank_quirk.blank_frame_active = false;
-    hblank_quirk.line_dot = hblank_quirk.current_mode0_start_dot() + 4;
+    hblank_quirk.line_dot = hblank_quirk.current_mode0_stat_irq_start_dot() + 1;
 
     hblank_quirk.write_register(0xFF41, 0x00);
 

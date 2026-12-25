@@ -516,6 +516,50 @@ fn cgb_bg_obj_priority_uses_lcdc_bg_and_oam_attribute_bits() {
 }
 
 #[test]
+fn native_cgb_lcdc0_write_changes_the_priority_of_the_last_two_pixels() {
+    let bg_attrs = CgbBgTileAttributes::new(0x02);
+    let obj_attrs = CgbObjAttributes::new(CGB_OBJ_ATTR_BG_OVER_OBJ_BIT | 0x05);
+    let obj_pixel = cgb_obj_pixel(2, obj_attrs);
+    let covered = MixedPixel::background_with_cgb_attrs(1, Some(bg_attrs));
+    let shown = MixedPixel::object_with_cgb_attrs(2, false, Some(obj_attrs));
+
+    for (previous_lcdc, lcdc, before, after) in
+        [(0x93, 0x92, covered, shown), (0x92, 0x93, shown, covered)]
+    {
+        let mut ppu = Ppu::new(ConsoleModel::GameBoyColor);
+        ppu.lcdc = previous_lcdc;
+        ppu.lcd_state = PpuLcdState::Enabled;
+        ppu.visible_output = PpuVisibleOutputState::Driving;
+        ppu.visible_registers.lcdc = previous_lcdc;
+        ppu.pipeline_registers.lcdc = previous_lcdc;
+        ppu.line_dot = 104;
+        ppu.bg_pipeline_state.visible_pixels_output = 4;
+        ppu.bg_pipeline_state.current_transfer_x = 12;
+        for x in 0..4 {
+            ppu.recent_visible_pixel_line_dots[x % PALETTE_WRITE_LEAD_DOTS] = 101 + x as u16;
+            ppu.current_scanline_bg_pixels[x] = 1;
+            ppu.current_scanline_mixed_pixels[x] = before;
+        }
+        // The last pixel has no sprite, so the write leaves it alone.
+        ppu.recent_cgb_pixel_layers = [
+            Some(CgbPixelLayers {
+                bg_attrs: Some(bg_attrs),
+                obj: obj_pixel,
+            }),
+            None,
+        ];
+
+        ppu.write_register(0xFF40, lcdc);
+
+        assert_eq!(
+            ppu.current_scanline_mixed_pixels[..4],
+            [before, before, after, before],
+            "{lcdc:02X}"
+        );
+    }
+}
+
+#[test]
 fn cgb_bg_color_zero_and_lcdc0_clear_let_obj_win_priority() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoyColor);
     enable_cgb_obj_transfer(&mut ppu);

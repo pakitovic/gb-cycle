@@ -6,34 +6,39 @@ report_model_suffix = true
 oracle = { type = "framebuffer" }
 
 [[case]]
-id = "gambatte-scx-during-m3-old-offset-3-scx-during-m3-1-dmg"
+id = "gambatte-scx-during-m3-old-offset-3-scx-during-m3-1-cgb"
 rom = "scx_during_m3/old/offset_3/scx_during_m3_1.gb"
-model = "dmg"
-oracle = { type = "framebuffer", fixture = "scx_during_m3/old/offset_3/scx_during_m3_1.png" }
+model = "cgb"
+revision = "cpu-cgb-c"
+oracle = { type = "framebuffer", source = "cgb", fixture = "scx_during_m3/old/offset_3/scx_during_m3_1.png" }
 
 [[case]]
-id = "gambatte-scx-during-m3-old-offset-3-scx-during-m3-2-dmg"
+id = "gambatte-scx-during-m3-old-offset-3-scx-during-m3-2-cgb"
 rom = "scx_during_m3/old/offset_3/scx_during_m3_2.gb"
-model = "dmg"
-oracle = { type = "framebuffer", fixture = "scx_during_m3/old/offset_3/scx_during_m3_2.png" }
+model = "cgb"
+revision = "cpu-cgb-c"
+oracle = { type = "framebuffer", source = "cgb", fixture = "scx_during_m3/old/offset_3/scx_during_m3_2.png" }
 
 [[case]]
-id = "gambatte-scx-during-m3-old-offset-3-scx-during-m3-3-dmg"
+id = "gambatte-scx-during-m3-old-offset-3-scx-during-m3-3-cgb"
 rom = "scx_during_m3/old/offset_3/scx_during_m3_3.gb"
-model = "dmg"
-oracle = { type = "framebuffer", fixture = "scx_during_m3/old/offset_3/scx_during_m3_3.png" }
+model = "cgb"
+revision = "cpu-cgb-c"
+oracle = { type = "framebuffer", source = "cgb", fixture = "scx_during_m3/old/offset_3/scx_during_m3_3.png" }
 
 [[case]]
-id = "gambatte-scx-during-m3-old-offset-3-scx-during-m3-4-dmg"
+id = "gambatte-scx-during-m3-old-offset-3-scx-during-m3-4-cgb"
 rom = "scx_during_m3/old/offset_3/scx_during_m3_4.gb"
-model = "dmg"
-oracle = { type = "framebuffer", fixture = "scx_during_m3/old/offset_3/scx_during_m3_4.png" }
+model = "cgb"
+revision = "cpu-cgb-c"
+oracle = { type = "framebuffer", source = "cgb", fixture = "scx_during_m3/old/offset_3/scx_during_m3_4.png" }
 
 [[case]]
-id = "gambatte-scx-during-m3-old-offset-3-scx-during-m3-5-dmg"
+id = "gambatte-scx-during-m3-old-offset-3-scx-during-m3-5-cgb"
 rom = "scx_during_m3/old/offset_3/scx_during_m3_5.gb"
-model = "dmg"
-oracle = { type = "framebuffer", fixture = "scx_during_m3/old/offset_3/scx_during_m3_5.png" }
+model = "cgb"
+revision = "cpu-cgb-c"
+oracle = { type = "framebuffer", source = "cgb", fixture = "scx_during_m3/old/offset_3/scx_during_m3_5.png" }
 
 [[case]]
 id = "gambatte-scx-during-m3-old-offset-3-scx-during-m3-ds-1-cgb"
@@ -85,34 +90,39 @@ revision = "cpu-cgb-c"
 oracle = { type = "framebuffer", source = "cgb", fixture = "scx_during_m3/old/offset_3/scx_during_m3_ds_7.png" }
 
 [[case]]
-id = "gambatte-scx-during-m3-old-revoffset-3-scx-during-m3-1-dmg"
+id = "gambatte-scx-during-m3-old-revoffset-3-scx-during-m3-1-cgb"
 rom = "scx_during_m3/old/revoffset_3/scx_during_m3_1.gb"
-model = "dmg"
-oracle = { type = "framebuffer", fixture = "scx_during_m3/old/revoffset_3/scx_during_m3_1.png" }
+model = "cgb"
+revision = "cpu-cgb-c"
+oracle = { type = "framebuffer", source = "cgb", fixture = "scx_during_m3/old/revoffset_3/scx_during_m3_1.png" }
 
 [[case]]
-id = "gambatte-scx-during-m3-old-revoffset-3-scx-during-m3-2-dmg"
+id = "gambatte-scx-during-m3-old-revoffset-3-scx-during-m3-2-cgb"
 rom = "scx_during_m3/old/revoffset_3/scx_during_m3_2.gb"
-model = "dmg"
-oracle = { type = "framebuffer", fixture = "scx_during_m3/old/revoffset_3/scx_during_m3_2.png" }
+model = "cgb"
+revision = "cpu-cgb-c"
+oracle = { type = "framebuffer", source = "cgb", fixture = "scx_during_m3/old/revoffset_3/scx_during_m3_2.png" }
 
 [[case]]
-id = "gambatte-scx-during-m3-old-revoffset-3-scx-during-m3-3-dmg"
+id = "gambatte-scx-during-m3-old-revoffset-3-scx-during-m3-3-cgb"
 rom = "scx_during_m3/old/revoffset_3/scx_during_m3_3.gb"
-model = "dmg"
-oracle = { type = "framebuffer", fixture = "scx_during_m3/old/revoffset_3/scx_during_m3_3.png" }
+model = "cgb"
+revision = "cpu-cgb-c"
+oracle = { type = "framebuffer", source = "cgb", fixture = "scx_during_m3/old/revoffset_3/scx_during_m3_3.png" }
 
 [[case]]
-id = "gambatte-scx-during-m3-old-revoffset-3-scx-during-m3-4-dmg"
+id = "gambatte-scx-during-m3-old-revoffset-3-scx-during-m3-4-cgb"
 rom = "scx_during_m3/old/revoffset_3/scx_during_m3_4.gb"
-model = "dmg"
-oracle = { type = "framebuffer", fixture = "scx_during_m3/old/revoffset_3/scx_during_m3_4.png" }
+model = "cgb"
+revision = "cpu-cgb-c"
+oracle = { type = "framebuffer", source = "cgb", fixture = "scx_during_m3/old/revoffset_3/scx_during_m3_4.png" }
 
 [[case]]
-id = "gambatte-scx-during-m3-old-revoffset-3-scx-during-m3-5-dmg"
+id = "gambatte-scx-during-m3-old-revoffset-3-scx-during-m3-5-cgb"
 rom = "scx_during_m3/old/revoffset_3/scx_during_m3_5.gb"
-model = "dmg"
-oracle = { type = "framebuffer", fixture = "scx_during_m3/old/revoffset_3/scx_during_m3_5.png" }
+model = "cgb"
+revision = "cpu-cgb-c"
+oracle = { type = "framebuffer", source = "cgb", fixture = "scx_during_m3/old/revoffset_3/scx_during_m3_5.png" }
 
 [[case]]
 id = "gambatte-scx-during-m3-old-revoffset-3-scx-during-m3-ds-1-cgb"
@@ -164,28 +174,32 @@ revision = "cpu-cgb-c"
 oracle = { type = "framebuffer", source = "cgb", fixture = "scx_during_m3/old/revoffset_3/scx_during_m3_ds_7.png" }
 
 [[case]]
-id = "gambatte-scx-during-m3-old-scx-during-m3-1-dmg"
+id = "gambatte-scx-during-m3-old-scx-during-m3-1-cgb"
 rom = "scx_during_m3/old/scx_during_m3_1.gb"
-model = "dmg"
-oracle = { type = "framebuffer", fixture = "scx_during_m3/old/scx_during_m3_1.png" }
+model = "cgb"
+revision = "cpu-cgb-c"
+oracle = { type = "framebuffer", source = "cgb", fixture = "scx_during_m3/old/scx_during_m3_1.png" }
 
 [[case]]
-id = "gambatte-scx-during-m3-old-scx-during-m3-2-dmg"
+id = "gambatte-scx-during-m3-old-scx-during-m3-2-cgb"
 rom = "scx_during_m3/old/scx_during_m3_2.gb"
-model = "dmg"
-oracle = { type = "framebuffer", fixture = "scx_during_m3/old/scx_during_m3_2.png" }
+model = "cgb"
+revision = "cpu-cgb-c"
+oracle = { type = "framebuffer", source = "cgb", fixture = "scx_during_m3/old/scx_during_m3_2.png" }
 
 [[case]]
-id = "gambatte-scx-during-m3-old-scx-during-m3-3-dmg"
+id = "gambatte-scx-during-m3-old-scx-during-m3-3-cgb"
 rom = "scx_during_m3/old/scx_during_m3_3.gb"
-model = "dmg"
-oracle = { type = "framebuffer", fixture = "scx_during_m3/old/scx_during_m3_3.png" }
+model = "cgb"
+revision = "cpu-cgb-c"
+oracle = { type = "framebuffer", source = "cgb", fixture = "scx_during_m3/old/scx_during_m3_3.png" }
 
 [[case]]
-id = "gambatte-scx-during-m3-old-scx-during-m3-4-dmg"
+id = "gambatte-scx-during-m3-old-scx-during-m3-4-cgb"
 rom = "scx_during_m3/old/scx_during_m3_4.gb"
-model = "dmg"
-oracle = { type = "framebuffer", fixture = "scx_during_m3/old/scx_during_m3_4.png" }
+model = "cgb"
+revision = "cpu-cgb-c"
+oracle = { type = "framebuffer", source = "cgb", fixture = "scx_during_m3/old/scx_during_m3_4.png" }
 
 [[case]]
 id = "gambatte-scx-during-m3-old-scx-during-m3-ds-1-cgb"

@@ -118,7 +118,8 @@ fn halt_with_ime_enabled_wakes_on_a_later_irq_and_services_it() {
 
     machine.write_bus(0xFFFF, 0x01);
     machine.write_bus(0xFF0F, 0x00);
-    step_machine_t_cycles(&mut machine, 12);
+    // Two idle M-cycles past HALT, a request no longer meets its opcode read or the wake sample after it.
+    step_machine_t_cycles(&mut machine, 20);
 
     assert!(machine.cpu().ime());
     assert_eq!(machine.cpu().registers().pc, 0x0103);
@@ -157,8 +158,8 @@ fn halt_with_ime_disabled_wakes_without_servicing_the_pending_irq() {
 
     machine.write_bus(0xFFFF, 0x01);
     machine.write_bus(0xFF0F, 0x00);
-    // One idle M-cycle past HALT, a request no longer triggers the HALT bug.
-    step_machine_t_cycles(&mut machine, 8);
+    // Two idle M-cycles past HALT, a request no longer meets its opcode read or the wake sample after it.
+    step_machine_t_cycles(&mut machine, 12);
 
     assert!(!machine.cpu().ime());
     assert_eq!(machine.cpu().registers().pc, 0x0101);

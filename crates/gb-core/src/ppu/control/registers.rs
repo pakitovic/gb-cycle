@@ -139,13 +139,7 @@ impl Ppu {
             }
             self.runtime.stat_state.irq_line = true;
         }
-        // On the DMG family the new enables meet the sources of the previous dot first, so a write that hands the line over to a source that starts on this dot leaves a gap (Gambatte `m1irq_m0disable_2`, `lyc0_m1disable_2`).
-        if self.console_model.is_dmg_family()
-            && self.is_lcd_enabled()
-            && !self.with_previous_dot(|ppu| ppu.ordinary_stat_irq_line())
-        {
-            self.runtime.stat_state.irq_line = false;
-        }
+        self.drop_dmg_stat_line_between_sources();
 
         let line = self.ordinary_stat_irq_line();
         let requests_edge = line
@@ -158,6 +152,16 @@ impl Ppu {
             self.queue_stat_write_request();
         }
         self.runtime.stat_state.irq_line = line;
+    }
+
+    /// On the DMG family a write can meet the sources of the previous dot first, so handing the line over to a source that starts on this dot leaves a gap. Every `STAT` write does (Gambatte `m1irq_m0disable_2`, `lyc0_m1disable_2`).
+    fn drop_dmg_stat_line_between_sources(&mut self) {
+        if self.console_model.is_dmg_family()
+            && self.is_lcd_enabled()
+            && !self.with_previous_dot(|ppu| ppu.ordinary_stat_irq_line())
+        {
+            self.runtime.stat_state.irq_line = false;
+        }
     }
 
     /// Leaves `enable` pending until the next dot and returns the enables that apply until then.
@@ -226,6 +230,10 @@ impl Ppu {
         }
         self.runtime.stat_state.irq_line |= replaces_coincidence_at_line_start;
         self.update_lyc_compare_latch();
+        // The Mode `2` edge that precedes a line arrives late in its dot, as an interrupt acknowledge also sees, so the end of the old coincidence comes first. Every other source is already there and keeps the line high (Gambatte `lyc1_m2irq_late_lyc255_2`, against `lycdisable_ff45_scx3_3`, `ff45_enable_weirdpoint_3` and `lyc153_late_ff45_enable_3`).
+        if self.ordinary_mode2_stat_pretrigger_edge() {
+            self.drop_dmg_stat_line_between_sources();
+        }
         let line = self.ordinary_stat_irq_line();
         if line && (!self.runtime.stat_state.irq_line || self.stat_line_drops_at_line_start()) {
             if self.console_model.is_cgb_family() && !self.runtime.stat_state.cpu_double_speed {

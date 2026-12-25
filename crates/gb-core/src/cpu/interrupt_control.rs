@@ -80,7 +80,7 @@ impl CpuCore {
 
         if let Some(halt_request) = self.take_halt_request() {
             if !halt_request.ime_enabled && pending {
-                if halt_request.had_pending_ei && self.ime() {
+                if halt_request.returns_to_opcode && self.ime() {
                     self.registers.pc = self.registers.pc.wrapping_sub(1);
                     self.accept_pending_interrupt(interrupts);
                 } else {
@@ -88,14 +88,18 @@ impl CpuCore {
                     self.execution_state = CpuExecutionState::fetch_opcode();
                 }
             } else if pending {
+                if halt_request.returns_to_opcode {
+                    self.registers.pc = self.registers.pc.wrapping_sub(1);
+                }
                 self.accept_pending_interrupt(interrupts);
             } else {
                 self.execution_state = CpuExecutionState::Halted;
                 self.halt_idle_t_cycle = 0;
+                self.halt_returns_to_opcode = halt_request.returns_to_opcode;
                 self.halt_bug_window_t_cycles = if self.console_model.is_dmg_family() {
-                    DMG_HALT_BUG_WINDOW_T_CYCLES
+                    DMG_HALT_ENTRY_T_CYCLES
                 } else {
-                    CGB_HALT_BUG_WINDOW_T_CYCLES
+                    CGB_HALT_ENTRY_T_CYCLES
                 };
             }
             return;
@@ -117,9 +121,21 @@ impl CpuCore {
         if matches!(self.execution_state, CpuExecutionState::Halted) {
             if self.halt_bug_window_t_cycles > 0 {
                 self.halt_bug_window_t_cycles -= 1;
-                if pending && !self.ime() && !halt_wake_deferred {
-                    self.begin_late_halt_bug_fetch();
+                if self.console_model.is_dmg_family()
+                    && self.halt_bug_window_t_cycles < DMG_HALT_MISSED_SAMPLE_T_CYCLES
+                {
+                    let _ = self.advance_halt_idle_t_cycle();
                     return;
+                }
+                if pending && !halt_wake_deferred {
+                    if !self.ime() {
+                        self.begin_late_halt_bug_fetch();
+                        return;
+                    }
+                    if self.halt_returns_to_opcode {
+                        self.begin_late_halt_dispatch(interrupts);
+                        return;
+                    }
                 }
             }
 
@@ -161,11 +177,20 @@ impl CpuCore {
     }
 
     pub(super) fn finish_and_request_halt(&mut self) {
+        self.finish_and_request_sleep(true);
+    }
+
+    /// Enters the `HALT`-like state of a `STOP` that a held button cancels.
+    pub(super) fn finish_stop_and_request_halt(&mut self) {
+        let returns_to_padding_byte = self.delayed_ime_enable();
+        self.finish_and_request_sleep(returns_to_padding_byte);
+    }
+
+    fn finish_and_request_sleep(&mut self, returns_to_opcode: bool) {
         self.clear_in_flight_instruction_state();
         let ime_enabled = self.ime();
-        let had_pending_ei = self.delayed_ime_enable();
         self.advance_delayed_ime_enable();
-        self.request_halt_after_current_instruction(ime_enabled, had_pending_ei);
+        self.request_halt_after_current_instruction(ime_enabled, returns_to_opcode);
         self.execution_state = CpuExecutionState::fetch_opcode();
     }
 
@@ -178,6 +203,31 @@ impl CpuCore {
         };
         // A request on the last T-cycle lets the fetch end one T-cycle late, which the next M-cycle absorbs.
         self.late_halt_bug_fetch = elapsed_t_cycles > LAST_MACHINE_CYCLE_T;
+    }
+
+    /// Turns the first idle M-cycle into the first M-cycle of a dispatch that returns to `HALT`, because its opcode read does not advance `PC`.
+    fn begin_late_halt_dispatch(&mut self, interrupts: &mut InterruptController) {
+        let Some(source) = interrupts.highest_pending() else {
+            return;
+        };
+
+        let elapsed_t_cycles = self.halt_idle_t_cycle + 1;
+        self.discard_halt_opcode();
+        self.registers.pc = self.registers.pc.wrapping_sub(1);
+        self.begin_interrupt_service(source);
+        self.execution_state = if elapsed_t_cycles > LAST_MACHINE_CYCLE_T {
+            CpuExecutionState::ServiceInterrupt {
+                source,
+                step: INTERRUPT_SERVICE_STEP_INTERNAL_1,
+                t_cycle: 0,
+            }
+        } else {
+            CpuExecutionState::ServiceInterrupt {
+                source,
+                step: INTERRUPT_SERVICE_STEP_INTERNAL_0,
+                t_cycle: elapsed_t_cycles,
+            }
+        };
     }
 
     /// Advances the idle M-cycle of a halted CPU and reports whether this T-cycle samples `IF`. A halted CPU keeps its M-cycle grid, so it samples once per idle M-cycle instead of waking on an arbitrary T-cycle. The DMG family samples on the first T-cycle, and that same M-cycle becomes the first fetch or service M-cycle. The CGB family samples when the idle M-cycle ends, so the wake starts on the next one.

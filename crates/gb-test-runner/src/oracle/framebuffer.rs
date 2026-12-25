@@ -124,17 +124,20 @@ impl FramebufferOracle {
                 .map(|path| resolve_fixture_path(fixture_roots, local_fixtures, &path))
                 .collect::<Result<Vec<_>, String>>()?;
             match projection {
-                FramebufferProjection::PaletteRank => FramebufferComparison::PaletteRank {
-                    fixtures: fixture_paths
-                        .into_iter()
-                        .map(|path| {
-                            Ok(FramebufferPaletteFixture {
-                                framebuffer: read_palette_fixture(&path)?,
-                                path,
+                FramebufferProjection::PaletteRank | FramebufferProjection::PaletteRankInverted => {
+                    FramebufferComparison::PaletteRank {
+                        fixtures: fixture_paths
+                            .into_iter()
+                            .map(|path| {
+                                let mut framebuffer = read_palette_fixture(&path)?;
+                                if projection == FramebufferProjection::PaletteRankInverted {
+                                    framebuffer.invert_ranks();
+                                }
+                                Ok(FramebufferPaletteFixture { framebuffer, path })
                             })
-                        })
-                        .collect::<Result<Vec<_>, String>>()?,
-                },
+                            .collect::<Result<Vec<_>, String>>()?,
+                    }
+                }
                 FramebufferProjection::Grayscale => FramebufferComparison::Grayscale {
                     compare,
                     tolerance: tolerance.unwrap_or(DEFAULT_GRAYSCALE_TOLERANCE),
@@ -535,6 +538,8 @@ impl FramebufferSource {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FramebufferProjection {
     PaletteRank,
+    /// Compares against the fixture with its light and dark ranks swapped, for a fixture taken from an older build of a ROM that swapped its palette.
+    PaletteRankInverted,
     Grayscale,
     Rgb,
     Rgb555,
@@ -544,6 +549,7 @@ impl FramebufferProjection {
     fn parse(value: Option<&str>) -> Result<Self, String> {
         match value.unwrap_or("palette-rank") {
             "palette-rank" => Ok(Self::PaletteRank),
+            "palette-rank-inverted" => Ok(Self::PaletteRankInverted),
             "grayscale" => Ok(Self::Grayscale),
             "rgb" => Ok(Self::Rgb),
             "rgb555" => Ok(Self::Rgb555),
@@ -649,6 +655,15 @@ struct PaletteRankFramebuffer {
     width: usize,
     height: usize,
     palette_ranks: Vec<u8>,
+}
+
+impl PaletteRankFramebuffer {
+    fn invert_ranks(&mut self) {
+        let darkest = self.palette_ranks.iter().copied().max().unwrap_or(0);
+        for rank in &mut self.palette_ranks {
+            *rank = darkest - *rank;
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

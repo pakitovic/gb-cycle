@@ -17,6 +17,7 @@ impl CpuCore {
             halt_control: HaltControlState::Idle,
             halt_idle_t_cycle: 0,
             halt_bug_window_t_cycles: 0,
+            halt_returns_to_opcode: false,
             late_halt_bug_fetch: false,
             dispatch_interrupt_enable: None,
             prefetched_opcode: None,

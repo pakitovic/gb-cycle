@@ -1890,7 +1890,7 @@ fn real_standalone_extra_report_manifests_load_new_runner_oracles() {
                 ("gambatte-display-startstate", 14, "gambatte", "gambatte"),
                 ("gambatte-div", 8, "gambatte", "gambatte"),
                 ("gambatte-dma", 229, "gambatte", "gambatte"),
-                ("gambatte-dmgpalette-during-m3", 30, "gambatte", "gambatte"),
+                ("gambatte-dmgpalette-during-m3", 44, "gambatte", "gambatte"),
                 ("gambatte-enable-display", 184, "gambatte", "gambatte"),
                 ("gambatte-halt", 166, "gambatte", "gambatte"),
                 ("gambatte-irq-precedence", 64, "gambatte", "gambatte"),
@@ -2238,7 +2238,7 @@ fn real_standalone_extra_report_manifests_load_new_runner_oracles() {
                     .iter()
                     .map(|suite| suite.cases.len())
                     .sum::<usize>(),
-                391 + 4894
+                405 + 4894
             );
             assert!(loaded_suites.iter().all(|suite| {
                 suite

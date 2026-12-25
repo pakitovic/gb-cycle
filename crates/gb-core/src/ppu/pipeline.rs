@@ -264,11 +264,17 @@ impl Ppu {
             return MixedPixel::background_with_cgb_attrs(bg_pixel, cgb_bg_attrs);
         }
 
-        if self.cgb_bg_has_priority_over_obj(bg_pixel, cgb_bg_attrs, obj_pixel)
-            || (!self.console_model.is_cgb_family()
-                && obj_pixel.bg_over_obj
-                && effective_bg_priority_pixel != 0)
-        {
+        if self.console_model.is_cgb_family() {
+            let visible_lcdc = self.mode3_register_latches().visible().lcdc;
+            return Self::mix_cgb_bg_and_obj(
+                bg_pixel,
+                cgb_bg_attrs,
+                obj_pixel,
+                visible_lcdc & LCDC_BG_ENABLE_BIT != 0,
+            );
+        }
+
+        if obj_pixel.bg_over_obj && effective_bg_priority_pixel != 0 {
             MixedPixel::background_with_cgb_attrs(bg_pixel, cgb_bg_attrs)
         } else {
             MixedPixel::object_with_cgb_attrs(
@@ -279,22 +285,26 @@ impl Ppu {
         }
     }
 
-    fn cgb_bg_has_priority_over_obj(
-        &self,
+    /// Mixes an enabled, opaque OBJ pixel with the BG on the CGB family. `bg_priority_enabled` is the level of `LCDC.0`.
+    pub(super) fn mix_cgb_bg_and_obj(
         bg_pixel: u8,
         cgb_bg_attrs: Option<CgbBgTileAttributes>,
         obj_pixel: ObjPixel,
-    ) -> bool {
-        if !self.console_model.is_cgb_family() || bg_pixel == 0 {
-            return false;
-        }
+        bg_priority_enabled: bool,
+    ) -> MixedPixel {
+        let bg_covers_obj = bg_priority_enabled
+            && bg_pixel != 0
+            && (cgb_bg_attrs.unwrap_or_default().bg_priority() || obj_pixel.bg_over_obj);
 
-        let visible_lcdc = self.mode3_register_latches().visible().lcdc;
-        if visible_lcdc & LCDC_BG_ENABLE_BIT == 0 {
-            return false;
+        if bg_covers_obj {
+            MixedPixel::background_with_cgb_attrs(bg_pixel, cgb_bg_attrs)
+        } else {
+            MixedPixel::object_with_cgb_attrs(
+                obj_pixel.color,
+                obj_pixel.palette_obp1,
+                obj_pixel.cgb_obj_attrs,
+            )
         }
-
-        cgb_bg_attrs.unwrap_or_default().bg_priority() || obj_pixel.bg_over_obj
     }
 
     pub(super) fn map_mixed_pixel_to_panel_shade(&self, pixel: MixedPixel) -> u8 {

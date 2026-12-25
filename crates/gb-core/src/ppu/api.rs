@@ -253,6 +253,7 @@ impl Ppu {
             let write_context =
                 self.current_mode3_live_register_write_context(previous_mmio_registers);
             self.apply_dmg_lcdc0_live_bg_enable_write(write_context);
+            self.apply_cgb_lcdc0_live_bg_priority_write(write_context);
             self.apply_dmg_lcdc1_live_obj_enable_write(write_context);
         }
     }
@@ -477,7 +478,6 @@ impl Ppu {
         self.stat_state.lcd_disabled_lyc_coincidence = startup_state.ly == startup_state.lyc;
         self.stat_state.lyc_compare_latch = startup_state.ly == startup_state.lyc;
         self.stat_state.vblank_wrap_line0_stat_delay_active = false;
-        self.stat_state.line_153_lyc0_stat_irq_pretrigger_pending = false;
         self.stat_state.irq_line = self.ordinary_stat_irq_line();
     }
 
@@ -1218,7 +1218,6 @@ impl Ppu {
         let requests = self.pending_interrupt_request_mask();
         self.pending_interrupts = 0;
         self.pending_interrupts_hidden_from_cpu_if = 0;
-        self.stat_state.line_153_lyc0_stat_irq_pretrigger_pending = false;
         requests
     }
 
@@ -1235,7 +1234,7 @@ impl Ppu {
 
     /// Drops the requests that a dispatch ending on this T-cycle clears with the `IF` bit it accepted.
     ///
-    /// On the CGB family that is every request whose event has already happened, even while it is still on its way to `IF` (Gambatte `late_retrigger_*`). On the DMG family the VBlank entry edges and the line `153` `LYC=0` STAT edge reach `IF` before the bit is cleared, and the Mode `2` edge arrives after it and survives (Gambatte `lycint_vblankirq_late_retrigger_2`, `lycint143_m1irq_late_retrigger_2`, `lycint152_lyc0irq_late_retrigger_2`, `m2int_m2irq_late_retrigger_1`).
+    /// On the CGB family that is every request whose event has already happened, even while it is still on its way to `IF` (Gambatte `late_retrigger_*`). On the DMG family it is every edge of this T-cycle except the Mode `2` edge that precedes lines `1` to `143`, which arrives after the bit is cleared and survives (Gambatte `m2int_m2irq_late_retrigger_1`, against `lycint_vblankirq_late_retrigger_2`, `lycint143_m1irq_late_retrigger_2`, `lycint152_lyc0irq_late_retrigger_2`, `lycint152_lyc153irq_late_retrigger_2` and `lyc153int_m2irq_late_retrigger_2`).
     pub(crate) fn drop_early_request_on_acknowledge(&mut self, source: InterruptSource) {
         if self.console_model.is_cgb_family() {
             self.take_interrupt_request(source);
@@ -1243,13 +1242,7 @@ impl Ppu {
             return;
         }
 
-        let line_153_lyc0_edge = source == InterruptSource::LcdStat
-            && self.stat_state.line_153_lyc0_stat_irq_pretrigger_pending;
-        if line_153_lyc0_edge {
-            self.take_interrupt_request(source);
-        }
-
-        if self.vblank_entry_dot() {
+        if source != InterruptSource::LcdStat || !self.ordinary_mode2_stat_pretrigger_edge() {
             self.take_interrupt_request(source);
         }
     }

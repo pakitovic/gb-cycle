@@ -568,6 +568,13 @@ fn fill_deterministic_startup_pattern(bytes: &mut [u8], base_address: u16) {
     }
 }
 
+/// Fills WRAM with the page layout that a DMG shows at power-on: even `$100`-byte pages hold mostly `$FF` and odd ones mostly `$00`. The real bytes are noisy, so this is a repeatable stand-in for the common case.
+pub(crate) fn fill_dmg_power_on_wram(bytes: &mut [u8]) {
+    for (page, page_bytes) in bytes.chunks_mut(0x100).enumerate() {
+        page_bytes.fill(if page % 2 == 0 { 0xFF } else { 0x00 });
+    }
+}
+
 const fn deterministic_startup_byte(address: u16) -> u8 {
     let low = address as u8;
     let high = (address >> 8) as u8;
@@ -806,6 +813,11 @@ impl BootController {
             (StartupMode::SkipBoot, false) => StartupMemoryPolicy::DmgBootLogoVram,
             _ => StartupMemoryPolicy::DeterministicPatterned,
         }
+    }
+
+    /// Only the DMG has a known WRAM layout at power-on. The Super Game Boy, Pocket, and Light keep the repo pattern.
+    pub(crate) fn powers_on_with_dmg_wram_pages(&self) -> bool {
+        self.console_model == ConsoleModel::GameBoy && self.sgb_profile.is_none()
     }
 
     pub fn read_boot_rom(&self, address: u16) -> u8 {

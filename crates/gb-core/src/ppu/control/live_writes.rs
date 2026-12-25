@@ -31,6 +31,43 @@ impl Ppu {
         self.repaint_dmg_lcdc0_panel_range(affected.start as u8, affected.end as u8, bg_enabled);
     }
 
+    /// In native CGB mode `LCDC.0` decides whether the BG can cover a sprite, and a write reaches as many output pixels as in compatibility mode (Gambatte `bgoff_bgon_sprite_below_window`).
+    pub(in crate::ppu) fn apply_cgb_lcdc0_live_bg_priority_write(
+        &mut self,
+        write_context: PpuMode3LiveRegisterWriteContext,
+    ) {
+        if !self.is_cgb_native_mode()
+            || !write_context.lcdc_changed(LCDC_BG_ENABLE_BIT)
+            || self.runtime.panel.visible_output != PpuVisibleOutputState::Driving
+        {
+            return;
+        }
+
+        let bg_priority_enabled = write_context.current_lcdc() & LCDC_BG_ENABLE_BIT != 0;
+        for x in self.visible_pixels_reached_by_lcdc_write() {
+            let Some(layers) =
+                self.runtime.panel.recent_cgb_pixel_layers[x % CGB_LCDC_PIXEL_LEAD_DOTS]
+            else {
+                continue;
+            };
+            let output_pixel = Self::mix_cgb_bg_and_obj(
+                self.runtime.panel.current_scanline_bg_pixels[x],
+                layers.bg_attrs,
+                layers.obj,
+                bg_priority_enabled,
+            );
+            self.runtime.panel.current_scanline_mixed_pixels[x] = output_pixel;
+            self.runtime.panel.current_scanline_pixels[x] = output_pixel.color;
+            let panel_pixel = self.map_mixed_pixel_to_panel_shade(output_pixel);
+            self.write_framebuffer_pixel(
+                self.ly as usize * SCREEN_WIDTH,
+                x,
+                output_pixel,
+                panel_pixel,
+            );
+        }
+    }
+
     /// A write that turns `LCDC.1` on only reaches the pixels still to be output.
     pub(in crate::ppu) fn apply_dmg_lcdc1_live_obj_enable_write(
         &mut self,
