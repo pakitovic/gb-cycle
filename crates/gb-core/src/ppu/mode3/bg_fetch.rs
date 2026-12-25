@@ -84,7 +84,9 @@ impl Ppu {
             ),
         };
         let tile_map_address = bg_tile_map_address(lcdc, map_select_bit, row, column);
-        let read = (!self.runtime.bg_pipeline_state.window_read_lost).then(|| {
+        let read_lost = self.runtime.bg_pipeline_state.window_read_lost;
+        self.vram_bus_use.on_this_dot |= !read_lost;
+        let read = (!read_lost).then(|| {
             (
                 vram.read(usize::from(tile_map_address)).unwrap_or(0),
                 self.read_cgb_bg_tile_attributes(vram, tile_map_address),
@@ -125,6 +127,7 @@ impl Ppu {
         let unsigned = lcdc & LCDC_BG_WINDOW_TILE_DATA_BIT != 0;
         let latches = self.runtime.bg_pipeline_state.tile_data_latches;
         let read_lost = self.runtime.bg_pipeline_state.window_read_lost;
+        self.vram_bus_use.on_this_dot |= !read_lost;
         let byte = if read_lost {
             latches.plane
         } else if self.console_model.is_dmg_family() {

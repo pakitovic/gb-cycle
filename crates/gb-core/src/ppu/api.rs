@@ -51,6 +51,7 @@ impl Ppu {
             cgb_palettes: CgbPaletteState::default(),
             obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
             runtime: PpuRuntimeState::default(),
+            vram_bus_use: PpuVramBusUse::default(),
         }
     }
 
@@ -833,6 +834,17 @@ impl Ppu {
 
     pub fn ly(&self) -> u8 {
         self.ly
+    }
+
+    /// Whether a fetcher held the VRAM bus on the dot that just ran. The machine calls it once after each dot.
+    #[inline]
+    pub(crate) fn finish_vram_bus_dot(&mut self) -> bool {
+        let used = self.vram_bus_use.on_this_dot;
+        self.vram_bus_use = PpuVramBusUse {
+            on_this_dot: self.vram_bus_use.on_next_dot,
+            on_next_dot: false,
+        };
+        used
     }
 
     pub fn line_dot(&self) -> u16 {

@@ -21,6 +21,25 @@ fn ppu_save_state_defaults_missing_cgb_palette_state() {
 }
 
 #[test]
+fn ppu_save_state_defaults_missing_vram_bus_use() {
+    let state = Ppu::new(ConsoleModel::GameBoyColor).capture_save_state();
+    let mut serialized =
+        serde_json::to_value(&state).expect("PPU save-state should serialize to JSON");
+    assert!(
+        serialized
+            .as_object_mut()
+            .expect("PPU save-state should serialize as a JSON object")
+            .remove("vram_bus_use")
+            .is_some()
+    );
+
+    let restored: PpuSaveState =
+        serde_json::from_value(serialized).expect("older PPU save states should still load");
+
+    assert_eq!(restored, state);
+}
+
+#[test]
 fn ppu_save_state_ignores_the_removed_boot_phase_fields() {
     let state = Ppu::new(ConsoleModel::GameBoy).capture_save_state();
     let mut serialized =

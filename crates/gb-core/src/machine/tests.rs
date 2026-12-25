@@ -1544,6 +1544,66 @@ fn seeded_vram_block() -> Vec<u8> {
     (0..0x10).map(|index| dma_seed_value(0x35, index)).collect()
 }
 
+/// Copies four blocks from page `C0` while line 1 is in mode 3, and marks with `x` each byte that VRAM does not receive.
+fn gdma_bytes_lost_in_mode3(speed_mode: CgbSpeedMode, sprite: Option<[u8; 2]>) -> String {
+    let mut machine = cgb_gdma_test_machine(&[0x18, 0xFE]); // JR -2
+    for offset in 0..0xA0u16 {
+        machine.write_bus(0xFE00 + offset, 0x00);
+    }
+    if let Some([y, x]) = sprite {
+        machine.write_bus(0xFE00, y);
+        machine.write_bus(0xFE01, x);
+    }
+    for offset in 0..0x40u16 {
+        machine.write_bus(0xC000 + offset, 0x80 | offset as u8);
+        machine.write_bus(0x8800 + offset, 0x00);
+    }
+    force_cgb_speed_mode(&mut machine, speed_mode);
+    machine.write_bus(0xFFFF, 0x00);
+    machine.write_bus(0xFF40, 0x93);
+    step_until(&mut machine, 2_000, "line 1", |machine| {
+        machine.ppu().ly() == 1 && machine.ppu().line_dot() == 88
+    });
+    machine.write_bus(0xFF51, 0xC0);
+    machine.write_bus(0xFF52, 0x00);
+    machine.write_bus(0xFF53, 0x08);
+    machine.write_bus(0xFF54, 0x00);
+    machine.write_bus(0xFF55, 0x03);
+    step_t_cycles(&mut machine, 300);
+    assert_eq!(machine.dma().read_hdma5(), 0xFF);
+
+    machine.debug_vram_bytes()[0x0800..0x0840]
+        .iter()
+        .enumerate()
+        .map(|(index, &byte)| match byte {
+            0x00 => 'x',
+            _ => {
+                assert_eq!(byte, 0x80 | index as u8, "byte {index} landed elsewhere");
+                '.'
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn cgb_gdma_loses_the_bytes_that_meet_a_fetcher_read() {
+    // Three of the four two-dot slots of a background tile hold a read.
+    assert_eq!(
+        gdma_bytes_lost_in_mode3(CgbSpeedMode::Normal, None),
+        "xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx."
+    );
+    // An object fetch waits for the tile in flight, leaves the bus free while it reads OAM, and then does two reads of its own.
+    assert_eq!(
+        gdma_bytes_lost_in_mode3(CgbSpeedMode::Normal, Some([16, 48])),
+        "xxx.xxx.xxx.xxx.xxx.xxx.xx...xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx"
+    );
+    // A byte takes two dots at double speed too.
+    assert_eq!(
+        gdma_bytes_lost_in_mode3(CgbSpeedMode::Double, None),
+        ".xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx.xxx"
+    );
+}
+
 #[test]
 fn cgb_halt_holds_a_requested_gdma_and_runs_the_next_opcode_twice_after_it() {
     let mut machine = cgb_gdma_test_machine(&[

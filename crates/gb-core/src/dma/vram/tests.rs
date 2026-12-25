@@ -395,3 +395,23 @@ fn save_states_from_before_the_request_model_still_load() {
         assert_eq!(restored.read_hdma5(), hdma5, "{variant}");
     }
 }
+
+#[test]
+fn a_burst_saved_before_the_vram_bus_conflict_still_loads() {
+    let mut dma = vram_dma(0xC120, 0x0800);
+    dma.write_hdma5(0x00);
+    dma.begin_vram_dma_burst(CgbSpeedMode::Normal, None, VramDmaBurstStart::OpcodeFetch);
+    let state = dma.capture_save_state();
+    let mut serialized = serde_json::to_value(state).unwrap();
+    assert!(
+        serialized["vram_dma_runtime"]["burst"]
+            .as_object_mut()
+            .unwrap()
+            .remove("ppu_in_byte_slot")
+            .is_some()
+    );
+
+    let restored: DmaSaveState = serde_json::from_value(serialized).unwrap();
+
+    assert_eq!(restored, dma.capture_save_state());
+}

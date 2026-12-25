@@ -756,6 +756,15 @@ pub struct Ppu {
     cgb_palettes: CgbPaletteState,
     obj_palette_read_policy: DmgObjPaletteReadPolicy,
     runtime: PpuRuntimeState,
+    #[serde(default)]
+    vram_bus_use: PpuVramBusUse,
+}
+
+/// Dots on which a fetcher holds the VRAM bus. A VRAM DMA byte that meets one is lost.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+struct PpuVramBusUse {
+    on_this_dot: bool,
+    on_next_dot: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -787,6 +796,8 @@ pub struct PpuSaveState {
     cgb_palettes: CgbPaletteState,
     obj_palette_read_policy: DmgObjPaletteReadPolicy,
     runtime: PpuRuntimeSaveState,
+    #[serde(default)]
+    vram_bus_use: PpuVramBusUse,
 }
 
 impl PpuSaveState {
@@ -830,6 +841,7 @@ impl Ppu {
             cgb_palettes: self.cgb_palettes.clone(),
             obj_palette_read_policy: self.obj_palette_read_policy,
             runtime: self.runtime.capture_save_state(),
+            vram_bus_use: self.vram_bus_use,
         }
     }
 
@@ -861,6 +873,7 @@ impl Ppu {
         self.cgb_palettes = state.cgb_palettes.clone();
         self.obj_palette_read_policy = state.obj_palette_read_policy;
         self.runtime.restore_save_state(&state.runtime);
+        self.vram_bus_use = state.vram_bus_use;
     }
 }
 
