@@ -662,42 +662,65 @@ fn cgb_speed_switch_with_a_pending_interrupt_takes_one_byte_and_does_not_pause()
     );
 }
 
+fn machine_in_stop(model: ConsoleModel) -> Machine {
+    let mut machine =
+        Machine::new(MachineConfig::new(model).with_startup_mode(StartupMode::SkipBoot));
+    machine
+        .load_cartridge(build_test_rom(&[
+            0x10, 0x00, // STOP + padding byte
+            0x18, 0xFE, // JR $0102 if STOP wakes unexpectedly
+        ]))
+        .expect("NoMBC STOP test ROM should load");
+    step_until_cpu_state(&mut machine, 128, "STOP state", |state| {
+        matches!(
+            state,
+            CpuExecutionState::Stopped | CpuExecutionState::ZombieStopped
+        )
+    });
+    machine
+}
+
 #[test]
-fn stop_forces_model_specific_visible_framebuffer_shade() {
-    for (model, expected_stop_shade) in [
-        (ConsoleModel::GameBoy, 0_u8),
-        (ConsoleModel::GameBoyColor, 3_u8),
-    ] {
-        let mut machine =
-            Machine::new(MachineConfig::new(model).with_startup_mode(StartupMode::SkipBoot));
-        machine
-            .load_cartridge(build_test_rom(&[
-                0x10, 0x00, // STOP + padding byte
-                0x18, 0xFE, // JR $0102 if STOP wakes unexpectedly
-            ]))
-            .expect("NoMBC STOP test ROM should load");
+fn stop_blanks_the_dmg_screen_and_freezes_its_ppu() {
+    let mut machine = machine_in_stop(ConsoleModel::GameBoy);
+    let stopped = machine.ppu().snapshot();
+    assert_eq!(stopped.visible_output, PpuVisibleOutputState::ForcedBlank);
+    assert!(machine.ppu().framebuffer().iter().all(|&shade| shade == 0));
 
-        step_until_cpu_state(&mut machine, 128, "STOP state", |state| {
-            matches!(
-                state,
-                CpuExecutionState::Stopped | CpuExecutionState::ZombieStopped
-            )
-        });
-
-        assert_eq!(
-            machine.ppu().snapshot().visible_output,
-            PpuVisibleOutputState::ForcedBlank,
-            "{model:?} STOP should force visible output off the normal pixel pipeline"
-        );
-        assert!(
-            machine
-                .ppu()
-                .framebuffer()
-                .iter()
-                .all(|&shade| shade == expected_stop_shade),
-            "{model:?} STOP framebuffer should be filled with panel shade {expected_stop_shade}"
-        );
+    for _ in 0..1_000 {
+        machine.step_t_cycle();
     }
+
+    let later = machine.ppu().snapshot();
+    assert_eq!((later.ly, later.line_dot), (stopped.ly, stopped.line_dot));
+}
+
+#[test]
+fn stop_keeps_the_cgb_ppu_running_and_drawing_black() {
+    const FRAME_T_CYCLES: u32 = 70_224;
+
+    let mut machine = machine_in_stop(ConsoleModel::GameBoyColor);
+    let stopped = machine.ppu().snapshot();
+    assert_ne!(stopped.mode, PpuAccessMode::Drawing);
+    assert_eq!(stopped.visible_output, PpuVisibleOutputState::Driving);
+
+    for _ in 0..456 {
+        machine.step_t_cycle();
+    }
+    let next_line = machine.ppu().snapshot();
+    assert_eq!(next_line.ly, stopped.ly + 1);
+    assert_eq!(next_line.line_dot, stopped.line_dot);
+
+    for _ in 456..FRAME_T_CYCLES {
+        machine.step_t_cycle();
+    }
+    assert!(machine.ppu().framebuffer().iter().all(|&shade| shade == 3));
+    assert_eq!(
+        machine.timer().system_counter(),
+        0,
+        "the divider stays held"
+    );
+    assert_eq!(machine.cpu().execution_state(), CpuExecutionState::Stopped);
 }
 
 #[test]
@@ -1705,6 +1728,36 @@ fn cgb_hdma_lcd_off_copies_one_block_and_waits_for_another_window() {
     let expected: Vec<_> = (0x40u8..0x50).collect();
     assert_eq!(&vram[0x0800..0x0810], expected.as_slice());
     assert_eq!(&vram[0x0810..0x0840], &[0; 0x30]);
+    assert_eq!(machine.dma().read_hdma5(), 0x02);
+}
+
+#[test]
+fn cgb_stop_hides_the_hblank_periods_of_the_running_ppu_from_hdma() {
+    let mut machine = Machine::new(
+        MachineConfig::new(ConsoleModel::GameBoyColor).with_startup_mode(StartupMode::SkipBoot),
+    );
+    machine
+        .load_cartridge(build_cgb_native_test_rom(&[0x10, 0x00, 0x18, 0xFE]))
+        .expect("CGB native test ROM should load");
+    machine.write_bus(0xFF00, 0x10);
+    machine.write_bus(0xFF51, 0xC1);
+    machine.write_bus(0xFF52, 0x20);
+    machine.write_bus(0xFF53, 0x08);
+    machine.write_bus(0xFF54, 0x00);
+    machine.write_bus(0xFF55, 0x83);
+
+    step_until_cpu_state(&mut machine, 128, "STOP state", |state| {
+        state == CpuExecutionState::Stopped
+    });
+    step_until(&mut machine, 70_224, "line 5 in STOP", |machine| {
+        machine.ppu().ly() == 5
+    });
+    assert_eq!(machine.dma().read_hdma5(), 0x03);
+
+    machine.set_joypad_button_pressed(JoypadButton::A, true);
+    step_until(&mut machine, 1_000, "line 6 after STOP", |machine| {
+        machine.ppu().ly() == 6
+    });
     assert_eq!(machine.dma().read_hdma5(), 0x02);
 }
 

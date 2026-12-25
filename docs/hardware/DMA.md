@@ -114,6 +114,7 @@ Unless another source is named, Gambatte's `dma/*` ROMs, measured on a CPU CGB C
   - A request that was already pending is held. `HALT` had read the next opcode in its first idle M-cycle, so on the wake the block runs first, then that opcode, and only then an interrupt. That read did not advance `PC`, so the same byte is fetched again, as in the `HALT` bug.
   - If the CPU fell asleep outside an HBlank and wakes inside one, the wake requests one block.
   - If the CPU fell asleep inside an HBlank, the wake requests nothing.
+- [hardware fact] `STOP` stops HDMA too, although the CGB PPU keeps running, and the wake follows the same three cases (DocBoy `hdma/interactive/hdma_stop_resume_*`). SameBoy uses one rule for both (`Core/sm83_cpu.c`, `leave_stop_mode`).
 - [hardware fact] The pause of a speed switch follows the same three cases, except when a request is pending:
   - On a switch to double speed the block runs inside the pause. It ends HDMA: `HDMA5` reads bit `7` set and a length that does not count that block.
   - On a switch to normal speed the block is held until the pause ends.

@@ -51,6 +51,7 @@ const SCREEN_WIDTH: usize = 160;
 const SCREEN_HEIGHT: usize = 144;
 const FRAMEBUFFER_PIXELS: usize = SCREEN_WIDTH * SCREEN_HEIGHT;
 const RGB555_WHITE: u16 = 0x7FFF;
+const PANEL_SHADE_BLACK: u8 = 3;
 const RGB555_LIGHT_GRAY: u16 = 0x5294;
 const RGB555_DARK_GRAY: u16 = 0x294A;
 const RGB555_BLACK: u16 = 0x0000;
@@ -640,6 +641,8 @@ pub struct PpuRuntimeState {
     interrupts_awaiting_dots: [u8; 2],
     blank_frame_active: bool,
     system_stop_active: bool,
+    /// `STOP` caught a CGB PPU outside mode `3`, so the PPU reads every palette color as black until the CPU wakes.
+    cgb_stop_blocks_palettes: bool,
     oam_corruption_controller: OamCorruptionController,
     mode2_scan_state: Mode2ScanState,
     window_state: WindowState,
@@ -662,6 +665,8 @@ struct PpuRuntimeSaveState {
     interrupts_awaiting_dots: [u8; 2],
     blank_frame_active: bool,
     system_stop_active: bool,
+    #[serde(default)]
+    cgb_stop_blocks_palettes: bool,
     oam_corruption_controller: OamCorruptionController,
     mode2_scan_state: Mode2ScanState,
     window_state: WindowState,
@@ -681,6 +686,7 @@ impl PpuRuntimeState {
             interrupts_awaiting_dots: self.interrupts_awaiting_dots,
             blank_frame_active: self.blank_frame_active,
             system_stop_active: self.system_stop_active,
+            cgb_stop_blocks_palettes: self.cgb_stop_blocks_palettes,
             oam_corruption_controller: self.oam_corruption_controller,
             mode2_scan_state: self.mode2_scan_state.clone(),
             window_state: self.window_state.clone(),
@@ -699,6 +705,7 @@ impl PpuRuntimeState {
         self.interrupts_awaiting_dots = state.interrupts_awaiting_dots;
         self.blank_frame_active = state.blank_frame_active;
         self.system_stop_active = state.system_stop_active;
+        self.cgb_stop_blocks_palettes = state.cgb_stop_blocks_palettes;
         self.oam_corruption_controller = state.oam_corruption_controller;
         self.mode2_scan_state = state.mode2_scan_state.clone();
         self.window_state = state.window_state.clone();
@@ -720,6 +727,7 @@ impl Default for PpuRuntimeState {
             interrupts_awaiting_dots: [0; 2],
             blank_frame_active: false,
             system_stop_active: false,
+            cgb_stop_blocks_palettes: false,
             oam_corruption_controller: OamCorruptionController,
             mode2_scan_state: Mode2ScanState::default(),
             window_state: WindowState::default(),

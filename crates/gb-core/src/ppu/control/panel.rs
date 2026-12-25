@@ -119,6 +119,7 @@ impl PpuRuntimeState {
         self.interrupts_awaiting_dots = [0; 2];
         self.blank_frame_active = false;
         self.system_stop_active = false;
+        self.cgb_stop_blocks_palettes = false;
         self.oam_corruption_controller = OamCorruptionController;
         self.mode2_scan_state.reset();
         self.window_state.reset();

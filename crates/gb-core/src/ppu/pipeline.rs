@@ -298,6 +298,10 @@ impl Ppu {
     }
 
     pub(super) fn map_mixed_pixel_to_panel_shade(&self, pixel: MixedPixel) -> u8 {
+        if self.runtime.cgb_stop_blocks_palettes {
+            return PANEL_SHADE_BLACK;
+        }
+
         let visible_registers = self.mode3_register_latches().visible();
         let palette = visible_registers.palette_for_mixed_pixel(
             pixel,
@@ -308,6 +312,10 @@ impl Ppu {
     }
 
     pub(super) fn map_mixed_pixel_to_cgb_rgb555(&self, pixel: MixedPixel) -> u16 {
+        if self.runtime.cgb_stop_blocks_palettes {
+            return panel_shade_to_rgb555(PANEL_SHADE_BLACK);
+        }
+
         if self.uses_cgb_compatibility_rgb555_adapter() {
             return self.map_mixed_pixel_to_cgb_compatibility_rgb555(pixel);
         }
@@ -382,6 +390,7 @@ impl Ppu {
     ) -> bool {
         self.visible_output == PpuVisibleOutputState::Driving
             && self.operating_mode.uses_dmg_software_contract()
+            && !self.runtime.cgb_stop_blocks_palettes
             && !bg_enabled
             && matches!(pixel.source, MixedPixelSource::Background)
     }

@@ -1113,25 +1113,22 @@ impl Ppu {
         self.runtime.stat_state.cpu_double_speed = double_speed;
     }
 
+    /// Follows the CPU in and out of `STOP` and the pause of a speed switch.
+    ///
+    /// The DMG screen goes white at once. The CGB PPU keeps drawing: it holds the memory locks of the mode that `STOP` caught, so it only gets colors from the palettes when that was mode `3`.
     pub(crate) fn set_system_stop_active(&mut self, active: bool) {
         if self.system_stop_active == active {
             return;
         }
 
         self.system_stop_active = active;
-        if active && !self.cgb_stop_preserves_mode3_output() {
-            let stop_panel_shade = if self.console_model.is_cgb_family() {
-                3
-            } else {
-                0
-            };
-            self.fill_visible_buffers_with_panel_shade(stop_panel_shade);
+        if self.console_model.is_cgb_family() {
+            self.cgb_stop_blocks_palettes =
+                active && self.current_access_mode() != PpuAccessMode::Drawing;
+        } else if active {
+            self.fill_visible_buffers_with_panel_shade(0);
         }
         self.refresh_visible_output();
-    }
-
-    pub(in crate::ppu) fn cgb_stop_preserves_mode3_output(&self) -> bool {
-        self.console_model.is_cgb_family() && self.current_access_mode() == PpuAccessMode::Drawing
     }
 
     pub fn scheduler_trace_message(&self, context: &CycleContext) -> String {
