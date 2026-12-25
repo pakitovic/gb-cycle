@@ -255,7 +255,6 @@ impl Ppu {
                 self.current_mode3_live_register_write_context(previous_mmio_registers);
             self.apply_dmg_lcdc0_live_bg_enable_write(write_context);
             self.apply_dmg_lcdc1_live_obj_enable_write(write_context);
-            self.apply_dmg_lcdc2_live_obj_size_write(write_context);
         }
     }
 
@@ -808,8 +807,6 @@ impl Ppu {
             obj_fetcher_stage_dot: self.obj_pipeline_state.fetch.stage_dot,
             obj_fetcher_requested_sprite,
             obj_fetcher_resolved_sprite,
-            obj_fetcher_selected_obj_height: self.obj_pipeline_state.fetch.selected_obj_height,
-            obj_fetcher_latched_obj_height: self.obj_pipeline_state.fetch.latched_obj_height,
             obj_fetcher_resolved_tile_index: obj_fetcher_resolved_tile
                 .map(|(tile_index, _)| tile_index),
             obj_fetcher_resolved_tile_row: obj_fetcher_resolved_tile.map(|(_, tile_row)| tile_row),

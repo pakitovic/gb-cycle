@@ -130,8 +130,6 @@ fn cgb_obj_fetch_uses_attribute_tile_bank_and_carries_palette_sideband() {
         sprite_slot: 0,
         sprite: Some(sprite),
         resolved_sprite: Some(sprite),
-        selected_obj_height: 8,
-        latched_obj_height: 8,
         resolved_tile_index: Some(sprite.tile_index),
         resolved_tile_row: Some(0),
         ..ObjFetchState::default()

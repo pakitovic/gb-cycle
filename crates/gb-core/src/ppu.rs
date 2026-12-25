@@ -117,12 +117,10 @@ const MODE3_ABSTRACT_PREVISIBLE_TRANSFER_DOTS: u8 =
 const MODE0_START_DOT: u16 = MODE2_DOTS + MODE3_BASELINE_DOTS;
 /// Dots by which the modeled pixel pipeline runs ahead of the palette lookup, so a palette write still reaches the pixels output within them.
 const PALETTE_WRITE_LEAD_DOTS: usize = 4;
-/// The modeled pipeline outputs pixels this many dots ahead of the point where CGB hardware running DMG software applies `LCDC.0`.
-const CGB_LCDC_BG_ENABLE_LEAD_DOTS: usize = 2;
-/// Same lead for a write that turns `LCDC.1` off. Mealybug `m3_lcdc_obj_en_change` and its variant measure it on CPU-CGB-C and CPU-CGB-D.
-const CGB_LCDC_OBJ_ENABLE_LEAD_DOTS: usize = 2;
+/// The modeled pipeline outputs pixels this many dots ahead of the point where CGB hardware running DMG software applies `LCDC.0` and a write that turns `LCDC.1` off. Mealybug `m3_lcdc_bg_en_change`, `m3_lcdc_obj_en_change` and its variant measure it on CPU-CGB-C and CPU-CGB-D.
+const CGB_LCDC_PIXEL_LEAD_DOTS: usize = 2;
 /// Same lead on DMG-family models. The first pixel of a line stays reachable for `PALETTE_WRITE_LEAD_DOTS`, as it does for a palette write.
-const DMG_LCDC_BG_ENABLE_LEAD_DOTS: usize = 3;
+const DMG_LCDC_PIXEL_LEAD_DOTS: usize = 3;
 const OAM_ENTRY_BYTES: usize = 4;
 const OAM_SPRITE_COUNT: u8 = 40;
 const MODE2_T_CYCLES_PER_OAM_ENTRY: u16 = 2;
@@ -504,7 +502,9 @@ pub(crate) struct PpuRasterPosition {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PpuPanelState {
     visible_output: PpuVisibleOutputState,
-    dmg_panel_live_write_state: DmgPanelLiveWriteState,
+    /// Line dot at which each of the last visible pixels left the pipeline, indexed by `visible_x` modulo the array length.
+    #[serde(default)]
+    recent_visible_pixel_line_dots: [u16; PALETTE_WRITE_LEAD_DOTS],
     #[serde(with = "serde_big_array::BigArray")]
     current_scanline_pixels: [u8; SCREEN_WIDTH],
     #[serde(with = "serde_big_array::BigArray")]
@@ -530,7 +530,7 @@ impl Default for PpuPanelState {
     fn default() -> Self {
         Self {
             visible_output: PpuVisibleOutputState::ForcedBlank,
-            dmg_panel_live_write_state: DmgPanelLiveWriteState::default(),
+            recent_visible_pixel_line_dots: [0; PALETTE_WRITE_LEAD_DOTS],
             current_scanline_pixels: [0; SCREEN_WIDTH],
             current_scanline_bg_pixels: [0; SCREEN_WIDTH],
             current_scanline_mixed_pixels: [MixedPixel::background(0); SCREEN_WIDTH],

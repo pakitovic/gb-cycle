@@ -3,8 +3,7 @@ use super::*;
 impl Ppu {
     pub(in crate::ppu) fn record_visible_pixel_line_dot(&mut self, visible_x: usize) {
         let line_dot = self.line_dot;
-        self.dmg_panel_live_write_state
-            .recent_visible_pixel_line_dots[visible_x % PALETTE_WRITE_LEAD_DOTS] = line_dot;
+        self.recent_visible_pixel_line_dots[visible_x % PALETTE_WRITE_LEAD_DOTS] = line_dot;
     }
 
     /// Returns the visible pixels of this line that left the pipeline during the last `lead_dots` dots.
@@ -14,9 +13,7 @@ impl Ppu {
     ) -> std::ops::Range<usize> {
         debug_assert!(lead_dots <= PALETTE_WRITE_LEAD_DOTS);
         let visible_end = usize::from(self.bg_pipeline_state.visible_pixels_output);
-        let output_dots = &self
-            .dmg_panel_live_write_state
-            .recent_visible_pixel_line_dots;
+        let output_dots = &self.recent_visible_pixel_line_dots;
         let start = (visible_end.saturating_sub(lead_dots)..visible_end)
             .find(|x| {
                 self.line_dot
@@ -44,9 +41,7 @@ impl Ppu {
             if !register_affects_pixel(register, mixed_pixel) {
                 continue;
             }
-            let output_dot = self
-                .dmg_panel_live_write_state
-                .recent_visible_pixel_line_dots[x % PALETTE_WRITE_LEAD_DOTS];
+            let output_dot = self.recent_visible_pixel_line_dots[x % PALETTE_WRITE_LEAD_DOTS];
             let is_oldest_dot =
                 usize::from(self.line_dot - output_dot) == PALETTE_WRITE_LEAD_DOTS - 1;
             let palette = if self.console_model.is_dmg_family() && is_oldest_dot && x != 0 {
