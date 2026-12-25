@@ -1,30 +1,6 @@
 use super::super::*;
 
-fn dmg_skip_boot_power_on_rig() -> PpuTestRig {
-    let mut ppu = PpuTestRig::dmg();
-    ppu.apply_startup_state(PpuStartupState {
-        lcdc: 0x91,
-        stat: 0x85,
-        scy: 0x00,
-        scx: 0x00,
-        ly: 0x00,
-        lyc: 0x00,
-        bgp: 0xFC,
-        wy: 0x00,
-        wx: 0x00,
-        obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
-    });
-    ppu.apply_dmg_skip_boot_stat_irq_startup_phase();
-    ppu
-}
-
-fn set_dmg_skip_boot_power_on_delay(ppu: &mut PpuTestRig, delay_mcycles: u16) {
-    let absolute_dot = 36 + u32::from(delay_mcycles) * 4;
-    ppu.ly = (absolute_dot / u32::from(DOTS_PER_SCANLINE)) as u8;
-    ppu.line_dot = (absolute_dot % u32::from(DOTS_PER_SCANLINE)) as u16;
-}
-
-fn dmg_real_boot_handoff_power_on_rig() -> PpuTestRig {
+fn dmg_boot_handoff_rig() -> PpuTestRig {
     let mut ppu = PpuTestRig::dmg();
     ppu.apply_startup_state(PpuStartupState {
         lcdc: 0x91,
@@ -46,7 +22,7 @@ fn dmg_real_boot_handoff_power_on_rig() -> PpuTestRig {
 }
 
 /// Ticks the live raster to the position a CPU read observes `delay_mcycles` after the first possible one.
-fn set_dmg_real_boot_handoff_power_on_delay(ppu: &mut PpuTestRig, delay_mcycles: u16) {
+fn advance_to_power_on_delay(ppu: &mut PpuTestRig, delay_mcycles: u16) {
     let frame_dots = u32::from(DOTS_PER_SCANLINE) * u32::from(TOTAL_SCANLINES);
     let base_dot = 153 * u32::from(DOTS_PER_SCANLINE) + 432;
     let target_dot = (base_dot + u32::from(delay_mcycles) * 4) % frame_dots;
@@ -74,7 +50,7 @@ fn stat_keeps_live_mode_and_coincidence_bits_outside_the_writable_mask() {
 
     ppu.write_register(0xFF41, 0xFF);
 
-    assert_eq!(ppu.read_register(0xFF41), 0xFD);
+    assert_eq!(ppu.read_register(0xFF41), 0xFE);
 }
 
 #[test]
@@ -384,7 +360,6 @@ fn dmg_stat_write_quirk_requests_for_nonzero_enable_writes_in_vblank() {
     });
     ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     ppu.blank_frame_active = false;
-    ppu.startup_mode_latch = None;
     ppu.line_dot = 8;
     assert_eq!(ppu.snapshot().mode, PpuAccessMode::VBlank);
     assert!(drain_ppu_interrupts(&mut ppu).is_empty());
@@ -415,7 +390,6 @@ fn dmg_lcd_restart_nonzero_stat_write_does_not_spuriously_request_before_lyc1() 
     });
     ppu.lcd_restart_phase = PpuLcdRestartPhase::first_line_after_enable();
     ppu.blank_frame_active = true;
-    ppu.startup_mode_latch = None;
     ppu.line_dot = 36;
     assert_eq!(ppu.snapshot().mode, PpuAccessMode::HBlank);
     assert!(!ppu.snapshot().lyc_coincidence);
@@ -456,7 +430,6 @@ fn dmg_vblank_stat_write_quirk_keeps_the_line153_lyc0_source() {
     });
     ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     ppu.blank_frame_active = false;
-    ppu.startup_mode_latch = None;
     ppu.line_dot = 8;
     ppu.write_register(0xFF41, STAT_LYC_INTERRUPT_ENABLE_BIT);
     assert_eq!(
@@ -493,7 +466,6 @@ fn dmg_lcd_restart_line1_cpu_stat_read_delays_lyc_coincidence_publication() {
     });
     ppu.lcd_restart_phase = PpuLcdRestartPhase::first_line_after_enable();
     ppu.blank_frame_active = true;
-    ppu.startup_mode_latch = None;
     ppu.line_dot = 1;
 
     assert!(ppu.snapshot().lyc_coincidence);
@@ -532,7 +504,6 @@ fn dmg_stat_write_from_lyc_to_mode2_requests_only_on_the_first_dot_of_line0() {
         });
         ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
         ppu.blank_frame_active = false;
-        ppu.startup_mode_latch = None;
         ppu.line_dot = line_dot;
         ppu.stat_state.irq_line = true;
         drain_ppu_interrupts(&mut ppu);
@@ -562,7 +533,6 @@ fn dmg_stat_write_quirk_uses_explicit_line_dot_windows() {
     hblank_start.apply_startup_state(startup);
     hblank_start.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     hblank_start.blank_frame_active = false;
-    hblank_start.startup_mode_latch = None;
     hblank_start.line_dot = hblank_start.current_mode0_start_dot();
 
     hblank_start.write_register(0xFF41, 0x00);
@@ -574,7 +544,6 @@ fn dmg_stat_write_quirk_uses_explicit_line_dot_windows() {
     hblank_quirk.apply_startup_state(startup);
     hblank_quirk.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     hblank_quirk.blank_frame_active = false;
-    hblank_quirk.startup_mode_latch = None;
     hblank_quirk.line_dot = hblank_quirk.current_mode0_start_dot() + 4;
 
     hblank_quirk.write_register(0xFF41, 0x00);
@@ -589,7 +558,6 @@ fn dmg_stat_write_quirk_uses_explicit_line_dot_windows() {
     oam_start.apply_startup_state(PpuStartupState { ly: 2, ..startup });
     oam_start.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     oam_start.blank_frame_active = false;
-    oam_start.startup_mode_latch = None;
     oam_start.line_dot = 0;
 
     oam_start.write_register(0xFF41, 0x00);
@@ -604,7 +572,6 @@ fn dmg_stat_write_quirk_uses_explicit_line_dot_windows() {
     oam_late.apply_startup_state(PpuStartupState { ly: 2, ..startup });
     oam_late.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     oam_late.blank_frame_active = false;
-    oam_late.startup_mode_latch = None;
     oam_late.line_dot = 4;
 
     oam_late.write_register(0xFF41, 0x00);
@@ -616,7 +583,6 @@ fn dmg_stat_write_quirk_uses_explicit_line_dot_windows() {
     frame_start.apply_startup_state(PpuStartupState { ly: 0, ..startup });
     frame_start.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     frame_start.blank_frame_active = false;
-    frame_start.startup_mode_latch = None;
     frame_start.line_dot = 4;
 
     frame_start.write_register(0xFF41, 0x00);
@@ -644,7 +610,6 @@ fn cgb_stat_write_does_not_inherit_the_dmg_spurious_interrupt_quirk() {
         ppu.apply_operating_mode_state(operating_mode);
         ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
         ppu.blank_frame_active = false;
-        ppu.startup_mode_latch = None;
         ppu.line_dot = ppu.current_mode0_start_dot() + 4;
 
         ppu.write_register(0xFF41, 0x00);
@@ -675,7 +640,6 @@ fn stat_write_during_oam_scan_finds_the_mode2_source_already_low() {
     });
     ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     ppu.blank_frame_active = false;
-    ppu.startup_mode_latch = None;
     ppu.line_dot = 24;
     ppu.refresh_stat_irq_line();
     assert_eq!(ppu.snapshot().mode, PpuAccessMode::OamScan);
@@ -815,7 +779,6 @@ fn cgb_ly_read_catches_the_change_as_the_and_of_both_values() {
             obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
         });
         ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
-        ppu.startup_mode_latch = None;
         ppu.runtime.stat_state.cpu_double_speed = double_speed;
 
         let reads = [3, 2, 1].map(|dots_left| {
@@ -830,94 +793,44 @@ fn cgb_ly_read_catches_the_change_as_the_and_of_both_values() {
 }
 
 #[test]
-fn ly_read_advances_early_only_on_visible_hblank_lines() {
-    let mut visible = PpuTestRig::dmg();
-    visible.apply_startup_state(PpuStartupState {
-        lcdc: 0x80,
-        stat: 0x00,
-        scy: 0x00,
-        scx: 0x00,
-        ly: 0x20,
-        lyc: 0x00,
-        bgp: 0x00,
-        wy: 0x00,
-        wx: 0x00,
-        obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
-    });
-    assert_eq!(LY_READ_ADVANCE_START_DOT, DOTS_PER_SCANLINE - 5);
-    visible.line_dot = LY_READ_ADVANCE_START_DOT - 1;
-    assert_eq!(visible.snapshot().mode, PpuAccessMode::HBlank);
-    assert_eq!(visible.read_register(0xFF44), 0x20);
+fn dmg_ly_read_advances_with_the_raster_on_visible_and_vblank_lines() {
+    for ly in [0x20, 0x90] {
+        let mut ppu = PpuTestRig::dmg();
+        ppu.apply_startup_state(PpuStartupState {
+            lcdc: 0x80,
+            stat: 0x00,
+            scy: 0x00,
+            scx: 0x00,
+            ly,
+            lyc: 0x00,
+            bgp: 0x00,
+            wy: 0x00,
+            wx: 0x00,
+            obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
+        });
 
-    visible.line_dot = LY_READ_ADVANCE_START_DOT;
-    assert_eq!(visible.snapshot().mode, PpuAccessMode::HBlank);
-    assert_eq!(visible.read_register(0xFF44), 0x21);
+        ppu.line_dot = DOTS_PER_SCANLINE - 1;
+        assert_eq!(ppu.read_register(0xFF44), ly);
 
-    let mut vblank = PpuTestRig::dmg();
-    vblank.apply_startup_state(PpuStartupState {
-        lcdc: 0x80,
-        stat: 0x01,
-        scy: 0x00,
-        scx: 0x00,
-        ly: 0x90,
-        lyc: 0x00,
-        bgp: 0x00,
-        wy: 0x00,
-        wx: 0x00,
-        obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
-    });
-    vblank.line_dot = LY_READ_ADVANCE_START_DOT;
-    assert_eq!(vblank.snapshot().mode, PpuAccessMode::VBlank);
-    assert_eq!(vblank.read_register(0xFF44), 0x90);
-}
-
-#[test]
-fn dmg_skip_boot_ly_readback_lags_the_synthetic_first_frame_until_vblank() {
-    let mut ppu = PpuTestRig::dmg();
-    ppu.apply_startup_state(PpuStartupState {
-        lcdc: 0x91,
-        stat: 0x85,
-        scy: 0x00,
-        scx: 0x00,
-        ly: 0x00,
-        lyc: 0x00,
-        bgp: 0xFC,
-        wy: 0x00,
-        wx: 0x00,
-        obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
-    });
-    ppu.apply_dmg_skip_boot_stat_irq_startup_phase();
-
-    assert_eq!(ppu.read_register(0xFF44), 153);
-
-    ppu.ly = 65;
-    ppu.line_dot = 56;
-    assert_eq!(ppu.read_register(0xFF44), 64);
-
-    ppu.ly = VISIBLE_SCANLINES - 1;
-    ppu.line_dot = DOTS_PER_SCANLINE - 1;
-    ppu.tick();
-    assert_eq!(ppu.read_register(0xFF44), VISIBLE_SCANLINES);
-}
-
-#[test]
-fn dmg_skip_boot_power_on_cpu_ly_read_uses_the_boot_facing_publication_table() {
-    let mut ppu = dmg_skip_boot_power_on_rig();
-
-    for (delay_mcycles, expected_ly) in [(0, 0), (119, 0), (120, 1), (233, 1), (234, 2)] {
-        set_dmg_skip_boot_power_on_delay(&mut ppu, delay_mcycles);
-
-        assert_eq!(
-            ppu.read_register_with_source(0xFF44, PpuRegisterReadSource::CpuBusOperation),
-            expected_ly,
-            "delay {delay_mcycles}"
-        );
+        ppu.tick();
+        assert_eq!(ppu.line_dot, 0);
+        assert_eq!(ppu.read_register(0xFF44), ly + 1);
     }
 }
 
 #[test]
-fn dmg_skip_boot_power_on_cpu_stat_read_uses_the_boot_facing_publication_table() {
-    let mut ppu = dmg_skip_boot_power_on_rig();
+fn dmg_boot_handoff_raster_gives_the_power_on_ly_and_stat_reads() {
+    let mut ppu = dmg_boot_handoff_rig();
+
+    for (delay_mcycles, expected_ly) in [(0, 0), (119, 0), (120, 1), (233, 1), (234, 2)] {
+        advance_to_power_on_delay(&mut ppu, delay_mcycles);
+
+        assert_eq!(
+            ppu.read_register_with_source(0xFF44, PpuRegisterReadSource::CpuBusOperation),
+            expected_ly,
+            "LY delay {delay_mcycles}"
+        );
+    }
 
     for (delay_mcycles, expected_stat) in [
         (0, 0x85),
@@ -938,40 +851,7 @@ fn dmg_skip_boot_power_on_cpu_stat_read_uses_the_boot_facing_publication_table()
         (234, 0x80),
         (235, 0x82),
     ] {
-        set_dmg_skip_boot_power_on_delay(&mut ppu, delay_mcycles);
-
-        assert_eq!(
-            ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation),
-            expected_stat,
-            "delay {delay_mcycles}"
-        );
-    }
-}
-
-#[test]
-fn dmg_real_boot_handoff_power_on_cpu_reads_use_the_wrapped_boot_facing_publication_table() {
-    let mut ppu = dmg_real_boot_handoff_power_on_rig();
-
-    for (delay_mcycles, expected_ly) in [(0, 0), (119, 0), (120, 1), (233, 1), (234, 2)] {
-        set_dmg_real_boot_handoff_power_on_delay(&mut ppu, delay_mcycles);
-
-        assert_eq!(
-            ppu.read_register_with_source(0xFF44, PpuRegisterReadSource::CpuBusOperation),
-            expected_ly,
-            "LY delay {delay_mcycles}"
-        );
-    }
-
-    for (delay_mcycles, expected_stat) in [
-        (0, 0x85),
-        (6, 0x84),
-        (7, 0x86),
-        (120, 0x80),
-        (121, 0x82),
-        (234, 0x80),
-        (235, 0x82),
-    ] {
-        set_dmg_real_boot_handoff_power_on_delay(&mut ppu, delay_mcycles);
+        advance_to_power_on_delay(&mut ppu, delay_mcycles);
 
         assert_eq!(
             ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation),

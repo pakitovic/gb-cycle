@@ -163,8 +163,6 @@ impl Ppu {
             return coincidence_source || line_153_lyc0_pretrigger_source;
         }
 
-        let mode0_pretrigger_source = stat_interrupt_enable & STAT_MODE0_INTERRUPT_ENABLE_BIT != 0
-            && self.mode0_stat_pretrigger_window_active();
         let mode2_pretrigger_source = self.ordinary_mode2_stat_pretrigger_source();
         let mode2_vblank_entry_source = self.mode2_vblank_entry_stat_source();
         let mode_source = match self.current_stat_irq_access_mode() {
@@ -188,7 +186,6 @@ impl Ppu {
         coincidence_source
             || line_153_lyc0_pretrigger_source
             || mode_source
-            || mode0_pretrigger_source
             || mode2_pretrigger_source
             || mode2_vblank_entry_source
     }
@@ -209,45 +206,15 @@ impl Ppu {
             && !self.lcd_restart_phase.is_first_line_after_enable_active(0)
     }
 
-    /// The Mode `0` STAT request leads the visible HBlank boundary. The DMG-family lead is what places the `SCX&7` groups on the CPU M-cycle grid: `0..=2`, `3..=6`, and `7` for instruction boundaries, and `0`, `1..=4`, and `5..=7` for the earlier `HALT` sample.
-    fn mode0_stat_pretrigger_window_active(&self) -> bool {
-        let mode0_start_dot = self.mode0_stat_reference_dot();
-
-        self.console_model.is_dmg_family()
-            && !self.runtime.stat_state.lcd_restart_raster_phase_active
-            && !self.runtime.stat_state.startup_mode0_irq_phase_active
-            && self.ly < VISIBLE_SCANLINES
-            && self.line_dot < mode0_start_dot
-            && self.line_dot + DMG_MODE0_STAT_PRETRIGGER_DOTS >= mode0_start_dot
-    }
-
-    /// True on every frame that keeps the raster phase of an `LCDC.7` enable. One frame is a whole number of M-cycles, so the phase does not change after the first, blank frame. The CGB family has no other phase.
-    pub(in crate::ppu) fn lcd_restart_publication_phase_active(&self) -> bool {
-        self.runtime.blank_frame_active
-            || self.console_model.is_cgb_family()
-            || self.runtime.stat_state.lcd_restart_raster_phase_active
-    }
-
     fn current_stat_irq_access_mode(&self) -> PpuAccessMode {
         let lcd_restart_first_line = self
             .lcd_restart_phase
             .is_first_line_after_enable_active(self.ly);
-        if lcd_restart_first_line && self.line_dot < self.lcd_reenable_line0_mode0_irq_dot() {
+        if lcd_restart_first_line && self.line_dot < self.current_mode0_stat_irq_start_dot() {
             return PpuAccessMode::Drawing;
         }
 
-        if !lcd_restart_first_line
-            && self.runtime.stat_state.startup_mode0_irq_phase_active
-            && self.current_access_mode() == PpuAccessMode::HBlank
-            && self.line_dot < self.current_mode0_stat_irq_start_dot()
-        {
-            return PpuAccessMode::Drawing;
-        }
-
-        if !lcd_restart_first_line
-            && (self.console_model.is_cgb_family()
-                || self.runtime.stat_state.lcd_restart_raster_phase_active)
-            && self.current_access_mode() == PpuAccessMode::HBlank
+        if self.current_access_mode() == PpuAccessMode::HBlank
             && self.line_dot < self.current_mode0_stat_irq_start_dot()
         {
             return PpuAccessMode::Drawing;
@@ -279,33 +246,13 @@ impl Ppu {
 
     fn current_mode0_stat_irq_start_dot(&self) -> u16 {
         let mode0_start_dot = self.mode0_stat_reference_dot();
-        if self.runtime.stat_state.startup_mode0_irq_phase_active {
-            let startup_scx_seam_delay = if matches!(self.scx & 0x07, 3 | 7) {
-                64
-            } else {
-                60
-            };
-            return mode0_start_dot.saturating_add(startup_scx_seam_delay);
-        }
 
         // CGB-family CPUs sample at the end of the M-cycle whether they run or halt, so one start gives the `SCX&7` groups `0..=2`, `3..=6`, and `7` to both.
-        if self.console_model.is_cgb_family()
-            || !self.runtime.stat_state.lcd_restart_raster_phase_active
-        {
+        if self.console_model.is_cgb_family() {
             return mode0_start_dot;
         }
 
-        mode0_start_dot.saturating_add(DMG_LCD_RESTART_MODE0_STAT_IRQ_DELAY_DOTS)
-    }
-
-    fn lcd_reenable_line0_mode0_irq_dot(&self) -> u16 {
-        let delay_dots = if self.console_model.is_dmg_family() {
-            DMG_LCD_RESTART_MODE0_STAT_IRQ_DELAY_DOTS
-        } else {
-            0
-        };
-
-        self.mode0_stat_reference_dot() + delay_dots
+        mode0_start_dot.saturating_add(DMG_MODE0_STAT_IRQ_DELAY_DOTS)
     }
 
     fn mode0_stat_irq_edge_hidden_from_same_cycle_cpu_if(&self) -> bool {
@@ -317,20 +264,7 @@ impl Ppu {
             return false;
         }
 
-        if self.mode0_stat_pretrigger_window_active() {
-            return true;
-        }
-
-        let mode0_start_dot = if self
-            .lcd_restart_phase
-            .is_first_line_after_enable_active(self.ly)
-        {
-            self.lcd_reenable_line0_mode0_irq_dot()
-        } else {
-            self.current_mode0_stat_irq_start_dot()
-        };
-
-        self.line_dot == mode0_start_dot
+        self.line_dot == self.current_mode0_stat_irq_start_dot()
             && self.current_stat_irq_access_mode() == PpuAccessMode::HBlank
     }
 
@@ -342,8 +276,7 @@ impl Ppu {
             && self.ly < VISIBLE_SCANLINES
             && !self.ordinary_mode2_stat_pretrigger_source()
             && !self.mode2_vblank_entry_stat_source()
-            && (self.mode0_stat_pretrigger_window_active()
-                || self.current_stat_irq_access_mode() == PpuAccessMode::HBlank)
+            && self.current_stat_irq_access_mode() == PpuAccessMode::HBlank
     }
 
     /// A CPU write to `IF` wins over a DMG-family Mode `0` STAT request raised on the same T-cycle, and on the CGB family over every PPU request that arrives until the next dot (Gambatte `m2int_m2irq_ifw_2`, `m2int_m0irq_scx3_ifw_2`, `m2int_m0irq_scx3_ifw_ds_2`).
@@ -495,9 +428,7 @@ impl Ppu {
     }
 
     pub(crate) fn dmg_mode2_oam_halt_wake_deferred(&self) -> bool {
-        self.console_model.is_dmg_family()
-            && self.lcd_restart_publication_phase_active()
-            && self.ordinary_mode2_stat_pretrigger_source()
+        self.console_model.is_dmg_family() && self.ordinary_mode2_stat_pretrigger_source()
     }
 
     pub(crate) fn dmg_mode2_vblank_entry_halt_wake_deferred(&self) -> bool {
@@ -763,12 +694,7 @@ impl Ppu {
         self.ly = 0;
         self.line_dot = 0;
         self.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
-        self.runtime.stat_state.lcd_restart_raster_phase_active = false;
-        self.runtime.stat_state.startup_mode0_irq_phase_active = false;
         self.runtime.stat_state.vblank_wrap_line0_stat_delay_active = false;
-        self.runtime.stat_state.skip_boot_ly_read_lag_active = false;
-        self.runtime.stat_state.boot_power_on_ppu_phase_active = false;
-        self.runtime.stat_state.boot_power_on_ppu_phase_base_dot = 0;
         self.runtime
             .stat_state
             .line_153_lyc0_stat_irq_pretrigger_pending = false;
@@ -786,12 +712,7 @@ impl Ppu {
         self.line_dot = LCD_REENABLE_INITIAL_LINE_DOT;
         self.lcd_restart_phase = PpuLcdRestartPhase::first_line_after_enable();
         self.runtime.stat_state.lcd_disabled_lyc_coincidence = false;
-        self.runtime.stat_state.lcd_restart_raster_phase_active = true;
-        self.runtime.stat_state.startup_mode0_irq_phase_active = false;
         self.runtime.stat_state.vblank_wrap_line0_stat_delay_active = false;
-        self.runtime.stat_state.skip_boot_ly_read_lag_active = false;
-        self.runtime.stat_state.boot_power_on_ppu_phase_active = false;
-        self.runtime.stat_state.boot_power_on_ppu_phase_base_dot = 0;
         self.runtime
             .stat_state
             .line_153_lyc0_stat_irq_pretrigger_pending = false;
@@ -806,7 +727,6 @@ impl Ppu {
     pub(in crate::ppu) fn enter_lcd_enable_pending_state(&mut self, delay_tcycles: u8) {
         self.lcd_state = PpuLcdState::Disabled;
         self.lcd_enable_pending_delay_tcycles = delay_tcycles;
-        self.runtime.startup_mode_latch = None;
         self.refresh_visible_output();
     }
 }

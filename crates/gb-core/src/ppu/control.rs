@@ -13,12 +13,6 @@ struct DmgPanelRepaintContext {
     historical_bgp: u8,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-struct PpuPublishedStatModeContext {
-    published_mode: PpuAccessMode,
-    current_mode: PpuAccessMode,
-}
-
 mod cgb_bus_access;
 mod irq;
 mod live_writes;

@@ -50,7 +50,6 @@ impl PpuPanelState {
 
 impl PpuRuntimeState {
     pub(in crate::ppu) fn reset_runtime_pipeline_state(&mut self) {
-        self.startup_mode_latch = None;
         self.mode2_scan_state.reset();
         self.window_state.reset();
         self.bg_pipeline_state.reset();
@@ -65,7 +64,6 @@ impl PpuRuntimeState {
     }
 
     pub(in crate::ppu) fn reset_for_startup(&mut self) {
-        self.startup_mode_latch = None;
         self.pending_interrupts = 0;
         self.pending_interrupts_hidden_from_cpu_if = 0;
         self.interrupts_awaiting_dots = [0; 2];
