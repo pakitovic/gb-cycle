@@ -74,21 +74,7 @@ impl Ppu {
                 self.runtime.bg_pipeline_state.push.entry_delay_remaining -= 1;
                 BgPushDotResult::EntryDelay
             }
-            BgPushDotOwnership::WaitingForEmptyFifo => {
-                if self
-                    .runtime
-                    .bg_pipeline_state
-                    .push
-                    .terminal_placeholder_tail_extra_hold_remaining
-                    > 0
-                {
-                    self.runtime
-                        .bg_pipeline_state
-                        .push
-                        .terminal_placeholder_tail_extra_hold_remaining -= 1;
-                }
-                BgPushDotResult::WaitingForEmptyFifo
-            }
+            BgPushDotOwnership::WaitingForEmptyFifo => BgPushDotResult::WaitingForEmptyFifo,
             BgPushDotOwnership::FifoBackedTransferObjectFetch => {
                 let started = self.try_start_object_fetch_from_current_dot(
                     ObjFetchStartSource::PushCachedBgFetch,
