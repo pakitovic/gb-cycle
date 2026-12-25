@@ -182,9 +182,9 @@ fn timer_startup_state_override_keeps_apu_div_phase_coherent() {
 }
 
 #[test]
-fn cgb_custom_boot_uses_cartridge_entry_timer_and_raster_phase() {
+fn cgb_skip_boot_uses_cartridge_entry_timer_and_raster_phase() {
     let mut machine = Machine::new(
-        MachineConfig::new(ConsoleModel::GameBoyColor).with_startup_mode(StartupMode::CustomBoot),
+        MachineConfig::new(ConsoleModel::GameBoyColor).with_startup_mode(StartupMode::SkipBoot),
     );
     machine
         .load_cartridge(build_cgb_native_binary_zero_new_licensee_test_rom(&[0x00]))
@@ -3724,73 +3724,45 @@ fn cgb_family_direct_boot_matches_the_real_boot_handoff_for_varied_headers() {
         rom[0x0144..0x0146].copy_from_slice(&new_licensee);
         rom[0x014B] = old_licensee;
 
-        let mut entry_states = Vec::new();
-        for startup_mode in [StartupMode::SkipBoot, StartupMode::CustomBoot] {
-            let mut machine = Machine::new(
-                MachineConfig::new(console_model)
-                    .with_revision(revision)
-                    .with_startup_mode(startup_mode),
-            );
-            machine
-                .load_cartridge(rom.clone())
-                .expect("test ROM should load");
-
-            let ppu = machine.ppu().snapshot();
-            let case = format!("header case {index}, {startup_mode:?}");
-            assert_eq!(
-                (
-                    machine.timer().snapshot().system_counter,
-                    (ppu.ly, ppu.line_dot)
-                ),
-                (counter, raster),
-                "{case}"
-            );
-            assert_eq!(machine.read_bus(0xFF44), raster.0, "{case}");
-            assert_eq!(machine.read_bus(0xFF41), 0x81, "{case}");
-            entry_states.push((
-                machine.cpu().snapshot(),
-                machine.ppu().snapshot(),
-                machine.apu().snapshot(),
-                machine.timer().snapshot(),
-            ));
-        }
-        assert_eq!(
-            entry_states[0], entry_states[1],
-            "header case {index}: both direct-start modes must enter in the same state"
+        let mut machine = Machine::new(
+            MachineConfig::new(console_model)
+                .with_revision(revision)
+                .with_startup_mode(StartupMode::SkipBoot),
         );
+        machine.load_cartridge(rom).expect("test ROM should load");
+
+        let ppu = machine.ppu().snapshot();
+        let case = format!("header case {index}");
+        assert_eq!(
+            (
+                machine.timer().snapshot().system_counter,
+                (ppu.ly, ppu.line_dot)
+            ),
+            (counter, raster),
+            "{case}"
+        );
+        assert_eq!(machine.read_bus(0xFF44), raster.0, "{case}");
+        assert_eq!(machine.read_bus(0xFF41), 0x81, "{case}");
     }
 }
 
 #[test]
-fn dmg_family_custom_boot_enters_in_the_same_state_as_skip_boot() {
-    let handheld = MachineConfig::new(ConsoleModel::GameBoy);
-    let sgb = MachineConfig::new(ConsoleModel::GameBoy).with_sgb_profile(SgbHostProfile::SgbNtsc);
-    let dmg0 = handheld.clone().with_revision(HardwareRevision::DmgCpu0);
-
-    for (name, config, raster) in [
-        ("DMG", handheld, Some((153, 396))),
-        ("DMG0", dmg0, Some((145, 92))),
-        // The SGB position depends on the cartridge header.
-        ("SGB", sgb, None),
+fn dmg_skip_boot_enters_at_the_boot_rom_handoff_position() {
+    for (revision, raster) in [
+        (HardwareRevision::DmgCpuC, (153, 396)),
+        (HardwareRevision::DmgCpu0, (145, 92)),
     ] {
-        let [skip_boot, custom_boot] =
-            [StartupMode::SkipBoot, StartupMode::CustomBoot].map(|startup_mode| {
-                let mut machine = Machine::new(config.clone().with_startup_mode(startup_mode));
-                machine
-                    .load_cartridge(build_sgb_test_rom(&[0x00]))
-                    .expect("supported SGB NoMBC image should load");
-                (
-                    machine.cpu().snapshot(),
-                    machine.ppu().snapshot(),
-                    machine.apu().snapshot(),
-                    machine.timer().snapshot(),
-                )
-            });
+        let mut machine = Machine::new(
+            MachineConfig::new(ConsoleModel::GameBoy)
+                .with_revision(revision)
+                .with_startup_mode(StartupMode::SkipBoot),
+        );
+        machine
+            .load_cartridge(build_dmg_compatible_test_rom(&[0x00]))
+            .expect("DMG test ROM should load");
 
-        assert_eq!(skip_boot, custom_boot, "{name}");
-        if let Some(raster) = raster {
-            assert_eq!((custom_boot.1.ly, custom_boot.1.line_dot), raster, "{name}");
-        }
+        let ppu = machine.ppu().snapshot();
+        assert_eq!((ppu.ly, ppu.line_dot), raster, "{revision:?}");
     }
 }
 

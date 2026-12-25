@@ -391,11 +391,8 @@ fn menu_item_labels_cover_runtime_variants_and_binding_summaries() {
 
     presentation.startup_mode = StartupMode::RealBoot;
     assert_eq!(presentation.item_label(MenuItem::StartupMode), "START REAL");
-    presentation.startup_mode = StartupMode::CustomBoot;
-    assert_eq!(
-        presentation.item_label(MenuItem::StartupMode),
-        "START CUSTOM"
-    );
+    presentation.startup_mode = StartupMode::SkipBoot;
+    assert_eq!(presentation.item_label(MenuItem::StartupMode), "START SKIP");
     presentation.execution_mode = ExecutionMode::Permissive;
     assert_eq!(
         presentation.item_label(MenuItem::ExecutionMode),

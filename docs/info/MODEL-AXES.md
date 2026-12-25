@@ -91,7 +91,7 @@ Do not use `ConsoleModel` just because it is nearby in the API. If the real ques
 
 ### Use `HardwareRevision` when the question is about CPU revision or revision-derived firmware
 
-Reach for `HardwareRevision` when the code needs to know the selected CPU/revision profile, load or verify the `RealBoot` firmware image derived from that profile, persist save-state metadata, or gate a tested revision-specific silicon behavior. Do not add a separate user-facing boot-ROM-kind setting: `RealBoot` firmware filename, expected size, and expected SHA-256 are derived from `HardwareRevision`, while `SkipBoot` and `CustomBoot` do not read boot-ROM bytes.
+Reach for `HardwareRevision` when the code needs to know the selected CPU/revision profile, load or verify the `RealBoot` firmware image derived from that profile, persist save-state metadata, or gate a tested revision-specific silicon behavior. Do not add a separate user-facing boot-ROM-kind setting: `RealBoot` firmware filename, expected size, and expected SHA-256 are derived from `HardwareRevision`, while `SkipBoot` does not read boot-ROM bytes.
 
 The authoritative default/active revision matrix and the matching boot-ROM filenames live in [`hardware/BOOT-ROM.md`](../hardware/BOOT-ROM.md#product-and-firmware-profiles). Keep this file focused on which axis production code should consult, not on duplicating boot-profile data.
 

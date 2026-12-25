@@ -46,7 +46,7 @@ fn generate_cases_inserts_missing_top_level_id_without_rewriting_run_id() {
     let template = root.join("template.toml");
     fs::write(
         &template,
-        "version = 1\nrom = \"/roms/game.gb\"\nmodel = \"DMG\"\nstartup = \"custom-boot\"\nmode = \"permissive\"\n\n[[run]]\nid = \"idle\"\nduration_seconds = 1\n",
+        "version = 1\nrom = \"/roms/game.gb\"\nmodel = \"DMG\"\nstartup = \"skip-boot\"\nmode = \"permissive\"\n\n[[run]]\nid = \"idle\"\nduration_seconds = 1\n",
     )
     .expect("template should write");
 

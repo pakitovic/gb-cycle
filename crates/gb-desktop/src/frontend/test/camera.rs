@@ -409,10 +409,6 @@ fn desktop_format_grayscale_and_key_helpers_cover_camera_paths() {
         "skip-boot"
     );
     assert_eq!(
-        super::super::startup_mode_name(StartupMode::CustomBoot),
-        "custom-boot"
-    );
-    assert_eq!(
         super::super::startup_mode_name(StartupMode::RealBoot),
         "real-boot"
     );

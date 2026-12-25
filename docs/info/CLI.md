@@ -64,7 +64,7 @@ cargo run -p gb-cli -- run path/to/rom.gb --tcycles 5000 --serial-out .artifacts
 cargo run -p gb-cli -- run path/to/rom.gb --frames 120 --framebuffer-out .artifacts/final.png
 ```
 
-`run` advances the same T-cycle core used by tests and desktop. If neither `--frames` nor `--tcycles` is provided, `skip-boot` and `custom-boot` stop after `120` completed frames, while `real-boot` stops after boot-ROM handoff plus `120` completed post-handoff frames with a `480`-frame safety cap if handoff never arrives. A run that starts inside VBlank, as `skip-boot` and `custom-boot` do on the DMG family, does not count that VBlank tail as a completed frame.
+`run` advances the same T-cycle core used by tests and desktop. If neither `--frames` nor `--tcycles` is provided, `skip-boot` stops after `120` completed frames, while `real-boot` stops after boot-ROM handoff plus `120` completed post-handoff frames with a `480`-frame safety cap if handoff never arrives. A run that starts inside VBlank, as `skip-boot` does on the DMG family, does not count that VBlank tail as a completed frame.
 
 Completed serial bytes can stream to stdout with `--serial-stdout`, be captured at the end with `--serial-out <path>`, or both. Run summaries, diagnostics, save metadata, artifact paths, executed T-cycles, completed frames, and serial byte counts are written as stderr `key=value` lines so scripts can parse stdout independently.
 
@@ -74,7 +74,7 @@ Completed serial bytes can stream to stdout with `--serial-stdout`, be captured 
 
 `--revision <dmg-cpu-0|dmg-cpu-c|cpu-mgb|cpu-cgb-0|cpu-cgb-c|cpu-cgb-d|cpu-cgb-e|cpu-agb-0|cpu-agb-a>` selects an active hardware revision for the chosen model and invalid pairs are rejected. `DMG` accepts `dmg-cpu-0` and `dmg-cpu-c`; `CGB` defaults to `cpu-cgb-e` but accepts explicit `cpu-cgb-0` for CGB-CPU 0 boot validation; `SGB` and `SGB2` expose only the profile-backed `dmg-cpu-c` GB core so the SGB startup state cannot accidentally use DMG0 direct-boot handoff rules; and `AGB` is the active `GB ADVANCE` GB/C compatibility profile, defaults to `cpu-agb-a`, and accepts explicit `cpu-agb-0` for AGB0 boot validation. `SGB` and `SGB2` use the DMG-compatible GB core behind an SGB host shell; `--sgb-standard <ntsc|pal>` is valid only with `--model SGB`, defaults to `ntsc`, and is rejected for `SGB2` because SGB2 uses its fixed NTSC profile.
 
-`--startup <skip-boot|custom-boot|real-boot>` selects the startup path. `skip-boot` is the fast direct-start tooling path; `custom-boot` currently starts in the same state as `skip-boot`; `real-boot` executes a private firmware image and requires `--boot-rom-dir <dir>` unless verification is explicitly relaxed.
+`--startup <skip-boot|real-boot>` selects the startup path. `skip-boot` is the fast direct-start tooling path; `real-boot` executes a private firmware image and requires `--boot-rom-dir <dir>` unless verification is explicitly relaxed.
 
 `RealBoot` derives the firmware filename from the effective model/revision/profile. Examples include `dmg_boot.bin`, `mgb_boot.bin`, `cgb_boot.bin`, `cgbE_boot.bin`, `cgb_agb0_boot.bin`, `cgb_agb_boot.bin`, `sgb_boot.bin`, and `sgb2_boot.bin`. `AGB` GB/C real boot uses `cgb_agb0_boot.bin` for `cpu-agb-0` and `cgb_agb_boot.bin` for `cpu-agb-a`; `gba_bios.bin` is not used by this core path. `--boot-rom` no longer exists; use `--boot-rom-dir <private-dir>` plus `--boot-rom-verify <off|warn|strict>` when overriding firmware lookup or verification.
 

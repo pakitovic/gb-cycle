@@ -499,9 +499,10 @@ impl CapabilitySet {
     Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
 )]
 pub enum StartupMode {
+    // Save states written before `CustomBoot` was removed still name it.
     #[default]
+    #[serde(alias = "CustomBoot")]
     SkipBoot,
-    CustomBoot,
     RealBoot,
 }
 
@@ -511,7 +512,7 @@ impl StartupMode {
     }
 
     pub const fn uses_direct_boot_state(self) -> bool {
-        matches!(self, Self::SkipBoot | Self::CustomBoot)
+        matches!(self, Self::SkipBoot)
     }
 }
 

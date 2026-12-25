@@ -190,7 +190,7 @@ suite_name = "startup"
 family = "linked"
 topology = "dmg04"
 timeout_tcycles = 8
-startup = "custom-boot"
+startup = "skip-boot"
 
 [[case]]
 id = "case"

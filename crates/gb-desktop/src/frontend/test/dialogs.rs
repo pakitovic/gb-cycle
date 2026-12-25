@@ -228,10 +228,6 @@ fn system_option_cycle_helpers_wrap_in_the_expected_order() {
     );
     assert_eq!(
         next_startup_mode(StartupMode::SkipBoot),
-        StartupMode::CustomBoot
-    );
-    assert_eq!(
-        next_startup_mode(StartupMode::CustomBoot),
         StartupMode::RealBoot
     );
     assert_eq!(
