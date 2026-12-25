@@ -499,6 +499,9 @@ pub struct PpuPanelState {
     /// Line dot at which each of the last visible pixels left the pipeline, indexed by `visible_x` modulo the array length.
     #[serde(default)]
     recent_visible_pixel_line_dots: [u16; PALETTE_WRITE_LEAD_DOTS],
+    /// BG attributes and OBJ pixel behind each of the last native CGB pixels, indexed like the dots above. An `LCDC.0` write mixes them again.
+    #[serde(default)]
+    recent_cgb_pixel_layers: [Option<CgbPixelLayers>; CGB_LCDC_PIXEL_LEAD_DOTS],
     #[serde(with = "serde_big_array::BigArray")]
     current_scanline_pixels: [u8; SCREEN_WIDTH],
     #[serde(with = "serde_big_array::BigArray")]
@@ -525,6 +528,12 @@ pub struct PpuPanelState {
     cgb_row_clock: Option<CgbPanelRowClock>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct CgbPixelLayers {
+    bg_attrs: Option<CgbBgTileAttributes>,
+    obj: ObjPixel,
+}
+
 /// Row selector of the CGB panel while it runs out of step with the PPU, from an LCD disable to the frame in which both meet again.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct CgbPanelRowClock {
@@ -549,6 +558,7 @@ impl Default for PpuPanelState {
         Self {
             visible_output: PpuVisibleOutputState::ForcedBlank,
             recent_visible_pixel_line_dots: [0; PALETTE_WRITE_LEAD_DOTS],
+            recent_cgb_pixel_layers: [None; CGB_LCDC_PIXEL_LEAD_DOTS],
             current_scanline_pixels: [0; SCREEN_WIDTH],
             current_scanline_bg_pixels: [0; SCREEN_WIDTH],
             current_scanline_mixed_pixels: [MixedPixel::background(0); SCREEN_WIDTH],

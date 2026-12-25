@@ -200,6 +200,10 @@ impl Bus {
         self.wram.apply_startup_memory_policy(policy);
     }
 
+    pub(crate) fn apply_dmg_power_on_wram(&mut self) {
+        self.wram.apply_dmg_power_on_pages();
+    }
+
     pub fn apply_startup_memory_policy(&mut self, policy: StartupMemoryPolicy) {
         self.vram.apply_startup_memory_policy(policy);
         self.wram.apply_startup_memory_policy(policy);

@@ -1,4 +1,4 @@
-use crate::boot::StartupMemoryPolicy;
+use crate::boot::{StartupMemoryPolicy, fill_dmg_power_on_wram};
 use crate::model::ConsoleModel;
 
 use super::{CGB_WRAM_LEN, DMG_WRAM_LEN, DebugWramAddressSample};
@@ -35,6 +35,10 @@ impl WramDomain {
 
     pub(crate) fn apply_startup_memory_policy(&mut self, policy: StartupMemoryPolicy) {
         policy.initialize_wram(self.debug_bytes_mut());
+    }
+
+    pub(crate) fn apply_dmg_power_on_pages(&mut self) {
+        fill_dmg_power_on_wram(self.debug_bytes_mut());
     }
 
     pub(crate) fn read(&self, address: u16) -> u8 {

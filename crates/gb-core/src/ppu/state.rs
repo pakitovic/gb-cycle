@@ -1626,8 +1626,6 @@ pub(super) struct StatState {
     /// OAM DMA owns OAM, so `STAT` reads Mode `0` instead of Mode `2`.
     #[serde(default)]
     pub(super) oam_dma_active: bool,
-    #[serde(default)]
-    pub(super) line_153_lyc0_stat_irq_pretrigger_pending: bool,
     /// How the last dot moved the STAT line, for a CPU write that lands on that same dot.
     #[serde(default)]
     pub(super) irq_line_dot_edge: Option<StatIrqLineDotEdge>,

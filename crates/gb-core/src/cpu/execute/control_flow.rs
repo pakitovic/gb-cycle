@@ -296,7 +296,7 @@ impl CpuCore {
                         }
                         StopEntryResolution::EnterHaltAfterPaddingFetch => {
                             let _ = self.read_pc_u8(bus_operation);
-                            self.finish_and_request_halt();
+                            self.finish_stop_and_request_halt();
                         }
                     }
                 }

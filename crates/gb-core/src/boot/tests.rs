@@ -913,6 +913,28 @@ fn patterned_startup_memory_policy_is_deterministic_without_zero_filling_wram_or
 }
 
 #[test]
+fn only_the_dmg_powers_on_with_alternating_wram_pages() {
+    for startup_mode in [StartupMode::SkipBoot, StartupMode::RealBoot] {
+        for (model, sgb_profile, paged) in [
+            (ConsoleModel::GameBoy, None, true),
+            (ConsoleModel::GameBoy, Some(SgbHostProfile::SgbNtsc), false),
+            (ConsoleModel::GameBoyPocket, None, false),
+            (ConsoleModel::GameBoyColor, None, false),
+        ] {
+            let mut boot = boot(model, startup_mode, empty_assets());
+            boot.sgb_profile = sgb_profile;
+            assert_eq!(boot.powers_on_with_dmg_wram_pages(), paged, "{model:?}");
+        }
+    }
+
+    let mut wram = [0x55; 0x2000];
+    fill_dmg_power_on_wram(&mut wram);
+    assert_eq!([wram[0x0000], wram[0x00FF], wram[0x0100]], [0xFF, 0xFF, 0]);
+    // `$DE00` and `$DF00`, which the Gambatte `oamdma_src{FE,FF}00` ROMs read.
+    assert_eq!([wram[0x1E00], wram[0x1F00]], [0xFF, 0x00]);
+}
+
+#[test]
 fn cgb_real_boot_entry_memory_policy_uses_boot_visible_prefixes() {
     let mut vram = [0xFF; 40];
     let mut wram = [0xFF; 8];

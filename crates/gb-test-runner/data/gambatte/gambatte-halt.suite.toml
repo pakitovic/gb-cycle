@@ -6,10 +6,11 @@ report_model_suffix = true
 oracle = { type = "framebuffer" }
 
 [[case]]
-id = "gambatte-halt-lycint-dmgpalette-during-m3-1-dmg"
+id = "gambatte-halt-lycint-dmgpalette-during-m3-1-cgb"
 rom = "halt/lycint_dmgpalette_during_m3_1.gb"
-model = "dmg"
-oracle = { type = "framebuffer", fixture = "halt/lycint_dmgpalette_during_m3_1.png" }
+model = "cgb"
+revision = "cpu-cgb-c"
+oracle = { type = "framebuffer", source = "cgb", fixture = "halt/lycint_dmgpalette_during_m3_1.png" }
 
 [[case]]
 id = "gambatte-halt-lycint-dmgpalette-during-m3-1-gba"
@@ -18,10 +19,11 @@ model = "agb"
 oracle = { type = "framebuffer", source = "cgb", fixture = "halt/lycint_dmgpalette_during_m3_1_gba.png" }
 
 [[case]]
-id = "gambatte-halt-lycint-dmgpalette-during-m3-2-dmg"
+id = "gambatte-halt-lycint-dmgpalette-during-m3-2-cgb"
 rom = "halt/lycint_dmgpalette_during_m3_2.gb"
-model = "dmg"
-oracle = { type = "framebuffer", fixture = "halt/lycint_dmgpalette_during_m3_2.png" }
+model = "cgb"
+revision = "cpu-cgb-c"
+oracle = { type = "framebuffer", source = "cgb", fixture = "halt/lycint_dmgpalette_during_m3_2.png" }
 
 [[case]]
 id = "gambatte-halt-lycint-dmgpalette-during-m3-2-gba"
@@ -30,10 +32,11 @@ model = "agb"
 oracle = { type = "framebuffer", source = "cgb", fixture = "halt/lycint_dmgpalette_during_m3_2_gba.png" }
 
 [[case]]
-id = "gambatte-halt-lycint-dmgpalette-during-m3-3-dmg"
+id = "gambatte-halt-lycint-dmgpalette-during-m3-3-cgb"
 rom = "halt/lycint_dmgpalette_during_m3_3.gb"
-model = "dmg"
-oracle = { type = "framebuffer", fixture = "halt/lycint_dmgpalette_during_m3_3.png" }
+model = "cgb"
+revision = "cpu-cgb-c"
+oracle = { type = "framebuffer", source = "cgb", fixture = "halt/lycint_dmgpalette_during_m3_3.png" }
 
 [[case]]
 id = "gambatte-halt-lycint-dmgpalette-during-m3-3-gba"
@@ -42,10 +45,11 @@ model = "agb"
 oracle = { type = "framebuffer", source = "cgb", fixture = "halt/lycint_dmgpalette_during_m3_3_gba.png" }
 
 [[case]]
-id = "gambatte-halt-lycint-dmgpalette-during-m3-4-dmg"
+id = "gambatte-halt-lycint-dmgpalette-during-m3-4-cgb"
 rom = "halt/lycint_dmgpalette_during_m3_4.gb"
-model = "dmg"
-oracle = { type = "framebuffer", fixture = "halt/lycint_dmgpalette_during_m3_4.png" }
+model = "cgb"
+revision = "cpu-cgb-c"
+oracle = { type = "framebuffer", source = "cgb", fixture = "halt/lycint_dmgpalette_during_m3_4.png" }
 
 [[case]]
 id = "gambatte-halt-lycint-dmgpalette-during-m3-4-gba"

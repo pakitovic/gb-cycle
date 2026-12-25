@@ -276,6 +276,9 @@ impl<S: TraceSink> Machine<S> {
             self.bus
                 .apply_power_on_wram_policy(self.boot.startup_memory_policy());
         }
+        if self.boot.powers_on_with_dmg_wram_pages() {
+            self.bus.apply_dmg_power_on_wram();
+        }
         self.ppu
             .apply_operating_mode_state(self.config.operating_mode);
         self.serial

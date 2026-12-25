@@ -145,6 +145,40 @@ fn framebuffer_defaults_compare_dmg_palette_rank_fixture() {
 }
 
 #[test]
+fn framebuffer_palette_rank_inverted_swaps_light_and_dark_fixture_ranks() {
+    let temp_dir = temp_dir("palette-rank-inverted");
+    fs::create_dir_all(&temp_dir).expect("temp dir should be creatable");
+    let fixture_path = temp_dir.join("fixture.pgm");
+    let mut fixture_pixels = vec![0; PIXELS];
+    fixture_pixels[0] = 255;
+    write_pgm(&fixture_path, &fixture_pixels);
+
+    let mut same = vec![3; PIXELS];
+    same[0] = 0;
+    let mut inverted = vec![0; PIXELS];
+    inverted[0] = 3;
+
+    for (projection, actual, passes) in [
+        ("palette-rank", &same, true),
+        ("palette-rank", &inverted, false),
+        ("palette-rank-inverted", &same, false),
+        ("palette-rank-inverted", &inverted, true),
+    ] {
+        let mut oracle = Oracle::from_manifest(&parse_oracle_config(&format!(
+            "oracle = {{ type = \"framebuffer\", projection = {projection:?}, fixture = {:?} }}",
+            fixture_path.to_string_lossy()
+        )))
+        .expect("framebuffer oracle should parse");
+        let outcome = oracle
+            .finish(observations(1, Some(actual), None, true))
+            .expect("oracle should finish");
+        assert_eq!(outcome == OracleOutcome::Passed, passes, "{projection}");
+    }
+
+    fs::remove_dir_all(temp_dir).expect("temp dir should be removable");
+}
+
+#[test]
 fn framebuffer_fixture_array_accepts_any_matching_fixture() {
     let temp_dir = temp_dir("fixture-array");
     fs::create_dir_all(&temp_dir).expect("temp dir should be creatable");

@@ -263,6 +263,7 @@ fn halt_with_a_pending_interrupt_and_ime_enabled_enters_service_without_staying_
     cpu.evaluate_wake_and_interrupts(&mut interrupts, &mut joypad, false);
 
     assert_eq!(interrupts.read_if(), 0xE1);
+    assert_eq!(cpu.registers().pc, 0x014F, "the handler returns to HALT");
     assert_eq!(
         cpu.execution_state(),
         CpuExecutionState::ServiceInterrupt {
@@ -271,6 +272,68 @@ fn halt_with_a_pending_interrupt_and_ime_enabled_enters_service_without_staying_
             t_cycle: 0,
         }
     );
+}
+
+#[test]
+fn request_during_the_opcode_read_of_halt_returns_to_halt() {
+    // The DMG family also misses the wake sample that follows the read, so a request there waits for the next one.
+    for (model, request_t_cycle, return_address, vector_t_cycle) in [
+        (ConsoleModel::GameBoy, 1, 0x0100, 20),
+        (ConsoleModel::GameBoy, 3, 0x0100, 20),
+        (ConsoleModel::GameBoy, 4, 0x0101, 28),
+        (ConsoleModel::GameBoy, 5, 0x0101, 28),
+        (ConsoleModel::GameBoy, 9, 0x0101, 28),
+        (ConsoleModel::GameBoyColor, 1, 0x0100, 20),
+        (ConsoleModel::GameBoyColor, 4, 0x0100, 20),
+        (ConsoleModel::GameBoyColor, 5, 0x0101, 28),
+        (ConsoleModel::GameBoyColor, 8, 0x0101, 28),
+    ] {
+        let mut cpu = CpuCore::new(model);
+        let mut bus = Bus::new(model);
+        // HALT, NOPs
+        let mut cartridge = build_test_cartridge(&[0x76, 0x00, 0x00, 0x00]);
+        let mut interrupts = InterruptController::new(model);
+        let mut joypad = Joypad::new(model);
+        cpu.apply_startup_state(CpuStartupState {
+            pc: 0x0100,
+            sp: 0xFFFE,
+            ..CpuStartupState::power_on_reset()
+        });
+        cpu.set_ime_enabled();
+        interrupts.write_ie(0x02);
+        interrupts.write_if(0x00);
+        let mut tick = |cpu: &mut CpuCore, interrupts: &mut InterruptController| {
+            tick_cpu_n_with_scheduler_interrupt_evaluation(
+                cpu,
+                &mut bus,
+                &mut cartridge,
+                interrupts,
+                &mut joypad,
+                1,
+            );
+        };
+
+        for _ in 0..4 {
+            tick(&mut cpu, &mut interrupts);
+        }
+        assert_eq!(cpu.execution_state(), CpuExecutionState::Halted);
+
+        let reached_at = (1..=40).find(|&t_cycle| {
+            if t_cycle == request_t_cycle {
+                interrupts.request(InterruptSource::LcdStat);
+            }
+            tick(&mut cpu, &mut interrupts);
+            cpu.registers().pc == 0x0048
+        });
+
+        let case = format!("{model:?} request at {request_t_cycle}");
+        assert_eq!(reached_at, Some(vector_t_cycle), "{case}");
+        assert_eq!(
+            u16::from_be_bytes([bus.read(0xFFFD), bus.read(0xFFFC)]),
+            return_address,
+            "{case}"
+        );
+    }
 }
 
 fn assert_halt_wake_grid(model: ConsoleModel, cases: [(u8, u8); 6], fetch_t_cycle: u8) {

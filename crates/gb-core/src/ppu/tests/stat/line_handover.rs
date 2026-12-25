@@ -68,6 +68,8 @@ fn stat_write_hands_the_line_over_as_the_model_orders_the_sources() {
     for (old_stat, new_stat, ly, lyc, line_dot, dmg, cgb) in [
         // Mode 1 to `LYC` in the middle of a line never leaves a gap.
         (M1, LYC, 148_u8, 148, 92, false, false),
+        // At the start of line 153 it does on DMG.
+        (M1, LYC, 153, 153, 0, true, false),
         // Mode 0 to Mode 2 leaves one until the line starts, and on CGB also there.
         (M0, M2, 1, 0, DOTS_PER_SCANLINE - 4, true, true),
         (M0, M2, 1, 0, 0, false, true),
@@ -179,6 +181,67 @@ fn an_acknowledge_on_the_vblank_entry_dot_drops_the_acknowledged_source() {
             assert_eq!(drain_ppu_interrupts(&mut ppu), vec![left], "{model:?}");
         }
     }
+}
+
+#[test]
+fn a_dmg_acknowledge_drops_every_same_dot_stat_edge_but_the_mode2_pretrigger() {
+    let mode2_pretrigger_dot = DOTS_PER_SCANLINE - 4;
+    for (stat, ly, lyc, line_dot, dropped) in [
+        (LYC, 152, 153, DOTS_PER_SCANLINE - 1, true),
+        (LYC, 10, 11, DOTS_PER_SCANLINE - 1, true),
+        (M2, 153, 7, DOTS_PER_SCANLINE - 1, true),
+        (M2, 10, 0, mode2_pretrigger_dot - 1, false),
+    ] {
+        for (acknowledged, expected) in [
+            (InterruptSource::LcdStat, !dropped),
+            (InterruptSource::VBlank, true),
+        ] {
+            let mut ppu = rig_before(ConsoleModel::GameBoy, stat, ly, lyc, line_dot);
+            ppu.tick();
+            ppu.drop_early_request_on_acknowledge(acknowledged);
+            assert_eq!(
+                requests_stat(&mut ppu),
+                expected,
+                "{stat:#04x} line {ly} {acknowledged:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_dmg_lyc_write_leaves_a_gap_only_before_the_mode2_pretrigger() {
+    // `STAT`, `LY` before the write, old `LYC`, new `LYC`, dot of the write, request.
+    for (stat, ly, old_lyc, new_lyc, line_dot, expected) in [
+        (LYC | M2, 1, 1, 0xFF, DOTS_PER_SCANLINE - 4, true),
+        (LYC, 5, 5, 6, 0, false),
+        (LYC, 152, 152, 153, 0, false),
+    ] {
+        let mut ppu = rig_before(
+            ConsoleModel::GameBoy,
+            stat,
+            ly,
+            old_lyc,
+            DOTS_PER_SCANLINE - 8,
+        );
+        assert_eq!(
+            write_requests_stat(&mut ppu, line_dot, (0xFF45, new_lyc)),
+            expected,
+            "LYC {old_lyc} to {new_lyc}"
+        );
+    }
+    let mode0_rise_dot = {
+        let mut ppu = rig_before(ConsoleModel::GameBoy, M0, 10, 0, MODE2_DOTS);
+        while !ppu.stat_state.irq_line {
+            ppu.tick();
+        }
+        ppu.line_dot
+    };
+    let mut ppu = rig_before(ConsoleModel::GameBoy, LYC | M0, 10, 10, MODE2_DOTS);
+    assert!(!write_requests_stat(
+        &mut ppu,
+        mode0_rise_dot,
+        (0xFF45, 0xFF)
+    ));
 }
 
 #[test]

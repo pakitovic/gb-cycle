@@ -227,11 +227,11 @@ impl CpuCore {
     pub(super) fn request_halt_after_current_instruction(
         &mut self,
         ime_enabled: bool,
-        had_pending_ei: bool,
+        returns_to_opcode: bool,
     ) {
         self.halt_control = HaltControlState::PendingRequest(HaltRequestContext {
             ime_enabled,
-            had_pending_ei,
+            returns_to_opcode,
         });
     }
 
