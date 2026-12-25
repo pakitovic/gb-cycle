@@ -31,7 +31,6 @@ impl PpuPanelState {
     }
 
     pub(in crate::ppu) fn reset_for_startup(&mut self) {
-        self.dmg_panel_live_write_state.reset();
         self.current_scanline_pixels.fill(0);
         self.current_scanline_bg_pixels.fill(0);
         self.current_scanline_mixed_pixels
@@ -43,7 +42,6 @@ impl PpuPanelState {
     }
 
     pub(in crate::ppu) fn reset_for_scanline_start(&mut self) {
-        self.dmg_panel_live_write_state.reset();
         self.clear_runtime_scanline_state();
     }
 }

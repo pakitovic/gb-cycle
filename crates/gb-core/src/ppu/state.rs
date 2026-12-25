@@ -1585,151 +1585,6 @@ impl DmgWindowRestartState {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct DmgLcdc1PanelLiveWriteState {
-    pub(super) obj_enable_visible_hold: DmgVisibleHold<bool>,
-}
-
-impl DmgLcdc1PanelLiveWriteState {
-    pub(super) fn clear_obj_enable_visible_hold(&mut self) {
-        self.obj_enable_visible_hold.clear();
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct DmgVisibleHold<T> {
-    pub(super) override_value: Option<T>,
-    pub(super) pixels_remaining: u8,
-}
-
-impl<T> DmgVisibleHold<T> {
-    pub(super) fn clear(&mut self) {
-        self.override_value = None;
-        self.pixels_remaining = 0;
-    }
-
-    pub(super) fn consume(&mut self) {
-        if self.pixels_remaining == 0 {
-            self.override_value = None;
-            return;
-        }
-
-        self.pixels_remaining -= 1;
-        if self.pixels_remaining == 0 {
-            self.override_value = None;
-        }
-    }
-}
-
-impl<T: Copy> DmgVisibleHold<T> {
-    pub(super) fn set(&mut self, override_value: T, pixels_remaining: u8) {
-        self.override_value = Some(override_value);
-        self.pixels_remaining = pixels_remaining;
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) enum DmgLcdc2ObservedEffectState {
-    Pending,
-    Applied,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct DmgLcdc2ActiveObjSizeWrite {
-    pub(super) write_index: u8,
-    pub(super) visible_x: u8,
-    pub(super) observed_effect_state: DmgLcdc2ObservedEffectState,
-}
-
-impl DmgLcdc2ActiveObjSizeWrite {
-    pub(super) fn new(write_index: usize, visible_x: u8) -> Self {
-        Self {
-            write_index: write_index as u8,
-            visible_x,
-            observed_effect_state: DmgLcdc2ObservedEffectState::Pending,
-        }
-    }
-
-    pub(super) fn observed_effects_pending(self) -> bool {
-        matches!(
-            self.observed_effect_state,
-            DmgLcdc2ObservedEffectState::Pending
-        )
-    }
-
-    pub(super) fn mark_observed_effects_applied(&mut self) {
-        self.observed_effect_state = DmgLcdc2ObservedEffectState::Applied;
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct DmgLcdc2ObjSizeLiveWriteState {
-    pub(super) current_line_obj_size_write_count: u8,
-    pub(super) active_write: Option<DmgLcdc2ActiveObjSizeWrite>,
-    pub(super) retained_pending_write: Option<DmgLcdc2ActiveObjSizeWrite>,
-}
-
-impl DmgLcdc2ObjSizeLiveWriteState {
-    pub(super) fn take_next_obj_size_write_index(&mut self) -> usize {
-        let write_index = self.current_line_obj_size_write_count as usize;
-        self.current_line_obj_size_write_count =
-            self.current_line_obj_size_write_count.saturating_add(1);
-        write_index
-    }
-
-    pub(super) fn begin_active_shrink(&mut self, write_index: usize, visible_x: u8) {
-        if self
-            .active_write
-            .is_some_and(|write| write.observed_effects_pending())
-        {
-            self.retained_pending_write = self.active_write;
-        }
-        self.active_write = Some(DmgLcdc2ActiveObjSizeWrite::new(write_index, visible_x));
-    }
-
-    pub(super) fn active_write(self) -> Option<DmgLcdc2ActiveObjSizeWrite> {
-        self.active_write
-    }
-
-    pub(super) fn pending_writes(self) -> [Option<DmgLcdc2ActiveObjSizeWrite>; 2] {
-        [self.retained_pending_write, self.active_write]
-    }
-
-    pub(super) fn mark_observed_effects_applied_for_write(&mut self, write_index: u8) {
-        if self
-            .retained_pending_write
-            .is_some_and(|write| write.write_index == write_index)
-        {
-            self.retained_pending_write = None;
-            return;
-        }
-
-        if let Some(active_write) = self
-            .active_write
-            .as_mut()
-            .filter(|write| write.write_index == write_index)
-        {
-            active_write.mark_observed_effects_applied();
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct DmgPanelLiveWriteState {
-    pub(super) lcdc1: DmgLcdc1PanelLiveWriteState,
-    pub(super) lcdc2: DmgLcdc2ObjSizeLiveWriteState,
-    /// Line dot at which each of the last visible pixels left the pipeline, indexed by `visible_x` modulo the array length.
-    #[serde(default)]
-    pub(super) recent_visible_pixel_line_dots: [u16; PALETTE_WRITE_LEAD_DOTS],
-}
-
-impl DmgPanelLiveWriteState {
-    pub(super) fn reset(&mut self) {
-        self.lcdc1 = DmgLcdc1PanelLiveWriteState::default();
-        self.lcdc2 = DmgLcdc2ObjSizeLiveWriteState::default();
-    }
-}
-
 impl BgPipelineState {
     pub(super) fn reset(&mut self) {
         self.fetcher.reset();
@@ -2723,7 +2578,6 @@ pub(super) struct ObjPipelineState {
     pub(super) fifo: VecDeque<ObjPixel>,
     pub(super) fetched_sprite_slots: [bool; MAX_SELECTED_SPRITES_PER_LINE],
     pub(super) pending_sprite_slots: VecDeque<u8>,
-    pub(super) pending_sprite_obj_heights: [u8; MAX_SELECTED_SPRITES_PER_LINE],
     pub(super) mode3_line_start_obj_height: u8,
     pub(super) pending_match_x: Option<u8>,
     pub(super) late_metadata_word: Option<(u8, u8)>,
@@ -2748,28 +2602,19 @@ impl ObjPipelineState {
         self.fifo.clear();
         self.fetched_sprite_slots.fill(false);
         self.pending_sprite_slots.clear();
-        self.pending_sprite_obj_heights.fill(0);
         self.mode3_line_start_obj_height = 8;
         self.pending_match_x = None;
         self.late_metadata_word = None;
         self.fetch = ObjFetchState::default();
     }
 
-    pub(super) fn start_fetch(
-        &mut self,
-        sprite_slot: u8,
-        sprite: PpuSelectedSprite,
-        selected_obj_height: u8,
-        latched_obj_height: u8,
-    ) {
+    pub(super) fn start_fetch(&mut self, sprite_slot: u8, sprite: PpuSelectedSprite) {
         self.fetch.stage = PpuObjFetcherStage::Startup;
         self.fetch.stage_dot = 0;
         self.fetch.alignment_stall_remaining = 0;
         self.fetch.sprite_slot = sprite_slot;
         self.fetch.sprite = Some(sprite);
         self.fetch.resolved_sprite = None;
-        self.fetch.selected_obj_height = selected_obj_height;
-        self.fetch.latched_obj_height = latched_obj_height;
         self.fetch.resolved_tile_index = None;
         self.fetch.resolved_tile_row = None;
         self.fetch.tile_low = 0;
@@ -2784,12 +2629,7 @@ impl ObjPipelineState {
         self.fetched_sprite_slots[sprite_slot as usize]
     }
 
-    pub(super) fn queue_fetch_hit(
-        &mut self,
-        sprite_slot: u8,
-        owner: ObjHitOwnership,
-        obj_height: u8,
-    ) {
+    pub(super) fn queue_fetch_hit(&mut self, sprite_slot: u8, owner: ObjHitOwnership) {
         if self.has_fetched(sprite_slot)
             || self
                 .pending_sprite_slots
@@ -2807,16 +2647,14 @@ impl ObjPipelineState {
             debug_assert_eq!(self.pending_match_x, Some(owner.match_x));
         }
         self.pending_sprite_slots.push_back(sprite_slot);
-        self.pending_sprite_obj_heights[sprite_slot as usize] = obj_height;
     }
 
-    pub(super) fn pop_pending_fetch_hit(&mut self) -> Option<(u8, u8)> {
+    pub(super) fn pop_pending_fetch_hit(&mut self) -> Option<u8> {
         let sprite_slot = self.pending_sprite_slots.pop_front()?;
-        let obj_height = self.pending_sprite_obj_heights[sprite_slot as usize];
         if self.pending_sprite_slots.is_empty() {
             self.pending_match_x = None;
         }
-        Some((sprite_slot, obj_height))
+        Some(sprite_slot)
     }
 
     pub(super) fn pending_hits_own_current_dot(&self, current_owner: ObjHitOwnership) -> bool {
@@ -2861,8 +2699,7 @@ pub(super) struct ObjFetchState {
     pub(super) sprite_slot: u8,
     pub(super) sprite: Option<PpuSelectedSprite>,
     pub(super) resolved_sprite: Option<PpuSelectedSprite>,
-    pub(super) selected_obj_height: u8,
-    pub(super) latched_obj_height: u8,
+    /// Tile and row of the last plane read. Each plane resolves its own.
     pub(super) resolved_tile_index: Option<u8>,
     pub(super) resolved_tile_row: Option<u8>,
     pub(super) tile_low: u8,

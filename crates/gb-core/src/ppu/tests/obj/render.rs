@@ -199,10 +199,7 @@ fn mode3_live_obj_size_shrink_wraps_lower_half_rows_onto_the_base_tile() {
         attributes: 0x00,
     };
 
-    assert_eq!(
-        ppu.obj_tile_index_and_row_for_mode3_fetch(sprite, 16, 8),
-        Some((0x4C, 0))
-    );
+    assert_eq!(ppu.obj_fetch_tile_index_and_row(sprite, 8), (0x4C, 0));
 }
 
 #[test]
@@ -219,10 +216,7 @@ fn mode3_live_obj_size_shrink_wraps_y_flipped_lower_half_rows_onto_the_base_tile
         attributes: 0x40,
     };
 
-    assert_eq!(
-        ppu.obj_tile_index_and_row_for_mode3_fetch(sprite, 16, 8),
-        Some((0x4C, 7))
-    );
+    assert_eq!(ppu.obj_fetch_tile_index_and_row(sprite, 8), (0x4C, 7));
 }
 
 #[test]

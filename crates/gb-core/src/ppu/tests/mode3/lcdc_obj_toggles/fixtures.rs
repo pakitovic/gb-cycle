@@ -46,3 +46,36 @@ pub(super) fn obj_toggle_sprite(
         attributes,
     }
 }
+
+/// Line dots of line `line` on which the first object fetch reads its planes and on which each visible pixel leaves the pipeline.
+pub(super) struct ObjLineDots {
+    pub(super) plane_reads: [u16; 2],
+    pub(super) pixel_outputs: Vec<u16>,
+}
+
+pub(super) fn record_obj_line_dots(ppu: &mut PpuTestRig, line: u8) -> ObjLineDots {
+    ppu.advance_until_line_start(line);
+    let mut plane_reads = Vec::new();
+    let mut pixel_outputs = Vec::new();
+    let mut previous_stage = PpuObjFetcherStage::Idle;
+    while pixel_outputs.len() < SCREEN_WIDTH {
+        ppu.tick();
+        let stage = ppu.obj_pipeline_state.fetch.stage;
+        if stage != previous_stage
+            && matches!(
+                previous_stage,
+                PpuObjFetcherStage::TileDataLow | PpuObjFetcherStage::TileDataHigh
+            )
+        {
+            plane_reads.push(ppu.line_dot);
+        }
+        previous_stage = stage;
+        if usize::from(ppu.bg_pipeline_state.visible_pixels_output) > pixel_outputs.len() {
+            pixel_outputs.push(ppu.line_dot);
+        }
+    }
+    ObjLineDots {
+        plane_reads: [plane_reads[0], plane_reads[1]],
+        pixel_outputs,
+    }
+}
