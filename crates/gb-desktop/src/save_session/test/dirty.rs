@@ -63,17 +63,15 @@ fn flush_if_changed_surfaces_backend_save_errors() {
 }
 
 #[test]
-fn temp_save_root_reuses_stale_directory_ids_cleanly() {
-    let saved_counter = TEMP_DIR_COUNTER.load(Ordering::Relaxed);
-    TEMP_DIR_COUNTER.store(42, Ordering::Relaxed);
-    let root = temp_save_root();
+fn clean_save_root_empties_a_stale_directory_with_the_same_id() {
+    // Tests run in parallel, so use an ID the shared counter never hands out instead of rewinding it.
+    let stale_id = u64::MAX;
+    let root = clean_save_root(stale_id);
     fs::write(root.join("stale.bin"), b"stale").expect("stale marker should write");
 
-    TEMP_DIR_COUNTER.store(42, Ordering::Relaxed);
-    let reused_root = temp_save_root();
+    let reused_root = clean_save_root(stale_id);
     assert_eq!(reused_root, root);
     assert!(!reused_root.join("stale.bin").exists());
 
-    TEMP_DIR_COUNTER.store(saved_counter, Ordering::Relaxed);
     fs::remove_dir_all(reused_root).expect("temp save root should be removable");
 }

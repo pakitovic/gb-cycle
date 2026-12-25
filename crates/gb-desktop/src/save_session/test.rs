@@ -38,7 +38,10 @@ fn mutate_mbc2_persistent_state(machine: &mut Machine<TraceSummaryBuffer>, value
 }
 
 fn temp_save_root() -> PathBuf {
-    let id = TEMP_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
+    clean_save_root(TEMP_DIR_COUNTER.fetch_add(1, Ordering::Relaxed))
+}
+
+fn clean_save_root(id: u64) -> PathBuf {
     let root = env::temp_dir().join(format!(
         "gb-cycle-desktop-save-session-tests-{}-{id}",
         std::process::id()
