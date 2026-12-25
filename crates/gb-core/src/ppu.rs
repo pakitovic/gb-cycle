@@ -24,11 +24,9 @@ pub(crate) use self::compat_palettes::{
 };
 use self::helpers::*;
 pub use self::snapshot::{
-    PpuBgCachedSliceOriginSnapshot, PpuBgFifoCachedPixelSnapshot, PpuBgPushDispositionSnapshot,
-    PpuBgStartupContinuationSliceSnapshot, PpuBgStartupFetchSeamSnapshot,
-    PpuMode3StartupSourceStateSnapshot, PpuMode3TransferBackingSnapshot,
-    PpuMode3TransferDotKindSnapshot, PpuMode3TransferLaneSnapshot, PpuMode3TransferPhaseSnapshot,
-    PpuMode3TransferReadinessSnapshot, PpuMode3TransferSourceWindowSnapshot, PpuSnapshot,
+    PpuBgFifoCachedPixelSnapshot, PpuBgPushDispositionSnapshot, PpuMode3TransferDotKindSnapshot,
+    PpuMode3TransferLaneSnapshot, PpuMode3TransferPhaseSnapshot, PpuMode3TransferReadinessSnapshot,
+    PpuSnapshot,
 };
 pub(crate) use self::state::OamCorruptionEventKind;
 use self::state::*;
@@ -99,21 +97,16 @@ const CGB_COMPAT_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS: u16 = 4;
 const CGB_NATIVE_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS: u16 = 2;
 const MODE2_DOTS: u16 = 80;
 const MODE3_BASELINE_DOTS: u16 = 172;
-const MODE3_BG_FETCH_PRIMING_DOTS: u16 = 12;
 const OBJ_FETCH_MAX_ALIGNMENT_STALL_DOTS: u8 = 5;
-const MODE3_FIFO_BACKED_HIDDEN_TRANSFER_START_DOT: u16 = MODE3_BG_FETCH_PRIMING_DOTS - 4;
-const MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT: u16 = MODE3_BG_FETCH_PRIMING_DOTS - 8;
+/// Mode `3` dot on which the line starts to fetch its first tile and to shift pixels.
+const MODE3_PIPELINE_START_DOT: u16 = 4;
 /// Mode `3` dot that checks `LCDC.5` to start the line inside a window that matched `WX = 166` on the previous one.
 const MODE3_WINDOW_CARRY_SAMPLE_DOT: u16 = 4;
-const MODE3_INITIAL_SCX_CAPTURE_DOT: u16 = MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT - 1;
+const MODE3_INITIAL_SCX_CAPTURE_DOT: u16 = MODE3_PIPELINE_START_DOT - 1;
 /// Dots by which the modeled pipeline runs ahead of the comparator that ends the fine-scroll discard. Gambatte `scx_during_m3_ds_*` puts the first comparison on dot `86`.
 const FINE_SCROLL_COMPARE_DELAY_DOTS: u16 = 2;
-/// Dot on which a line starts to fetch its first BG slice.
-const FIRST_SLICE_FETCH_START_DOT: u16 = MODE2_DOTS + 4;
-const MODE3_ABSTRACT_SOURCE_WINDOW_DOTS: u8 =
-    (MODE3_BG_FETCH_PRIMING_DOTS - MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT) as u8;
-const MODE3_ABSTRACT_PREVISIBLE_TRANSFER_DOTS: u8 =
-    (MODE3_FIFO_BACKED_HIDDEN_TRANSFER_START_DOT - MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT) as u8;
+/// Pixels left of the screen that go out before the OBJ FIFO starts to shift.
+const MODE3_PRE_VISIBLE_TRANSFER_DOTS: u8 = 4;
 const MODE0_START_DOT: u16 = MODE2_DOTS + MODE3_BASELINE_DOTS;
 /// Dots by which the modeled pixel pipeline runs ahead of the palette lookup, so a palette write still reaches the pixels output within them.
 const PALETTE_WRITE_LEAD_DOTS: usize = 4;
@@ -511,8 +504,11 @@ pub struct PpuPanelState {
     current_scanline_bg_pixels: [u8; SCREEN_WIDTH],
     #[serde(with = "serde_big_array::BigArray")]
     current_scanline_mixed_pixels: [MixedPixel; SCREEN_WIDTH],
-    #[serde(with = "serde_big_array::BigArray")]
-    current_scanline_bg_dot_contexts: [Option<PpuRecentBgDotContext>; SCREEN_WIDTH],
+    #[serde(
+        default = "default_scanline_bg_sources",
+        with = "serde_big_array::BigArray"
+    )]
+    current_scanline_bg_sources: [Option<PpuBgFetcherSource>; SCREEN_WIDTH],
     #[serde(with = "serde_big_array::BigArray")]
     current_scanline_dmg_bg_forced_white: [bool; SCREEN_WIDTH],
     framebuffer: Vec<u8>,
@@ -526,6 +522,10 @@ pub struct PpuPanelState {
     framebuffer_bgwin_layer_sources: Vec<PpuFramebufferLayerSource>,
 }
 
+const fn default_scanline_bg_sources() -> [Option<PpuBgFetcherSource>; SCREEN_WIDTH] {
+    [None; SCREEN_WIDTH]
+}
+
 impl Default for PpuPanelState {
     fn default() -> Self {
         Self {
@@ -534,7 +534,7 @@ impl Default for PpuPanelState {
             current_scanline_pixels: [0; SCREEN_WIDTH],
             current_scanline_bg_pixels: [0; SCREEN_WIDTH],
             current_scanline_mixed_pixels: [MixedPixel::background(0); SCREEN_WIDTH],
-            current_scanline_bg_dot_contexts: [None; SCREEN_WIDTH],
+            current_scanline_bg_sources: [None; SCREEN_WIDTH],
             current_scanline_dmg_bg_forced_white: [false; SCREEN_WIDTH],
             framebuffer: vec![0; FRAMEBUFFER_PIXELS],
             framebuffer_rgb555: vec![RGB555_WHITE; FRAMEBUFFER_PIXELS],

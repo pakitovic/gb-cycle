@@ -73,7 +73,6 @@ impl Ppu {
     pub(in crate::ppu) fn write_lcdc(&mut self, value: u8, source: PpuRegisterWriteSource) {
         let was_lcd_enabled = self.is_lcd_enabled() || self.lcd_enable_pending_delay_tcycles != 0;
         self.lcdc = value;
-        self.record_bg_fetch_register_write();
 
         match (was_lcd_enabled, value & LCDC_ENABLE_BIT != 0) {
             (true, false) => self.enter_lcd_disabled_state(),

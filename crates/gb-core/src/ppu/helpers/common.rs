@@ -55,6 +55,34 @@ pub(in crate::ppu) const fn bg_tile_data_base(lcdc: u8, tile_index: u8) -> u16 {
     }
 }
 
+/// VRAM offset of the tile index for a layer row and a tile-map column, in the map that `map_select_bit` of `lcdc` selects.
+pub(in crate::ppu) const fn bg_tile_map_address(
+    lcdc: u8,
+    map_select_bit: u8,
+    row: u8,
+    column: u16,
+) -> u16 {
+    let base = if lcdc & map_select_bit != 0 {
+        0x1C00
+    } else {
+        0x1800
+    };
+    base + (row / BG_TILE_WIDTH) as u16 * BG_TILE_MAP_WIDTH as u16
+        + column % BG_TILE_MAP_WIDTH as u16
+}
+
+pub(in crate::ppu) const fn bg_tile_plane_address(
+    lcdc: u8,
+    tile_index: u8,
+    attributes: CgbBgTileAttributes,
+    row: u8,
+    plane: u16,
+) -> u16 {
+    bg_tile_data_base(lcdc, tile_index)
+        + cgb_bg_effective_tile_row((row % BG_TILE_WIDTH) as u16, attributes) * TILE_ROW_BYTES
+        + plane
+}
+
 pub(in crate::ppu) const fn bg_tile_pixel_value(
     tile_low: u8,
     tile_high: u8,

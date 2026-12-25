@@ -51,11 +51,10 @@ fn terminal_visible_bg_transfer_without_obj_work_does_not_extend_mode3_past_x167
     ppu.line_dot = MODE0_START_DOT + 16;
     ppu.bg_pipeline_state.mode3_started = true;
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT + 15;
-    ppu.bg_pipeline_state.startup_source_state = Mode3StartupSourceState::FifoBacked;
     ppu.bg_pipeline_state.current_transfer_x = 167;
     ppu.bg_pipeline_state.visible_pixels_output = 159;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
-    ppu.bg_pipeline_state.startup_fifo_placeholders = 4;
+    ppu.bg_pipeline_state.fifo.extend([0; 4]);
     ppu.bg_pipeline_state.fifo.extend(std::iter::repeat_n(0, 9));
     ppu.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileDataLow;
     ppu.bg_pipeline_state.fetcher.stage_dot = 1;
@@ -79,10 +78,6 @@ fn terminal_visible_bg_transfer_without_obj_work_does_not_extend_mode3_past_x167
         .current_transfer()
         .expect("terminal visible x167 should still expose the live transfer context");
     assert_eq!(transfer.context.lane, Mode3TransferLane::Visible);
-    assert_eq!(
-        transfer.context.source_window,
-        Mode3TransferSourceWindow::FifoBacked
-    );
     assert_eq!(ppu.obj_pipeline_state.fetch.stage, PpuObjFetcherStage::Idle);
     assert_eq!(ppu.obj_pipeline_state.pending_match_x, None);
     assert!(ppu.obj_pipeline_state.pending_sprite_slots.is_empty());

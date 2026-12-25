@@ -300,14 +300,8 @@ impl Ppu {
         match register {
             PpuRegister::Lcdc => self.write_lcdc(value, source),
             PpuRegister::Stat => self.write_stat(value, source),
-            PpuRegister::Scy => {
-                self.scy = value;
-                self.record_bg_fetch_register_write();
-            }
-            PpuRegister::Scx => {
-                self.scx = value;
-                self.record_bg_fetch_register_write();
-            }
+            PpuRegister::Scy => self.scy = value,
+            PpuRegister::Scx => self.scx = value,
             PpuRegister::Ly => {}
             PpuRegister::Lyc => {
                 self.write_lyc(value);
@@ -762,27 +756,12 @@ impl Ppu {
                 .cached_slots()
                 .map(snapshot_bg_fifo_cached_pixel)
                 .collect(),
-            bg_startup_source_state: snapshot_bg_startup_source_state(
-                self.bg_pipeline_state.startup_source_state,
-            ),
-            bg_startup_fetch_seam: snapshot_bg_startup_fetch_seam(
-                self.bg_pipeline_state.startup_fetch_seam,
-            ),
-            bg_startup_fifo_placeholders: self.bg_pipeline_state.startup_fifo_placeholders,
             bg_push_entry_delay_remaining: self.bg_pipeline_state.push.entry_delay_remaining,
-            bg_fill_startup_dummy_pixels: self.bg_pipeline_state.fill.startup_dummy_pixels,
-            bg_fetcher_post_alignment_restart_delay_dots: self
-                .bg_pipeline_state
-                .fetcher
-                .post_alignment_fetch_restart_delay_dots,
+            bg_startup_delay_dots: self.bg_pipeline_state.startup_delay_dots,
             bg_transfer_phase: snapshot_bg_transfer_phase(self.bg_pipeline_state.transfer_phase),
             bg_current_transfer_x: self.bg_pipeline_state.current_transfer_x,
             bg_current_transfer_lane: current_transfer
                 .map(|transfer| snapshot_bg_transfer_lane(transfer.context.lane)),
-            bg_current_transfer_source_window: current_transfer
-                .map(|transfer| snapshot_bg_transfer_source_window(transfer.context.source_window)),
-            bg_current_transfer_backing: current_transfer_plan
-                .map(|plan| snapshot_bg_transfer_backing(plan.backing)),
             bg_current_transfer_readiness: current_transfer
                 .map(|transfer| snapshot_bg_transfer_readiness(transfer.readiness)),
             bg_current_transfer_kind: current_transfer_plan
@@ -954,8 +933,7 @@ impl Ppu {
     ) -> PpuFramebufferLayerSource {
         match output_pixel.source {
             MixedPixelSource::Object { .. } => PpuFramebufferLayerSource::Object,
-            MixedPixelSource::Background => match self.current_scanline_bg_dot_contexts[visible_x]
-                .map(|context| context.source)
+            MixedPixelSource::Background => match self.current_scanline_bg_sources[visible_x]
                 .unwrap_or(PpuBgFetcherSource::Background)
             {
                 PpuBgFetcherSource::Background => PpuFramebufferLayerSource::Background,
@@ -1073,12 +1051,11 @@ impl Ppu {
         } else {
             0
         };
-        let source =
-            match self.current_scanline_bg_dot_contexts[visible_x].map(|context| context.source) {
-                Some(PpuBgFetcherSource::Background) => PpuFramebufferLayerSource::Background,
-                Some(PpuBgFetcherSource::Window) => PpuFramebufferLayerSource::Window,
-                None => PpuFramebufferLayerSource::Backdrop,
-            };
+        let source = match self.current_scanline_bg_sources[visible_x] {
+            Some(PpuBgFetcherSource::Background) => PpuFramebufferLayerSource::Background,
+            Some(PpuBgFetcherSource::Window) => PpuFramebufferLayerSource::Window,
+            None => PpuFramebufferLayerSource::Backdrop,
+        };
 
         self.framebuffer_bgwin_colors[framebuffer_index] = bg_pixel;
         self.framebuffer_bgwin_forced_white[framebuffer_index] = forced_white;
@@ -1141,15 +1118,14 @@ impl Ppu {
                 "t_cycle={} phase={} console_model={:?} status={:?} ",
                 "lcd_state={:?} visible_output={:?} ly={} lyc={} coincidence={} ",
                 "line_dot={} mode={:?} stat_irq_line={} mode2_scanned_entries={} selected_sprites={} ",
-                "bg_source={:?} bg_stage={:?} bg_stage_dot={} bg_fetch_origin={:?} ",
-                "bg_push_pending={} bg_push_entry_delay_remaining={} bg_push_origin={:?} ",
-                "bg_fill_pending={} bg_fill_startup_dummy_pixels={} bg_fill_origin={:?} ",
-                "bg_fifo_len={} bg_startup_fifo_placeholders={} bg_fifo_front_cached_origin={:?} ",
-                "bg_fifo_front_cached_fetch_x={:?} bg_fifo_front_cached_pixel_index={:?} ",
-                "bg_startup_source_state={:?} bg_startup_fetch_seam={:?} ",
-                "bg_fetcher_post_alignment_restart_delay_dots={} bg_transfer_phase={:?} ",
+                "bg_source={:?} bg_stage={:?} bg_stage_dot={} ",
+                "bg_push_pending={} bg_push_entry_delay_remaining={} ",
+                "bg_fill_pending={} ",
+                "bg_fifo_len={} ",
+                "bg_fifo_front_cached_tile_map_address={:?} bg_fifo_front_cached_pixel_index={:?} ",
+                "bg_startup_delay_dots={} ",
+                "bg_transfer_phase={:?} ",
                 "bg_current_transfer_x={} bg_current_transfer_lane={:?} ",
-                "bg_current_transfer_source_window={:?} bg_current_transfer_backing={:?} ",
                 "bg_current_transfer_readiness={:?} bg_current_transfer_kind={:?} ",
                 "visible_pixels_output={}"
             ),
@@ -1170,28 +1146,16 @@ impl Ppu {
             self.bg_pipeline_state.fetcher.source,
             self.bg_pipeline_state.fetcher.stage,
             self.bg_pipeline_state.fetcher.stage_dot,
-            self.bg_pipeline_state.fetcher.cached_origin,
             self.bg_pipeline_state.push.pending,
             self.bg_pipeline_state.push.entry_delay_remaining,
-            self.bg_pipeline_state.push.cached.origin,
             self.bg_pipeline_state.fill.pending,
-            self.bg_pipeline_state.fill.startup_dummy_pixels,
-            self.bg_pipeline_state.fill.cached.origin,
             self.bg_pipeline_state.fifo.len(),
-            self.bg_pipeline_state.startup_fifo_placeholders,
-            bg_fifo_front_cached.map(|pixel| pixel.cached.origin),
-            bg_fifo_front_cached.map(|pixel| pixel.cached.fetch_x),
+            bg_fifo_front_cached.map(|pixel| pixel.cached.tile_map_address),
             bg_fifo_front_cached.map(|pixel| pixel.pixel_index),
-            self.bg_pipeline_state.startup_source_state,
-            self.bg_pipeline_state.startup_fetch_seam,
-            self.bg_pipeline_state
-                .fetcher
-                .post_alignment_fetch_restart_delay_dots,
+            self.bg_pipeline_state.startup_delay_dots,
             self.bg_pipeline_state.transfer_phase,
             self.bg_pipeline_state.current_transfer_x,
             current_transfer.map(|transfer| transfer.context.lane),
-            current_transfer.map(|transfer| transfer.context.source_window),
-            current_transfer_plan.map(|plan| plan.backing),
             current_transfer.map(|transfer| snapshot_bg_transfer_readiness(transfer.readiness)),
             current_transfer_plan.map(|plan| snapshot_bg_transfer_kind(plan.result_kind)),
             self.bg_pipeline_state.visible_pixels_output,

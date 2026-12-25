@@ -9,27 +9,27 @@ fn window_fetcher_aborts_to_the_background_tile_at_the_lcd_position_when_win_ena
     let mut vram = crate::bus::VramDomain::from_bytes(&ppu.vram_bytes);
     vram.set_acquired(BusMaster::Ppu, true);
 
+    ppu.lcdc = 0x91;
     ppu.visible_registers.lcdc = 0x91;
     ppu.bg_pipeline_state.fetcher.source = PpuBgFetcherSource::Window;
     ppu.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileIndex;
     ppu.bg_pipeline_state.fetcher.stage_dot = 0;
-    ppu.bg_pipeline_state.fetcher.fetch_x = 0;
-    ppu.bg_pipeline_state.fetcher.next_fetch_pixel = 0;
-    ppu.bg_pipeline_state.visible_pixels_output = 7;
+    ppu.bg_pipeline_state.fetcher.background_column_offset = 8;
 
-    assert!(!ppu.advance_bg_fetcher(&VramBusView::new(BusMaster::Ppu, &mut vram)));
+    for _ in 0..2 {
+        assert!(!ppu.advance_bg_fetcher(&VramBusView::new(BusMaster::Ppu, &mut vram)));
+    }
     assert_eq!(
         ppu.bg_pipeline_state.fetcher.source,
         PpuBgFetcherSource::Background
     );
-    assert_eq!(ppu.bg_pipeline_state.fetcher.next_fetch_pixel, 8);
     assert_eq!(ppu.bg_pipeline_state.fetcher.tile_index, 0x11);
     assert_eq!(ppu.bg_pipeline_state.fetcher.tile_map_address, 0x1801);
     assert_eq!(
         ppu.bg_pipeline_state.fetcher.stage,
-        PpuBgFetcherStage::TileIndex
+        PpuBgFetcherStage::TileDataLow
     );
-    assert_eq!(ppu.bg_pipeline_state.fetcher.stage_dot, 1);
+    assert_eq!(ppu.bg_pipeline_state.fetcher.stage_dot, 0);
 }
 
 #[test]
@@ -51,9 +51,7 @@ fn low_wx_window_disable_waits_for_the_current_window_tile_before_aborting() {
     ppu.bg_pipeline_state.fetcher.source = PpuBgFetcherSource::Window;
     ppu.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileDataLow;
     ppu.bg_pipeline_state.fetcher.stage_dot = 0;
-    ppu.bg_pipeline_state.fetcher.fetch_x = 0;
-    ppu.bg_pipeline_state.fetcher.next_fetch_pixel = 0;
-    ppu.bg_pipeline_state.fetcher.bg_resume_fetch_pixel = 8;
+    ppu.bg_pipeline_state.fetcher.background_column_offset = 8;
     ppu.bg_pipeline_state.fetcher.tile_index = 0x22;
     ppu.bg_pipeline_state.fetcher.tile_low = 0xAA;
     ppu.bg_pipeline_state.fetcher.tile_high = 0xBB;

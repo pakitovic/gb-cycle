@@ -9,48 +9,6 @@ impl Ppu {
         self.console_model.is_cgb_family() && self.operating_mode.uses_dmg_software_contract()
     }
 
-    pub(super) fn compute_fetch_tile_index_address(
-        &self,
-        source: PpuBgFetcherSource,
-        next_fetch_pixel: u16,
-    ) -> u16 {
-        match source {
-            PpuBgFetcherSource::Background => self
-                .background_fetch_context(next_fetch_pixel)
-                .tile_index_address(),
-            PpuBgFetcherSource::Window => self.window_fetch_context().tile_index_address(),
-        }
-    }
-
-    pub(super) fn compute_fetch_tile_data_address_with_attributes(
-        &self,
-        source: PpuBgFetcherSource,
-        fetch_x: u16,
-        tile_index: u8,
-        plane: u16,
-        attributes: Option<CgbBgTileAttributes>,
-    ) -> u16 {
-        let attributes = attributes.unwrap_or_default();
-        match source {
-            PpuBgFetcherSource::Background => {
-                let context = self.background_fetch_context(fetch_x);
-                context.tile_data_address_for_row(
-                    tile_index,
-                    cgb_bg_effective_tile_row(context.tile_data_row(), attributes),
-                    plane,
-                )
-            }
-            PpuBgFetcherSource::Window => {
-                let context = self.window_fetch_context();
-                context.tile_data_address_for_row(
-                    tile_index,
-                    cgb_bg_effective_tile_row(context.tile_data_row(), attributes),
-                    plane,
-                )
-            }
-        }
-    }
-
     pub(super) fn read_cgb_bg_tile_attributes(
         &self,
         vram: &VramBusView<'_>,
@@ -64,19 +22,6 @@ impl Ppu {
             vram.read_bank(CGB_BG_ATTR_BANK, tile_map_address as usize)
                 .unwrap_or(0),
         ))
-    }
-
-    pub(super) fn read_bg_tile_data_byte(
-        &self,
-        vram: &VramBusView<'_>,
-        attributes: Option<CgbBgTileAttributes>,
-        address: u16,
-    ) -> u8 {
-        vram.read_bank(
-            attributes.unwrap_or_default().tile_vram_bank(),
-            address as usize,
-        )
-        .unwrap_or(0)
     }
 
     pub(super) fn read_obj_tile_data_byte_for_resolved_tile(

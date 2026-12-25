@@ -47,10 +47,8 @@ impl Ppu {
             == PpuObjFetcherStage::Idle
             && !push.just_activated_window_tile
             && self.obj_enabled()
-            && self.current_dot_has_pending_obj_hit()
-            && (!push.cached.is_startup_alignment_seed()
-                || self.runtime.bg_pipeline_state.current_transfer_x < 8);
-        if self.runtime.bg_pipeline_state.fifo_contains_real_pixels() {
+            && self.current_dot_has_pending_obj_hit();
+        if !self.runtime.bg_pipeline_state.fifo.is_empty() {
             if push_can_start_object_fetch {
                 BgPushDotOwnership::FifoBackedTransferObjectFetch
             } else {
@@ -87,21 +85,7 @@ impl Ppu {
             }
             BgPushDotOwnership::QueueFill | BgPushDotOwnership::QueueFillThenObjectFetch => {
                 if self.dmg_window_pixel_insertion_hits_current_push() {
-                    if self
-                        .runtime
-                        .bg_pipeline_state
-                        .push
-                        .cached
-                        .is_startup_alignment_seed()
-                    {
-                        // The first real tile row is pushed while the startup FIFO is still
-                        // being drained: the blank pixel lands in front of it, so one fewer
-                        // real pixel is lost to the SCX fine discard.
-                        self.queue_bg_fill_from_push();
-                        self.runtime.bg_pipeline_state.fill.leading_blank_pixel = true;
-                    } else {
-                        self.runtime.bg_pipeline_state.fifo.push_back(0);
-                    }
+                    self.runtime.bg_pipeline_state.fifo.push_back(0);
                     return BgPushDotResult::InsertedDisabledWindowPixel;
                 }
                 self.queue_bg_fill_from_push();
@@ -122,46 +106,33 @@ impl Ppu {
 
     pub(in crate::ppu) fn queue_bg_fill_from_push(&mut self) {
         let push = self.runtime.bg_pipeline_state.push;
-        if push.cached.is_startup_alignment_seed() {
-            let startup_fifo_placeholders =
-                self.runtime.bg_pipeline_state.startup_fifo_placeholders;
-            self.runtime
-                .bg_pipeline_state
-                .begin_post_alignment_followup();
-            self.runtime
-                .bg_pipeline_state
-                .fill
-                .queue_startup_alignment_from_push(push, startup_fifo_placeholders);
-        } else {
-            // With `SCX & 7 = 7` a `WX = 0` window loses only six columns, although the discard takes seven dots.
-            let leading_blank_pixel =
-                push.just_activated_window_tile && self.window_scx_discard_repeats_a_dot();
-            self.runtime.bg_pipeline_state.fill.queue_from_push(push);
-            self.runtime.bg_pipeline_state.fill.leading_blank_pixel = leading_blank_pixel;
-        }
-        self.runtime.bg_pipeline_state.fetcher.fetch_x = push.next_fetch_pixel;
-        self.runtime.bg_pipeline_state.fetcher.next_fetch_pixel = push.next_fetch_pixel;
-        self.runtime
-            .bg_pipeline_state
-            .fetcher
-            .post_alignment_fetch_restart_delay_dots = if push.cached.is_startup_alignment_seed() {
-            1
-        } else {
-            0
-        };
-        self.runtime.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileIndex;
-        self.runtime
-            .bg_pipeline_state
-            .fetcher
-            .tile_index_ready_line_dot = self.line_dot + 1
-            - std::mem::take(
-                &mut self
-                    .runtime
-                    .bg_pipeline_state
-                    .fetcher
-                    .window_tile_waiting_dots,
-            );
-        self.runtime.bg_pipeline_state.push.reset();
+        // With `SCX & 7 = 7` a `WX = 0` window loses only six columns, although the discard takes seven dots.
+        let leading_blank_pixel =
+            push.just_activated_window_tile && self.window_scx_discard_repeats_a_dot();
+        let background_column_offset =
+            self.background_column_offset(self.runtime.bg_pipeline_state.current_transfer_x);
+        let line_dot = self.line_dot;
+        let state = &mut self.runtime.bg_pipeline_state;
+        state.fill.queue_from_push(push);
+        state.fill.leading_blank_pixel = leading_blank_pixel;
+        state.fetcher.background_column_offset = background_column_offset;
+        state.fetcher.stage = PpuBgFetcherStage::TileIndex;
+        state.fetcher.stage_dot = 0;
+        state.fetcher.tile_index_ready_line_dot =
+            line_dot + 1 - std::mem::take(&mut state.fetcher.window_tile_waiting_dots);
+        state.push.reset();
+    }
+
+    /// Pushes the first tile as on the dot that emptied the FIFO. The fetcher has worked on the second tile for each dot whose pixel the first one skips.
+    pub(in crate::ppu) fn push_first_tile_after_realignment(&mut self) {
+        let skipped_pixels = self.runtime.bg_pipeline_state.push.leading_pixel_skip;
+        let background_column_offset = self.background_column_offset(
+            self.runtime.bg_pipeline_state.current_transfer_x - skipped_pixels,
+        );
+        self.queue_bg_fill_from_push();
+        let fetcher = &mut self.runtime.bg_pipeline_state.fetcher;
+        fetcher.background_column_offset = background_column_offset;
+        fetcher.stage_dot = skipped_pixels;
     }
 
     pub(in crate::ppu) fn flush_pending_bg_fifo_fill(&mut self) {
@@ -169,11 +140,6 @@ impl Ppu {
             return;
         }
         let fill = self.runtime.bg_pipeline_state.fill;
-        if fill.startup_dummy_pixels > 0 {
-            self.runtime
-                .bg_pipeline_state
-                .push_dummy_fifo_pixels(fill.startup_dummy_pixels);
-        }
         if fill.leading_blank_pixel {
             self.runtime.bg_pipeline_state.fifo.push_back(0);
         }
@@ -185,10 +151,6 @@ impl Ppu {
         self.runtime.bg_pipeline_state.fill.reset();
     }
 }
-
-/// Last WX value whose comparator can still match during mode 3; logical positions past it
-/// alias to WX=0, as on hardware where the PPU X counter wraps before the visible area.
-const DMG_WINDOW_PIXEL_INSERTION_MAX_WX: u8 = 167;
 
 impl Ppu {
     /// Clearing `LCDC.5` while the window is still being fetched (activated, but no pixel served
@@ -226,24 +188,11 @@ impl Ppu {
             .is_some_and(|logical_wx| self.window_comparator_wx() == logical_wx)
     }
 
-    /// The WX value whose comparator matches the current push, if any. Visible pixel `x`
-    /// matches `WX = x + 7`. The first real tile row (the startup alignment seed) is pushed while
-    /// the SCX fine discard drains the startup FIFO, at position `-(SCX & 7)`, so it matches
-    /// `WX = 7 - (SCX & 7)`; with `SCX & 7 == 0` that is visible x 0. Positions left of the screen
-    /// past `WX = 0` alias to `WX = 0`.
+    /// The `WX` value whose comparator matches the current push, if any. The pixel at position `x` of the pipeline matches `WX = x - 1`, so visible pixel `x` matches `WX = x + 7`, and the first tile of the line, `SCX & 7` positions to the left, `WX = 7 - (SCX & 7)`.
     fn dmg_window_pixel_insertion_logical_wx(&self) -> Option<u8> {
-        let state = &self.runtime.bg_pipeline_state;
-        if state.push.cached.is_startup_alignment_seed() {
-            return Some(7 - (state.initial_scx_discard & 7));
-        }
-        if state.startup_fifo_placeholders != 0 || state.scx_discard_remaining != 0 {
-            return None;
-        }
-        let logical = state.visible_pixels_output.wrapping_add(7);
-        Some(if logical > DMG_WINDOW_PIXEL_INSERTION_MAX_WX {
-            0
-        } else {
-            logical
-        })
+        self.runtime
+            .bg_pipeline_state
+            .current_transfer_x
+            .checked_sub(1)
     }
 }

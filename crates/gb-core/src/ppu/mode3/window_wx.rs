@@ -46,7 +46,6 @@ impl Ppu {
             state.push = background.push;
             state.fill = background.fill;
             state.fifo = background.fifo;
-            state.startup_fifo_placeholders = background.startup_fifo_placeholders;
             state.cgb_cancelled_window = Some(CgbCancelledWindow {
                 fetched_dots,
                 transfer_x: state.current_transfer_x,
@@ -86,17 +85,15 @@ impl Ppu {
     }
 
     fn first_window_tile_pixel(&self, column: u8, vram: &VramBusView<'_>) -> BgOutputPixel {
-        let context = self
-            .mode3_bgwin_fetch_policy()
-            .window_fetch_context(self.current_window_line_counter(), 0);
-        let tile_map_address = context.tile_index_address();
+        let row = self.current_window_line_counter();
+        let tile_map_address = bg_tile_map_address(self.lcdc, LCDC_WINDOW_TILE_MAP_BIT, row, 0);
         let tile_index = vram.read(usize::from(tile_map_address)).unwrap_or(0);
         let cgb_bg_attrs = self.read_cgb_bg_tile_attributes(vram, tile_map_address);
         let attributes = cgb_bg_attrs.unwrap_or_default();
-        let row = cgb_bg_effective_tile_row(context.tile_data_row(), attributes);
         let [low, high] = [0, 1].map(|plane| {
-            let address = context.tile_data_address_for_row(tile_index, row, plane);
-            self.read_bg_tile_data_byte(vram, cgb_bg_attrs, address)
+            let address = bg_tile_plane_address(self.lcdc, tile_index, attributes, row, plane);
+            vram.read_bank(attributes.tile_vram_bank(), usize::from(address))
+                .unwrap_or(0)
         });
         BgOutputPixel::new(
             bg_tile_pixel_value_with_cgb_attrs(low, high, column, attributes),
@@ -209,8 +206,15 @@ impl Ppu {
             && state.window_activation_transfer_x != Some(state.current_transfer_x)
     }
 
-    /// Whether the CGB family loses a VRAM read of the active window that starts on the previous dot.
-    pub(super) fn active_window_loses_vram_read(&self) -> bool {
+    #[inline]
+    pub(in crate::ppu) fn update_window_read_lost(&mut self) {
+        self.runtime.bg_pipeline_state.window_read_lost = self.console_model.is_cgb_family()
+            && self.runtime.bg_pipeline_state.window_started_this_line
+            && self.active_window_loses_vram_read();
+    }
+
+    /// Whether the CGB family loses the VRAM read of the active window that ends on this dot.
+    fn active_window_loses_vram_read(&self) -> bool {
         let wx = self.window_fetcher_wx();
         // While the first tile is fetched, the position already counts the pixel that waits for it.
         self.active_window_matches_again(wx)
@@ -298,7 +302,8 @@ impl Ppu {
             .window_state
             .window_line_counter
             .wrapping_add(self.runtime.bg_pipeline_state.window_start_count_this_line);
-        let bg_resume_fetch_pixel = self.runtime.bg_pipeline_state.fetcher.next_fetch_pixel;
+        let background_column_offset =
+            self.background_column_offset(self.runtime.bg_pipeline_state.visible_pixels_output);
         if self.console_model.is_cgb_family() {
             let state = &mut self.runtime.bg_pipeline_state;
             state.cgb_window_activation_background = Some(CgbWindowActivationBackground {
@@ -307,27 +312,16 @@ impl Ppu {
                 push: state.push,
                 fill: state.fill,
                 fifo: state.fifo.clone(),
-                startup_fifo_placeholders: state.startup_fifo_placeholders,
             });
         }
-        self.record_replaced_background_latches();
         self.runtime.bg_pipeline_state.cgb_cancelled_window = None;
         self.runtime.bg_pipeline_state.fifo.clear();
-        self.runtime.bg_pipeline_state.startup_fifo_placeholders = 0;
         self.runtime.bg_pipeline_state.push.reset();
         self.runtime.bg_pipeline_state.fill.reset();
         self.runtime
             .bg_pipeline_state
             .fetcher
-            .start_window(bg_resume_fetch_pixel);
-        if self
-            .runtime
-            .bg_pipeline_state
-            .startup_alignment_seed_pending()
-        {
-            // A `WX = 0` window replaces the first tile of the line before it is pushed.
-            self.runtime.bg_pipeline_state.startup_fetch_seam = BgStartupFetchSeamState::Inactive;
-        }
+            .start_window(background_column_offset);
         self.runtime.bg_pipeline_state.scx_discard_remaining = 0;
         self.runtime.bg_pipeline_state.window_started_this_line = true;
         self.runtime.bg_pipeline_state.window_activation_transfer_x =
@@ -354,9 +348,8 @@ impl Ppu {
 
         let active_line_counter = self.runtime.window_state.window_line_counter;
         let bg_pipeline_state = &mut self.runtime.bg_pipeline_state;
-        bg_pipeline_state
-            .fetcher
-            .start_window_with_pixel_offset(0, u16::from(BG_TILE_WIDTH));
+        bg_pipeline_state.fetcher.start_window(0);
+        bg_pipeline_state.fetcher.window_tilemap_x = 1;
         bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileIndex;
         bg_pipeline_state.fetcher.tile_index_ready_line_dot = self.line_dot;
         bg_pipeline_state.fetcher.first_window_tile_after_activation = false;

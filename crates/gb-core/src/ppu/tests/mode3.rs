@@ -1,4 +1,4 @@
-mod bg_fetch_timeline;
+mod bg_fetch_reads;
 mod cgb_fetch;
 mod fetch;
 mod fine_scroll;

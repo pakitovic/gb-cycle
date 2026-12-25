@@ -26,63 +26,32 @@ impl Ppu {
         self.abort_window_fetcher_to_background_now(vram);
     }
 
+    /// The tile in flight becomes a background one, and the reads that it had already done are done again there.
     pub(super) fn abort_window_fetcher_to_background_now(&mut self, vram: &VramBusView<'_>) {
-        // DMG hardware takes the tile column from the LCD position, not from where the background stopped. Until the first window tile index is read, the background column has not stepped back: the tile that follows the window start shows at once, and again in its own place.
-        let repeats_next_column = self.console_model.is_dmg_family()
-            && self
-                .runtime
-                .bg_pipeline_state
-                .fetcher
-                .first_window_tile_after_activation
-            && !self
-                .runtime
-                .bg_pipeline_state
-                .fetcher
-                .rewind_bg_resume_after_first_tile_index_dot;
-        if self.console_model.is_dmg_family() {
-            let state = &mut self.runtime.bg_pipeline_state;
-            state.fetcher.bg_resume_fetch_pixel =
-                u16::from(state.visible_pixels_output) + state.fifo.len() as u16 + 1;
-            if repeats_next_column {
-                state.fetcher.bg_resume_fetch_pixel += u16::from(BG_TILE_WIDTH);
-            }
-            state.fetcher.rewind_bg_resume_after_first_tile_index_dot = false;
+        let is_dmg_family = self.console_model.is_dmg_family();
+        let fetcher = &mut self.runtime.bg_pipeline_state.fetcher;
+        let first_tile_has_started = fetcher.first_window_tile_after_activation
+            && !matches!(
+                (fetcher.stage, fetcher.stage_dot),
+                (PpuBgFetcherStage::WindowActivating, _) | (PpuBgFetcherStage::TileIndex, 0)
+            );
+        if is_dmg_family && first_tile_has_started {
+            // The window start still counts as a background tile, so the tile that follows shows at once, and again in its own place.
+            fetcher.background_column_offset += BG_TILE_WIDTH;
         }
-        self.runtime
-            .bg_pipeline_state
-            .fetcher
-            .abort_window_to_background();
-        let fetch_x = self.runtime.bg_pipeline_state.fetcher.fetch_x;
-        let context = self.background_fetch_context(fetch_x);
-        let tile_map_address = context.tile_index_address();
-        let tile_index = vram.read(tile_map_address as usize).unwrap_or(0);
-        let cgb_bg_attrs = self.read_cgb_bg_tile_attributes(vram, tile_map_address);
-        let tile_low_address = self.compute_fetch_tile_data_address_with_attributes(
-            PpuBgFetcherSource::Background,
-            fetch_x,
-            tile_index,
-            0,
-            cgb_bg_attrs,
-        );
-        let tile_high_address = self.compute_fetch_tile_data_address_with_attributes(
-            PpuBgFetcherSource::Background,
-            fetch_x,
-            tile_index,
-            1,
-            cgb_bg_attrs,
-        );
-        self.runtime.bg_pipeline_state.fetcher.tile_map_address = tile_map_address;
-        self.runtime.bg_pipeline_state.fetcher.tile_index = tile_index;
-        self.runtime.bg_pipeline_state.fetcher.cgb_bg_attrs = cgb_bg_attrs;
-        self.runtime.bg_pipeline_state.fetcher.tile_data_address = tile_low_address;
-        self.runtime.bg_pipeline_state.fetcher.tile_low_address = tile_low_address;
-        self.runtime.bg_pipeline_state.fetcher.tile_high_address = tile_high_address;
-        self.runtime.bg_pipeline_state.fetcher.tile_low =
-            self.read_bg_tile_data_byte(vram, cgb_bg_attrs, tile_low_address);
-        self.runtime.bg_pipeline_state.fetcher.tile_high =
-            self.read_bg_tile_data_byte(vram, cgb_bg_attrs, tile_high_address);
-        if repeats_next_column {
-            self.runtime.bg_pipeline_state.fetcher.fetch_x = fetch_x - u16::from(BG_TILE_WIDTH);
+        fetcher.abort_window_to_background();
+        let (stage, tile_high_read) = (fetcher.stage, fetcher.tile_high_read);
+        if matches!(
+            stage,
+            PpuBgFetcherStage::TileDataLow | PpuBgFetcherStage::TileDataHigh
+        ) {
+            self.read_bg_tile_index(vram);
+        }
+        if stage == PpuBgFetcherStage::TileDataHigh {
+            self.read_bg_tile_plane(0, vram);
+        }
+        if tile_high_read {
+            self.read_bg_tile_plane(1, vram);
         }
     }
 

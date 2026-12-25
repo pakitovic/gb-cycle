@@ -592,7 +592,7 @@ fn dmg_pixel_output_uses_the_committed_bgp() {
         obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
     });
     ppu.visible_output = PpuVisibleOutputState::Driving;
-    ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
+    ppu.line_dot = MODE2_DOTS + MODE3_FIRST_VISIBLE_PIXEL_DOT;
     ppu.visible_registers.bgp = 0x1B;
     ppu.pipeline_registers.bgp = 0xE4;
     ppu.bgp = 0xE4;
@@ -616,7 +616,7 @@ fn dmg_obj_pixels_use_the_live_lcdc_obj_enable_bit() {
         ppu.visible_output = PpuVisibleOutputState::Driving;
         ppu.visible_registers.lcdc = visible_lcdc;
         ppu.pipeline_registers.lcdc = visible_lcdc ^ LCDC_OBJ_ENABLE_BIT;
-        ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS + u16::from(visible_x);
+        ppu.line_dot = MODE2_DOTS + MODE3_FIRST_VISIBLE_PIXEL_DOT + u16::from(visible_x);
         ppu.bg_pipeline_state.current_transfer_x = 8 + visible_x;
         ppu.bg_pipeline_state.visible_pixels_output = visible_x;
         ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
@@ -646,7 +646,7 @@ fn later_visible_pixels_use_the_live_lcdc_bg_enable_bit() {
     ppu.visible_output = PpuVisibleOutputState::Driving;
     ppu.visible_registers.lcdc = 0x92;
     ppu.pipeline_registers.lcdc = 0x93;
-    ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS + 1;
+    ppu.line_dot = MODE2_DOTS + MODE3_FIRST_VISIBLE_PIXEL_DOT + 1;
     ppu.bg_pipeline_state.current_transfer_x = 9;
     ppu.bg_pipeline_state.visible_pixels_output = 1;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
@@ -663,7 +663,7 @@ fn later_visible_pixels_keep_live_bg_output_when_only_the_delayed_copy_disables_
     ppu.visible_output = PpuVisibleOutputState::Driving;
     ppu.visible_registers.lcdc = 0x93;
     ppu.pipeline_registers.lcdc = 0x92;
-    ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS + 1;
+    ppu.line_dot = MODE2_DOTS + MODE3_FIRST_VISIBLE_PIXEL_DOT + 1;
     ppu.bg_pipeline_state.current_transfer_x = 9;
     ppu.bg_pipeline_state.visible_pixels_output = 1;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
@@ -681,7 +681,7 @@ fn bg_disabled_background_pixels_force_white_panel_output_on_dmg() {
     ppu.visible_registers.lcdc = 0x92;
     ppu.pipeline_registers.lcdc = 0x93;
     ppu.visible_registers.bgp = 0x1B;
-    ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
+    ppu.line_dot = MODE2_DOTS + MODE3_FIRST_VISIBLE_PIXEL_DOT;
     ppu.bg_pipeline_state.current_transfer_x = 8;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
     ppu.bg_pipeline_state.fifo.push_back(1);
@@ -699,7 +699,7 @@ fn bg_disabled_background_pixels_keep_the_underlying_mixed_bg_color_on_dmg() {
     ppu.visible_registers.lcdc = 0x92;
     ppu.pipeline_registers.lcdc = 0x93;
     ppu.visible_registers.bgp = 0xE4;
-    ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
+    ppu.line_dot = MODE2_DOTS + MODE3_FIRST_VISIBLE_PIXEL_DOT;
     ppu.bg_pipeline_state.current_transfer_x = 8;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
     ppu.bg_pipeline_state.fifo.push_back(2);
@@ -825,7 +825,7 @@ fn bg_disabled_background_pixels_stay_white_during_retroactive_bgp_repaint() {
         obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
     });
     ppu.visible_output = PpuVisibleOutputState::Driving;
-    ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
+    ppu.line_dot = MODE2_DOTS + MODE3_FIRST_VISIBLE_PIXEL_DOT;
     ppu.bg_pipeline_state.current_transfer_x = 8;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
     for _ in 0..4 {
@@ -848,7 +848,7 @@ fn bg_disabled_does_not_hide_obj_panel_output_on_dmg() {
     ppu.pipeline_registers.lcdc = 0x93;
     ppu.visible_registers.bgp = 0x1B;
     ppu.visible_registers.obp0 = Some(0xE4);
-    ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
+    ppu.line_dot = MODE2_DOTS + MODE3_FIRST_VISIBLE_PIXEL_DOT;
     ppu.bg_pipeline_state.current_transfer_x = 8;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
     ppu.bg_pipeline_state.fifo.push_back(1);
@@ -873,7 +873,7 @@ fn first_visible_pixel_with_bg_disabled_still_consumes_the_bg_fifo() {
     ppu.visible_output = PpuVisibleOutputState::Driving;
     ppu.visible_registers.lcdc = 0x92;
     ppu.pipeline_registers.lcdc = 0x93;
-    ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
+    ppu.line_dot = MODE2_DOTS + MODE3_FIRST_VISIBLE_PIXEL_DOT;
     ppu.bg_pipeline_state.current_transfer_x = 8;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
     ppu.bg_pipeline_state.fifo.push_back(1);
@@ -882,7 +882,6 @@ fn first_visible_pixel_with_bg_disabled_still_consumes_the_bg_fifo() {
         .push_back_cached_slot(Some(BgFifoPixelCached::new(
             BgCachedSlice {
                 source: PpuBgFetcherSource::Background,
-                fetch_x: BG_TILE_WIDTH as u16,
                 tile_low: 0xFF,
                 tile_high: 0x00,
                 ..BgCachedSlice::default()
@@ -913,7 +912,7 @@ fn later_visible_pixel_with_bg_disabled_still_consumes_the_bg_fifo() {
     ppu.visible_output = PpuVisibleOutputState::Driving;
     ppu.visible_registers.lcdc = 0x93;
     ppu.pipeline_registers.lcdc = 0x92;
-    ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS + 1;
+    ppu.line_dot = MODE2_DOTS + MODE3_FIRST_VISIBLE_PIXEL_DOT + 1;
     ppu.bg_pipeline_state.current_transfer_x = 9;
     ppu.bg_pipeline_state.visible_pixels_output = 1;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
@@ -923,7 +922,6 @@ fn later_visible_pixel_with_bg_disabled_still_consumes_the_bg_fifo() {
         .push_back_cached_slot(Some(BgFifoPixelCached::new(
             BgCachedSlice {
                 source: PpuBgFetcherSource::Background,
-                fetch_x: BG_TILE_WIDTH as u16,
                 tile_low: 0xFF,
                 tile_high: 0x00,
                 ..BgCachedSlice::default()
@@ -1090,7 +1088,7 @@ fn cgb_dmg_software_bgp_cpu_commit_recolors_recent_bg_pixels_through_cgb_adapter
             );
         ppu.apply_operating_mode_state(operating_mode);
         ppu.visible_output = PpuVisibleOutputState::Driving;
-        ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS + 25;
+        ppu.line_dot = MODE2_DOTS + MODE3_FIRST_VISIBLE_PIXEL_DOT + 25;
         ppu.visible_registers.bgp = 0x01;
         ppu.pipeline_registers.bgp = 0x01;
         ppu.bg_pipeline_state.visible_pixels_output = 25;

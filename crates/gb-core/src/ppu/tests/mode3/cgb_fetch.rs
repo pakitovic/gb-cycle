@@ -34,6 +34,7 @@ fn cgb_bg_fetch_ppu() -> Ppu {
         bgp: 0xE4,
         ..PpuVisibleRegisters::default()
     };
+    ppu.lcdc = registers.lcdc;
     ppu.set_mode3_register_latches(PpuMode3RegisterLatches::from_mmio(registers));
     ppu.ly = 0;
     ppu.bg_pipeline_state.fetcher.start_background();
@@ -70,7 +71,9 @@ fn cgb_bg_fetcher_latches_bg_attributes_from_vram_bank1() {
     vram[VRAM_BANK_SIZE + 0x1800] = 0xB5;
 
     with_cgb_vram_view(vram, |vram| {
-        assert!(!ppu.advance_bg_fetcher(vram));
+        for _ in 0..2 {
+            assert!(!ppu.advance_bg_fetcher(vram));
+        }
     });
 
     assert_eq!(ppu.bg_pipeline_state.fetcher.tile_map_address, 0x1800);
@@ -108,64 +111,8 @@ fn cgb_dmg_software_bg_fetcher_ignores_native_cgb_bg_attributes() {
     }
 }
 
-fn advance_background_fetcher_to_tile_data_high_dot0(
-    ppu: &mut Ppu,
-    vram: &mut crate::bus::VramDomain,
-) {
-    advance_background_fetcher_to_tile_data_low_dot0(ppu, vram);
-    assert!(!advance_bg_fetcher_with_cgb_vram(ppu, vram));
-    assert_eq!(
-        ppu.bg_pipeline_state.fetcher.stage,
-        PpuBgFetcherStage::TileDataLow
-    );
-    assert_eq!(ppu.bg_pipeline_state.fetcher.stage_dot, 1);
-    assert!(!advance_bg_fetcher_with_cgb_vram(ppu, vram));
-    assert_eq!(
-        ppu.bg_pipeline_state.fetcher.stage,
-        PpuBgFetcherStage::TileDataHigh
-    );
-    assert_eq!(ppu.bg_pipeline_state.fetcher.stage_dot, 0);
-}
-
-fn advance_background_fetcher_to_tile_data_low_dot0(
-    ppu: &mut Ppu,
-    vram: &mut crate::bus::VramDomain,
-) {
-    assert!(!advance_bg_fetcher_with_cgb_vram(ppu, vram));
-    assert!(!advance_bg_fetcher_with_cgb_vram(ppu, vram));
-    assert_eq!(
-        ppu.bg_pipeline_state.fetcher.stage,
-        PpuBgFetcherStage::TileDataLow
-    );
-    assert_eq!(ppu.bg_pipeline_state.fetcher.stage_dot, 0);
-}
-
 #[test]
-fn native_cgb_bg_high_plane_keeps_live_scy_tiledata_row() {
-    let mut ppu = cgb_bg_fetch_ppu();
-    let mut vram = cgb_vram_domain([0; CGB_TEST_VRAM_BYTES]);
-    vram.write(0x1800, 0x01);
-    vram.write(0x10, 0x12);
-    vram.write(0x11, 0x34);
-    vram.write(0x13, 0x78);
-
-    advance_background_fetcher_to_tile_data_high_dot0(&mut ppu, &mut vram);
-    assert_eq!(ppu.bg_pipeline_state.fetcher.tile_low_address, 0x10);
-
-    ppu.set_mode3_register_latches(PpuMode3RegisterLatches::from_mmio(PpuVisibleRegisters {
-        lcdc: LCDC_BG_ENABLE_BIT | LCDC_BG_WINDOW_TILE_DATA_BIT,
-        scy: 1,
-        bgp: 0xE4,
-        ..PpuVisibleRegisters::default()
-    }));
-    assert!(!advance_bg_fetcher_with_cgb_vram(&mut ppu, &mut vram));
-
-    assert_eq!(ppu.bg_pipeline_state.fetcher.tile_high_address, 0x13);
-    assert_eq!(ppu.bg_pipeline_state.fetcher.tile_high, 0x78);
-}
-
-#[test]
-fn cgb_bg_fetcher_samples_tile_number_and_attrs_on_tile_index_dot0() {
+fn cgb_bg_fetcher_keeps_tile_number_and_attrs_from_its_tile_index_read() {
     let mut ppu = cgb_bg_fetch_ppu();
     let latched_attrs = CgbBgTileAttributes::new(
         0x05 | CGB_BG_ATTR_VRAM_BANK_BIT
@@ -182,6 +129,7 @@ fn cgb_bg_fetcher_samples_tile_number_and_attrs_on_tile_index_dot0() {
 
     let mut vram = cgb_vram_domain(bytes);
     assert!(!advance_bg_fetcher_with_cgb_vram(&mut ppu, &mut vram));
+    assert!(!advance_bg_fetcher_with_cgb_vram(&mut ppu, &mut vram));
 
     write_cgb_vram_bank(&mut vram, 0, 0x1800, 0x03);
     write_cgb_vram_bank(&mut vram, 1, 0x1800, rewritten_attrs.raw());
@@ -189,7 +137,7 @@ fn cgb_bg_fetcher_samples_tile_number_and_attrs_on_tile_index_dot0() {
     write_cgb_vram_bank(&mut vram, 0, 0x31, 0xCC);
     vram.write_vbk(0);
 
-    for _ in 0..5 {
+    for _ in 0..4 {
         assert!(!advance_bg_fetcher_with_cgb_vram(&mut ppu, &mut vram));
     }
 
@@ -197,8 +145,7 @@ fn cgb_bg_fetcher_samples_tile_number_and_attrs_on_tile_index_dot0() {
     assert_eq!(cached.tile_map_address, 0x1800);
     assert_eq!(cached.tile_index, 0x02);
     assert_eq!(cached.cgb_bg_attrs, Some(latched_attrs));
-    assert_eq!(cached.tile_low_address, 0x20 + 7 * 2);
-    assert_eq!(cached.tile_high_address, 0x20 + 7 * 2 + 1);
+    assert_eq!(cached.tile_data_address, 0x20 + 7 * 2 + 1);
     assert_eq!(cached.tile_low, 0x55);
     assert_eq!(cached.tile_high, 0x33);
 }
@@ -219,12 +166,13 @@ fn cgb_mid_scanline_attribute_write_reaches_next_fetch_not_current_slice() {
 
     let mut vram = cgb_vram_domain(bytes);
     assert!(!advance_bg_fetcher_with_cgb_vram(&mut ppu, &mut vram));
+    assert!(!advance_bg_fetcher_with_cgb_vram(&mut ppu, &mut vram));
 
     write_cgb_vram_bank(&mut vram, 1, 0x1800, rewritten_current_attrs.raw());
     write_cgb_vram_bank(&mut vram, 1, 0x1801, next_attrs.raw());
     vram.write_vbk(0);
 
-    for _ in 0..5 {
+    for _ in 0..4 {
         assert!(!advance_bg_fetcher_with_cgb_vram(&mut ppu, &mut vram));
     }
     let first_cached = ppu.bg_pipeline_state.push.cached;
@@ -237,8 +185,9 @@ fn cgb_mid_scanline_attribute_write_reaches_next_fetch_not_current_slice() {
         ppu.bg_pipeline_state.fetcher.stage,
         PpuBgFetcherStage::TileIndex
     );
-    assert_eq!(ppu.bg_pipeline_state.fetcher.fetch_x, 8);
+    ppu.bg_pipeline_state.fetcher.background_column_offset = 8;
 
+    assert!(!advance_bg_fetcher_with_cgb_vram(&mut ppu, &mut vram));
     assert!(!advance_bg_fetcher_with_cgb_vram(&mut ppu, &mut vram));
     assert_eq!(ppu.bg_pipeline_state.fetcher.tile_map_address, 0x1801);
     assert_eq!(ppu.bg_pipeline_state.fetcher.tile_index, 0x04);
@@ -294,11 +243,10 @@ fn cgb_window_restart_latches_window_attrs_instead_of_stale_bg_attrs() {
         ..PpuVisibleRegisters::default()
     };
     ppu.set_mode3_register_latches(PpuMode3RegisterLatches::from_mmio(registers));
-    ppu.lcdc |= LCDC_WINDOW_ENABLE_BIT;
+    ppu.lcdc = registers.lcdc;
     let stale_bg_attrs = CgbBgTileAttributes::new(0x01 | CGB_BG_ATTR_PRIORITY_BIT);
     let window_attrs = CgbBgTileAttributes::new(0x02 | CGB_BG_ATTR_VRAM_BANK_BIT);
     ppu.bg_pipeline_state.fetcher.cgb_bg_attrs = Some(stale_bg_attrs);
-    ppu.bg_pipeline_state.fetcher.next_fetch_pixel = 16;
     ppu.start_window_fetcher_restart();
 
     let mut bytes = [0; CGB_TEST_VRAM_BYTES];
@@ -317,6 +265,7 @@ fn cgb_window_restart_latches_window_attrs_instead_of_stale_bg_attrs() {
     );
 
     assert!(!advance_bg_fetcher_with_cgb_vram(&mut ppu, &mut vram));
+    assert!(!advance_bg_fetcher_with_cgb_vram(&mut ppu, &mut vram));
     assert_eq!(
         ppu.bg_pipeline_state.fetcher.source,
         PpuBgFetcherSource::Window
@@ -330,7 +279,7 @@ fn cgb_window_restart_latches_window_attrs_instead_of_stale_bg_attrs() {
 
     assert!(!advance_bg_fetcher_with_cgb_vram(&mut ppu, &mut vram));
     assert!(!advance_bg_fetcher_with_cgb_vram(&mut ppu, &mut vram));
-    assert_eq!(ppu.bg_pipeline_state.fetcher.tile_low_address, 0x40);
+    assert_eq!(ppu.bg_pipeline_state.fetcher.tile_data_address, 0x40);
     assert_eq!(ppu.bg_pipeline_state.fetcher.tile_low, 0xA5);
 }
 
@@ -346,7 +295,7 @@ fn cgb_window_fetch_uses_y_flip_attrs_for_both_tile_data_planes() {
         ..PpuVisibleRegisters::default()
     };
     ppu.set_mode3_register_latches(PpuMode3RegisterLatches::from_mmio(registers));
-    ppu.lcdc |= LCDC_WINDOW_ENABLE_BIT;
+    ppu.lcdc = registers.lcdc;
     ppu.window_state.window_line_counter = 8;
     ppu.runtime.bg_pipeline_state.window_active_line_counter = 8;
     ppu.start_window_fetcher_restart();
@@ -361,15 +310,14 @@ fn cgb_window_fetch_uses_y_flip_attrs_for_both_tile_data_planes() {
     bytes[VRAM_BANK_SIZE + 0x40 + 7 * 2 + 1] = 0x5A;
 
     let mut vram = cgb_vram_domain(bytes);
-    for _ in 0..6 {
+    for _ in 0..7 {
         assert!(!advance_bg_fetcher_with_cgb_vram(&mut ppu, &mut vram));
     }
 
     let fetcher = ppu.bg_pipeline_state.fetcher;
     assert_eq!(fetcher.tile_index, 0x04);
     assert_eq!(fetcher.cgb_bg_attrs, Some(attrs));
-    assert_eq!(fetcher.tile_low_address, 0x40 + 7 * 2);
-    assert_eq!(fetcher.tile_high_address, 0x40 + 7 * 2 + 1);
+    assert_eq!(fetcher.tile_data_address, 0x40 + 7 * 2 + 1);
     assert_eq!(fetcher.tile_low, 0xA5);
     assert_eq!(fetcher.tile_high, 0x5A);
 }
@@ -408,8 +356,7 @@ fn cgb_bg_fetcher_uses_attribute_tile_bank_and_flips_before_rgb555_rendering() {
         cached.cgb_bg_attrs.map(CgbBgTileAttributes::tile_vram_bank),
         Some(1)
     );
-    assert_eq!(cached.tile_low_address, 0x10 + 7 * 2);
-    assert_eq!(cached.tile_high_address, 0x10 + 7 * 2 + 1);
+    assert_eq!(cached.tile_data_address, 0x10 + 7 * 2 + 1);
     assert_eq!(cached.tile_low, 0x55);
     assert_eq!(cached.tile_high, 0x33);
 

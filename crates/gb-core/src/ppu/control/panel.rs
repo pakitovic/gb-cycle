@@ -6,7 +6,7 @@ impl PpuPanelState {
         self.current_scanline_bg_pixels.fill(0);
         self.current_scanline_mixed_pixels
             .fill(MixedPixel::background(0));
-        self.current_scanline_bg_dot_contexts.fill(None);
+        self.current_scanline_bg_sources.fill(None);
         self.current_scanline_dmg_bg_forced_white.fill(false);
     }
 
@@ -16,7 +16,7 @@ impl PpuPanelState {
 
     pub(in crate::ppu) fn fill_visible_buffers_with_panel_shade(&mut self, shade: u8) {
         let shade = shade.min(3);
-        self.current_scanline_bg_dot_contexts.fill(None);
+        self.current_scanline_bg_sources.fill(None);
         self.current_scanline_pixels.fill(shade);
         self.framebuffer.fill(shade);
         self.framebuffer_rgb555.fill(panel_shade_to_rgb555(shade));
@@ -35,7 +35,7 @@ impl PpuPanelState {
         self.current_scanline_bg_pixels.fill(0);
         self.current_scanline_mixed_pixels
             .fill(MixedPixel::background(0));
-        self.current_scanline_bg_dot_contexts.fill(None);
+        self.current_scanline_bg_sources.fill(None);
         self.current_scanline_dmg_bg_forced_white.fill(false);
         self.framebuffer.fill(0);
         self.framebuffer_rgb555.fill(RGB555_WHITE);

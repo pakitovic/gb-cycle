@@ -24,34 +24,6 @@ fn new_dmg_lcdc_tile_sel_replay_ppu(sprite_x: u8) -> PpuTestRig {
     ppu
 }
 
-#[test]
-fn sprite_coupled_line10_tile_sel_replay_matches_trace_signature() {
-    let mut ppu = new_dmg_lcdc_tile_sel_replay_ppu(1);
-
-    ppu.advance_until_tile_sel_replay_position(10, 85);
-
-    let startup = ppu.snapshot();
-    assert_eq!(startup.visible_lcdc, 0x83);
-    assert_eq!(startup.pipeline_lcdc, 0x83);
-    assert_eq!(startup.visible_pixels_output, 0);
-    assert_eq!(startup.bg_current_transfer_x, 1);
-    assert!(startup.bg_fill_pending);
-    assert_eq!(startup.bg_fill_startup_dummy_pixels, 7);
-    assert_eq!(startup.bg_startup_fifo_placeholders, 7);
-    assert_eq!(startup.selected_sprites.len(), 1);
-    assert_eq!(
-        startup.bg_startup_fetch_seam,
-        PpuBgStartupFetchSeamSnapshot::PostAlignment {
-            first_real_push_skips_entry_delay: true,
-            next_startup_continuation_slice: PpuBgStartupContinuationSliceSnapshot::VisibleTile2,
-            startup_continuation_visible_tiles_remaining: 2,
-            delayed_background_tileindex_read_tiles_remaining: 1,
-            delayed_background_tilemap_tiles_remaining: 0,
-            delayed_background_tiledata_tiles_remaining: 1,
-        }
-    );
-}
-
 fn dmg_tile_sel_replay_background_row(sprite_x: u8) -> [u8; 24] {
     let mut ppu = new_dmg_lcdc_tile_sel_replay_ppu(sprite_x);
 

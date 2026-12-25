@@ -3,7 +3,7 @@ use super::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(in crate::ppu) struct PpuMode3TransferPolicy {
     mode3_started: bool,
-    startup_source_state: Mode3StartupSourceState,
+    startup_delay_dots: u8,
     startup_pre_visible_transfer_dots_remaining: u8,
     initial_scx_discard: u8,
     current_transfer_x: u8,
@@ -19,7 +19,7 @@ impl PpuMode3TransferPolicy {
     ) -> Self {
         Self {
             mode3_started: bg_pipeline_state.mode3_started,
-            startup_source_state: bg_pipeline_state.startup_source_state,
+            startup_delay_dots: bg_pipeline_state.startup_delay_dots,
             startup_pre_visible_transfer_dots_remaining: bg_pipeline_state
                 .startup_pre_visible_transfer_dots_remaining,
             initial_scx_discard: bg_pipeline_state.initial_scx_discard,
@@ -36,31 +36,10 @@ impl PpuMode3TransferPolicy {
 
     pub(in crate::ppu) const fn startup_transfer_window_open(self) -> bool {
         if !self.mode3_started {
-            return self.mode3_dot() >= MODE3_PRE_VISIBLE_OBJ_MATCH_START_DOT;
+            return self.mode3_dot() >= MODE3_PIPELINE_START_DOT;
         }
 
-        !matches!(
-            self.startup_source_state,
-            Mode3StartupSourceState::EntryDelay { .. }
-        )
-    }
-
-    pub(in crate::ppu) const fn current_startup_source_window(self) -> Mode3TransferSourceWindow {
-        if !self.mode3_started {
-            if self.mode3_dot() < MODE3_BG_FETCH_PRIMING_DOTS {
-                return Mode3TransferSourceWindow::AbstractStartup;
-            }
-
-            return Mode3TransferSourceWindow::FifoBacked;
-        }
-
-        match self.startup_source_state {
-            Mode3StartupSourceState::EntryDelay { .. }
-            | Mode3StartupSourceState::Abstract { .. } => {
-                Mode3TransferSourceWindow::AbstractStartup
-            }
-            Mode3StartupSourceState::FifoBacked => Mode3TransferSourceWindow::FifoBacked,
-        }
+        self.startup_delay_dots == 0
     }
 
     pub(in crate::ppu) const fn current_startup_transfer_lane(self) -> Mode3TransferLane {
@@ -84,10 +63,7 @@ impl PpuMode3TransferPolicy {
             Mode3TransferLane::Visible
         };
 
-        Some(Mode3TransferContext {
-            lane,
-            source_window: self.current_startup_source_window(),
-        })
+        Some(Mode3TransferContext { lane })
     }
 
     pub(in crate::ppu) fn transfer_service_plan(
@@ -118,32 +94,19 @@ impl PpuMode3TransferPolicy {
             context.lane.dot_kind()
         };
 
-        let backing = match context.source_window {
-            Mode3TransferSourceWindow::AbstractStartup => Mode3TransferBacking::Abstract,
-            Mode3TransferSourceWindow::FifoBacked => Mode3TransferBacking::FifoBacked,
-        };
-
         Some(Mode3TransferServicePlan {
             result_kind,
             execution,
-            backing,
         })
     }
 
     pub(in crate::ppu) fn current_transfer(
         self,
-        real_bg_fifo_empty: bool,
-        effective_bg_fifo_empty: bool,
+        bg_fifo_empty: bool,
     ) -> Option<Mode3CurrentTransfer> {
         let context = self.current_transfer_context()?;
         let plan = self.transfer_service_plan(context)?;
-        let readiness = if plan.requires_real_bg_fifo_pixel() {
-            if real_bg_fifo_empty {
-                Mode3TransferReadiness::WaitingForFifo(plan)
-            } else {
-                Mode3TransferReadiness::Ready(plan)
-            }
-        } else if plan.requires_effective_bg_fifo_pixel() && effective_bg_fifo_empty {
+        let readiness = if bg_fifo_empty {
             Mode3TransferReadiness::WaitingForFifo(plan)
         } else {
             Mode3TransferReadiness::Ready(plan)
@@ -305,69 +268,5 @@ impl PpuMode3WindowPolicy {
         } else {
             PpuMode3WindowStartDecision::NotReady
         }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub(in crate::ppu) struct PpuMode3BgWinFetchPolicy {
-    register_latches: PpuMode3RegisterLatches,
-    console_model: ConsoleModel,
-    dmg_software_contract: bool,
-    background_tilemap_uses_pipeline_snapshot: bool,
-    background_tiledata_uses_pipeline_snapshot: bool,
-    background_tileindex_reads_on_stage_one: bool,
-}
-
-impl PpuMode3BgWinFetchPolicy {
-    pub(in crate::ppu) const fn new(
-        register_latches: PpuMode3RegisterLatches,
-        console_model: ConsoleModel,
-        dmg_software_contract: bool,
-        background_tilemap_uses_pipeline_snapshot: bool,
-        background_tiledata_uses_pipeline_snapshot: bool,
-        background_tileindex_reads_on_stage_one: bool,
-    ) -> Self {
-        Self {
-            register_latches,
-            console_model,
-            dmg_software_contract,
-            background_tilemap_uses_pipeline_snapshot,
-            background_tiledata_uses_pipeline_snapshot,
-            background_tileindex_reads_on_stage_one,
-        }
-    }
-
-    pub(in crate::ppu) fn background_fetch_context(
-        self,
-        next_fetch_pixel: u16,
-        ly: u8,
-    ) -> PpuMode3BackgroundFetchContext {
-        PpuMode3BackgroundFetchContext::new(
-            self.register_latches
-                .bg_fetch_registers(self.background_tilemap_uses_pipeline_snapshot),
-            self.register_latches
-                .bg_fetch_registers(self.background_tiledata_uses_pipeline_snapshot),
-            next_fetch_pixel,
-            ly,
-        )
-    }
-
-    pub(in crate::ppu) fn window_fetch_context(
-        self,
-        window_line_counter: u8,
-        window_tilemap_x: u8,
-    ) -> PpuMode3WindowFetchContext {
-        PpuMode3WindowFetchContext::new(
-            self.register_latches.visible(),
-            window_line_counter,
-            window_tilemap_x,
-        )
-    }
-
-    pub(in crate::ppu) fn should_delay_background_tileindex_read(
-        self,
-        source: PpuBgFetcherSource,
-    ) -> bool {
-        source == PpuBgFetcherSource::Background && self.background_tileindex_reads_on_stage_one
     }
 }

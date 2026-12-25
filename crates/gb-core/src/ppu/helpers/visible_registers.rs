@@ -1,13 +1,5 @@
 use super::*;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(in crate::ppu) struct PpuRecentBgDotContext {
-    pub(in crate::ppu) source: PpuBgFetcherSource,
-    pub(in crate::ppu) fetch_x: u16,
-    pub(in crate::ppu) pixel_index: u8,
-    pub(in crate::ppu) tile_index: u8,
-}
-
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
 )]

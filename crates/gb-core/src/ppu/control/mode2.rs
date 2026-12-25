@@ -297,36 +297,4 @@ impl Ppu {
             self.runtime.bg_pipeline_state.mode0_start_dot,
         )
     }
-
-    pub(in crate::ppu) fn mode3_bgwin_fetch_policy(&self) -> PpuMode3BgWinFetchPolicy {
-        PpuMode3BgWinFetchPolicy::new(
-            self.mode3_register_latches(),
-            self.console_model,
-            self.operating_mode.uses_dmg_software_contract(),
-            self.runtime
-                .bg_pipeline_state
-                .startup_background_tilemap_uses_pipeline_snapshot(),
-            self.runtime
-                .bg_pipeline_state
-                .startup_background_tiledata_uses_pipeline_snapshot(),
-            self.runtime
-                .bg_pipeline_state
-                .startup_background_tileindex_reads_on_stage_one(),
-        )
-    }
-
-    pub(in crate::ppu) fn background_fetch_context(
-        &self,
-        next_fetch_pixel: u16,
-    ) -> PpuMode3BackgroundFetchContext {
-        self.mode3_bgwin_fetch_policy()
-            .background_fetch_context(next_fetch_pixel, self.ly)
-    }
-
-    pub(in crate::ppu) fn window_fetch_context(&self) -> PpuMode3WindowFetchContext {
-        self.mode3_bgwin_fetch_policy().window_fetch_context(
-            self.current_window_line_counter(),
-            self.runtime.bg_pipeline_state.fetcher.window_tilemap_x,
-        )
-    }
 }

@@ -42,22 +42,6 @@ fn dmg_window_startup(wx: u8) -> PpuTestRig {
     ppu
 }
 
-fn make_window_fetcher_state(
-    stage: PpuBgFetcherStage,
-    stage_dot: u8,
-    fetch_x: u16,
-) -> BgFetcherState {
-    BgFetcherState {
-        source: PpuBgFetcherSource::Window,
-        stage,
-        stage_dot,
-        fetch_x,
-        next_fetch_pixel: fetch_x,
-        bg_resume_fetch_pixel: fetch_x,
-        ..BgFetcherState::default()
-    }
-}
-
 fn cgb_started_window_fixture(
     wx: u8,
     line_dot: u16,
@@ -89,7 +73,11 @@ fn cgb_started_window_fixture(
     ppu.bg_pipeline_state.window_started_this_line = true;
     ppu.bg_pipeline_state.window_active_line_counter = active_line_counter;
     ppu.bg_pipeline_state.visible_pixels_output = 0;
-    ppu.bg_pipeline_state.fetcher = make_window_fetcher_state(PpuBgFetcherStage::TileIndex, 0, 0);
+    ppu.bg_pipeline_state.fetcher = BgFetcherState {
+        source: PpuBgFetcherSource::Window,
+        ..BgFetcherState::default()
+    };
+    ppu.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileIndex;
     ppu
 }
 
@@ -222,7 +210,7 @@ fn first_window_tile_is_pushed_right_after_its_fetch() {
 fn first_window_tile_push_ignores_pending_obj_fetch_start() {
     let mut ppu = PpuTestRig::dmg();
     ppu.visible_registers.lcdc = 0xA3;
-    ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
+    ppu.line_dot = MODE2_DOTS + MODE3_FIRST_VISIBLE_PIXEL_DOT;
     ppu.bg_pipeline_state.current_transfer_x = 8;
     ppu.bg_pipeline_state.transfer_phase = Mode3TransferPhase::Output;
     ppu.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::Push;
@@ -233,7 +221,6 @@ fn first_window_tile_push_ignores_pending_obj_fetch_start() {
     ppu.bg_pipeline_state.push.just_activated_window_tile = true;
     ppu.bg_pipeline_state.push.cached.tile_low = 0x55;
     ppu.bg_pipeline_state.push.cached.tile_high = 0x33;
-    ppu.bg_pipeline_state.push.next_fetch_pixel = 8;
 
     ppu.mode2_scan_state.push(PpuSelectedSprite {
         oam_index: 0,
@@ -258,7 +245,7 @@ fn wx_seven_starts_window_from_the_first_served_x0_transfer_dot() {
     ppu.visible_registers.wx = 7;
     ppu.pipeline_registers = ppu.visible_registers;
     ppu.ly = 0;
-    ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS - 1;
+    ppu.line_dot = MODE2_DOTS + MODE3_FIRST_VISIBLE_PIXEL_DOT - 1;
     ppu.bg_pipeline_state.window_wy_latch = true;
     ppu.bg_pipeline_state
         .startup_pre_visible_transfer_dots_remaining = 0;
@@ -283,7 +270,7 @@ fn wx_four_starts_window_from_the_hidden_transfer_dot_that_matches_the_raw_coord
     ppu.visible_registers.wx = 4;
     ppu.pipeline_registers = ppu.visible_registers;
     ppu.ly = 0;
-    ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS - 4;
+    ppu.line_dot = MODE2_DOTS + MODE3_FIRST_VISIBLE_PIXEL_DOT - 4;
     ppu.bg_pipeline_state.window_wy_latch = true;
     ppu.bg_pipeline_state
         .startup_pre_visible_transfer_dots_remaining = 0;
@@ -359,7 +346,7 @@ fn dmg_window_trigger_uses_the_committed_wx_and_not_the_previous_dot_snapshot() 
     ppu.pipeline_registers.lcdc = 0xF1;
     ppu.pipeline_registers.wx = 8;
     ppu.ly = 0;
-    ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS - 1;
+    ppu.line_dot = MODE2_DOTS + MODE3_FIRST_VISIBLE_PIXEL_DOT - 1;
     ppu.bg_pipeline_state.window_wy_latch = true;
     ppu.bg_pipeline_state
         .startup_pre_visible_transfer_dots_remaining = 0;
@@ -384,7 +371,7 @@ fn pending_obj_hit_blocks_window_start_because_the_output_dot_is_not_served() {
     ppu.lcdc = 0x93;
     ppu.visible_registers.wx = 15;
     ppu.ly = 0;
-    ppu.line_dot = MODE2_DOTS + MODE3_BG_FETCH_PRIMING_DOTS;
+    ppu.line_dot = MODE2_DOTS + MODE3_FIRST_VISIBLE_PIXEL_DOT;
     ppu.bg_pipeline_state.window_wy_latch = true;
     ppu.bg_pipeline_state.current_transfer_x = 8;
     ppu.bg_pipeline_state.visible_pixels_output = 8;
@@ -400,34 +387,7 @@ fn pending_obj_hit_blocks_window_start_because_the_output_dot_is_not_served() {
 }
 
 #[test]
-fn first_window_tile_index_dot_rewinds_bg_resume_progress_by_one_tile() {
-    let mut ppu = PpuTestRig::with_model(ConsoleModel::GameBoyColor);
-
-    ppu.write_bg_tilemap_entry(1, 0, 0x11);
-    let mut vram = crate::bus::VramDomain::from_bytes(&ppu.vram_bytes);
-    vram.set_acquired(BusMaster::Ppu, true);
-
-    ppu.visible_registers.lcdc = 0x91;
-    ppu.pipeline_registers = ppu.visible_registers;
-    ppu.bg_pipeline_state.fetcher.start_window(8);
-
-    assert!(!ppu.advance_bg_fetcher(&VramBusView::new(BusMaster::Ppu, &mut vram)));
-    assert_eq!(
-        ppu.bg_pipeline_state.fetcher.stage,
-        PpuBgFetcherStage::TileIndex
-    );
-    assert_eq!(ppu.bg_pipeline_state.fetcher.stage_dot, 0);
-
-    assert!(!ppu.advance_bg_fetcher(&VramBusView::new(BusMaster::Ppu, &mut vram)));
-    assert_eq!(
-        ppu.bg_pipeline_state.fetcher.source,
-        PpuBgFetcherSource::Background
-    );
-    assert_eq!(ppu.bg_pipeline_state.fetcher.bg_resume_fetch_pixel, 0);
-}
-
-#[test]
-fn window_fetcher_advances_tilemap_x_on_tile_index_dot_zero() {
+fn window_fetcher_advances_tilemap_x_on_each_tile_index_read() {
     let mut ppu = PpuTestRig::dmg();
 
     ppu.write_window_tilemap_entry(0, 0, 0x11);
@@ -435,18 +395,20 @@ fn window_fetcher_advances_tilemap_x_on_tile_index_dot_zero() {
     let mut vram = crate::bus::VramDomain::from_bytes(&ppu.vram_bytes);
     vram.set_acquired(BusMaster::Ppu, true);
 
+    ppu.lcdc = 0xE1;
     ppu.visible_registers.lcdc = 0xE1;
     ppu.pipeline_registers = ppu.visible_registers;
     ppu.bg_pipeline_state.fetcher.start_window(8);
     ppu.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileIndex;
-    ppu.bg_pipeline_state.fetcher.stage_dot = 0;
+    ppu.bg_pipeline_state.fetcher.stage_dot = 1;
 
     assert!(!ppu.advance_bg_fetcher(&VramBusView::new(BusMaster::Ppu, &mut vram)));
     assert_eq!(ppu.bg_pipeline_state.fetcher.tile_map_address, 0x1C00);
     assert_eq!(ppu.bg_pipeline_state.fetcher.tile_index, 0x11);
     assert_eq!(ppu.bg_pipeline_state.fetcher.window_tilemap_x, 1);
 
-    ppu.bg_pipeline_state.fetcher.stage_dot = 0;
+    ppu.bg_pipeline_state.fetcher.stage = PpuBgFetcherStage::TileIndex;
+    ppu.bg_pipeline_state.fetcher.stage_dot = 1;
     assert!(!ppu.advance_bg_fetcher(&VramBusView::new(BusMaster::Ppu, &mut vram)));
     assert_eq!(ppu.bg_pipeline_state.fetcher.tile_map_address, 0x1C01);
     assert_eq!(ppu.bg_pipeline_state.fetcher.tile_index, 0x22);
@@ -524,13 +486,11 @@ fn same_scanline_window_restart_advances_to_the_next_internal_row() {
     let mut ppu = PpuTestRig::dmg();
 
     ppu.window_state.window_line_counter = 6;
-    ppu.bg_pipeline_state.fetcher.next_fetch_pixel = 24;
     ppu.start_window_fetcher_restart();
     assert_eq!(ppu.bg_pipeline_state.window_active_line_counter, 6);
     assert_eq!(ppu.bg_pipeline_state.window_start_count_this_line, 1);
 
     ppu.bg_pipeline_state.fetcher.abort_window_to_background();
-    ppu.bg_pipeline_state.fetcher.next_fetch_pixel = 24;
     ppu.start_window_fetcher_restart();
     assert_eq!(ppu.bg_pipeline_state.window_active_line_counter, 7);
     assert_eq!(ppu.bg_pipeline_state.window_start_count_this_line, 2);
