@@ -679,6 +679,9 @@ impl Ppu {
         };
         self.lcd_state = PpuLcdState::Disabled;
         self.lcd_enable_pending_delay_tcycles = 0;
+        if self.console_model.is_cgb_family() {
+            self.detach_cgb_panel();
+        }
         self.runtime.blank_frame_active = false;
         self.runtime.stat_state.lcd_disabled_lyc_coincidence = retained_lyc_coincidence;
         self.runtime.stat_state.lyc_coincidence_hold_dots = 0;
@@ -691,7 +694,9 @@ impl Ppu {
             .line_153_lyc0_stat_irq_pretrigger_pending = false;
         self.runtime.reset_runtime_pipeline_state();
         self.reload_mode3_register_latches_from_mmio();
-        self.runtime.panel.clear_visible_buffers();
+        if !self.console_model.is_cgb_family() {
+            self.runtime.panel.clear_visible_buffers();
+        }
         self.refresh_visible_output();
     }
 
@@ -711,7 +716,9 @@ impl Ppu {
         self.runtime.window_state.wy_history = [self.wy; 2];
         self.restart_window_frame_latch();
         self.reload_mode3_register_latches_from_mmio();
-        self.runtime.panel.clear_visible_buffers();
+        if !self.console_model.is_cgb_family() {
+            self.runtime.panel.clear_visible_buffers();
+        }
         self.refresh_visible_output();
     }
 

@@ -5,8 +5,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Deserialize;
 
 use super::super::{
-    FramebufferObservation, LinkedParticipantObservation, LinkedSessionObservation, Oracle,
-    OracleConfig, OracleFixtureRoots, OracleObservations, OracleOutcome, OracleStep,
+    CPU_OBSERVATION_WINDOW_BYTES, CpuObservation, FramebufferObservation,
+    LinkedParticipantObservation, LinkedSessionObservation, Oracle, OracleConfig,
+    OracleFixtureRoots, OracleObservations, OracleOutcome, OracleStep,
 };
 
 const PIXELS: usize = 160 * 144;
@@ -507,6 +508,66 @@ fn framebuffer_until_match_check_at_stops_on_exact_tcycle() {
             .expect("oracle should finish"),
         OracleOutcome::Passed
     );
+
+    fs::remove_dir_all(temp_dir).expect("temp dir should be removable");
+}
+
+#[test]
+fn framebuffer_until_match_checks_once_at_the_breakpoint() {
+    let temp_dir = temp_dir("check-at-breakpoint");
+    fs::create_dir_all(&temp_dir).expect("temp dir should be creatable");
+    let fixture_path = temp_dir.join("fixture.pgm");
+    write_pgm(&fixture_path, &vec![255; PIXELS]);
+
+    let matching = vec![0; PIXELS];
+    let config = format!(
+        concat!(
+            "oracle = {{ type = \"framebuffer\", mode = \"until-match\", ",
+            "check_at_breakpoint = \"ld b,b\", fixture = {:?} }}"
+        ),
+        fixture_path.to_string_lossy()
+    );
+    let mut oracle = Oracle::from_manifest(&parse_oracle_config(&config))
+        .expect("framebuffer oracle should parse");
+    assert!(oracle.needs_cpu_observation());
+
+    let at_opcode = |opcode| OracleObservations {
+        cpu: Some(CpuObservation {
+            b: 0,
+            c: 0,
+            d: 0,
+            e: 0,
+            h: 0,
+            l: 0,
+            pc: 0x0150,
+            current_opcode: None,
+            fetched_opcode: opcode,
+            pc_window: [0x40; CPU_OBSERVATION_WINDOW_BYTES],
+        }),
+        ..observations(100_000, Some(&matching), None, true)
+    };
+    assert_eq!(oracle.observe(at_opcode(None)), Ok(OracleStep::Continue));
+    assert!(matches!(
+        oracle.finish(at_opcode(None)),
+        Ok(OracleOutcome::Failed(message)) if message.contains("was not reached")
+    ));
+    assert_eq!(
+        oracle.observe(at_opcode(Some(0x49))),
+        Ok(OracleStep::Continue)
+    );
+    assert_eq!(oracle.observe(at_opcode(Some(0x40))), Ok(OracleStep::Stop));
+    assert_eq!(
+        oracle.finish(at_opcode(Some(0x40))),
+        Ok(OracleOutcome::Passed)
+    );
+
+    for (from, to) in [
+        ("ld b,b\"", "nop\""),
+        ("ld b,b\"", "ld b,b\", check_at_tcycles = 3"),
+        ("mode = \"until-match\", ", ""),
+    ] {
+        assert!(Oracle::from_manifest(&parse_oracle_config(&config.replace(from, to))).is_err());
+    }
 
     fs::remove_dir_all(temp_dir).expect("temp dir should be removable");
 }

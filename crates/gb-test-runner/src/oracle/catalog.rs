@@ -248,6 +248,8 @@ pub(crate) struct CpuObservation {
     pub(crate) l: u8,
     pub(crate) pc: u16,
     pub(crate) current_opcode: Option<u8>,
+    /// Opcode that the CPU has just read, while no other bus access follows it.
+    pub(crate) fetched_opcode: Option<u8>,
     pub(crate) pc_window: [u8; CPU_OBSERVATION_WINDOW_BYTES],
 }
 
@@ -436,7 +438,11 @@ impl Oracle {
     }
 
     pub(crate) fn needs_cpu_observation(&self) -> bool {
-        matches!(self, Self::FibonacciResult(_))
+        match self {
+            Self::FibonacciResult(_) => true,
+            Self::Framebuffer(oracle) => oracle.needs_cpu_observation(),
+            _ => false,
+        }
     }
 
     pub(crate) fn needs_audio_observation(&self) -> bool {

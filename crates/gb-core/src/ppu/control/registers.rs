@@ -77,6 +77,7 @@ impl Ppu {
         match (was_lcd_enabled, value & LCDC_ENABLE_BIT != 0) {
             (true, false) => self.enter_lcd_disabled_state(),
             (false, true) => {
+                self.restart_cgb_panel_frame();
                 if source == PpuRegisterWriteSource::CpuMmioCommit {
                     self.enter_lcd_enable_pending_state(
                         if self.runtime.stat_state.cpu_double_speed {
