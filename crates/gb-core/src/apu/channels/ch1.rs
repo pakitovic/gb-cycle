@@ -9,6 +9,7 @@ use super::super::common::{
     pulse_period_from_registers, sweep_decreases_from_nr10, sweep_pace_from_nr10,
     sweep_shift_from_nr10,
 };
+use super::super::envelope::EnvelopeState;
 use super::super::frame_sequencer::FrameSequencerPhase;
 use super::super::registers::Channel1Register;
 use super::pulse::PulseChannelState;
@@ -589,7 +590,7 @@ impl Channel1State {
 
         if write_plan.context.trigger {
             write_plan.observe_trigger_reloaded_zero_length(
-                self.trigger(context, write_plan.context.next_step_clocks_envelope),
+                self.trigger(context, write_plan.context.trigger_misses_envelope_count),
             );
             write_plan.observe_length_enabled_after_trigger(self.pulse.length_enabled);
         } else {
@@ -681,14 +682,14 @@ impl Channel1State {
         self.pulse.mark_powered_on();
     }
 
-    fn trigger(&mut self, context: Channel1Context, next_step_clocks_envelope: bool) -> bool {
+    fn trigger(&mut self, context: Channel1Context, misses_envelope_count: bool) -> bool {
         let period_value = self.period_value();
         let trigger_reloaded_zero_length = self.pulse.trigger(
             context.revision,
             context.speed_mode,
             period_value,
             self.nr12,
-            next_step_clocks_envelope,
+            misses_envelope_count,
         );
         self.sweep.trigger(context, self.nr10, period_value);
         trigger_reloaded_zero_length
@@ -747,12 +748,8 @@ impl Channel1State {
         self.pulse.clock_length();
     }
 
-    pub(in crate::apu) fn clock_envelope(&mut self) {
-        self.pulse.clock_envelope();
-    }
-
-    pub(in crate::apu) fn clock_cgb_live_write_pending_even_envelope_tick(&mut self) {
-        self.pulse.clock_cgb_live_write_pending_even_envelope_tick();
+    pub(in crate::apu) fn envelope_mut(&mut self) -> &mut EnvelopeState {
+        &mut self.pulse.envelope
     }
 
     pub(in crate::apu) fn clock_sweep(&mut self, context: Channel1Context) {

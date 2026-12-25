@@ -144,7 +144,8 @@ impl Apu {
         speed_mode: CgbSpeedMode,
         div_apu_signal: DivApuSignal,
     ) -> FrameSequencerPhase {
-        let t_cycles_to_edge = if self.late_frame_edge_countdown > 0 {
+        let t_cycles_to_edge = if self.late_frame_edge_countdown > 0 && !self.late_frame_edge_rises
+        {
             u16::from(self.late_frame_edge_countdown)
         } else if speed_mode == CgbSpeedMode::Double && self.double_speed_frame_edge_late {
             div_apu_signal.t_cycles_to_edge + u16::from(super::LATE_FRAME_EDGE_T_CYCLES)

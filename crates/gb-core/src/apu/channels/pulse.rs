@@ -2,7 +2,7 @@ use crate::model::{ConsoleModel, HardwareRevision};
 use crate::speed::CgbSpeedMode;
 
 use super::super::common::{
-    CGB_PULSE_GENERATOR_PHASE_MASK, ChannelRuntimeState, EnvelopeState, ExtraLengthClockingContext,
+    CGB_PULSE_GENERATOR_PHASE_MASK, ChannelRuntimeState, ExtraLengthClockingContext,
     LENGTH_ENABLE_BIT, PULSE_DUTY_MASK, PULSE_DUTY_SHIFT, PULSE_DUTY_STEP_MASK,
     PULSE_LENGTH_COUNTER_RELOAD, apply_extra_length_clocking_u8,
     cgb_pulse_interrupted_period_clocks, cgb_retrigger_advances_duty, clock_length_counter_u8,
@@ -12,6 +12,7 @@ use super::super::common::{
 };
 
 use super::super::control::BootChimePhase;
+use super::super::envelope::EnvelopeState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(in crate::apu) struct PulseChannelState {
@@ -155,7 +156,7 @@ impl PulseChannelState {
         self.apply_length_enable(startup.nrx4);
         self.first_trigger_after_power_on_pending = startup.first_trigger_after_power_on_pending;
         self.period_timer = pulse_timer_reload(startup.period_value);
-        self.envelope.reload(false);
+        self.envelope.trigger(false);
         self.runtime = startup.runtime;
         self.timer_stopped_by_dac_disable = !self.runtime.dac_enabled;
         if !self.first_trigger_after_power_on_pending {
@@ -207,7 +208,7 @@ impl PulseChannelState {
         speed_mode: CgbSpeedMode,
         period_value: u16,
         envelope_value: u8,
-        next_step_clocks_envelope: bool,
+        misses_envelope_count: bool,
     ) -> bool {
         let was_active = self.runtime.active;
         let reloaded_zero_length = self.length_counter == 0;
@@ -255,7 +256,7 @@ impl PulseChannelState {
             // The period timer keeps the generator phase from here on.
             self.power_on_clock_phase = 0;
         }
-        self.envelope.reload(next_step_clocks_envelope);
+        self.envelope.trigger(misses_envelope_count);
         self.runtime.trigger();
         if self.runtime.active && !was_active {
             self.suppress_initial_trigger_output = true;
@@ -349,14 +350,6 @@ impl PulseChannelState {
             &mut self.length_counter,
             &mut self.runtime.active,
         );
-    }
-
-    pub(in crate::apu) fn clock_envelope(&mut self) {
-        self.envelope.clock();
-    }
-
-    pub(in crate::apu) fn clock_cgb_live_write_pending_even_envelope_tick(&mut self) {
-        self.envelope.clock_cgb_live_write_pending_even_tick();
     }
 
     pub(in crate::apu) fn current_digital_output(&self) -> u8 {

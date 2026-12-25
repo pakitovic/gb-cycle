@@ -12,6 +12,7 @@ use super::common::{
     CHANNEL_ACTIVE_MASK, CHANNEL_COUNT, CHANNEL_MASKS, ChannelRuntimeState, WAVE_RAM_LEN,
 };
 use super::control::ApuStartupState;
+use super::envelope::EnvelopeState;
 
 pub(super) use ch1::{Channel1Context, Channel1State};
 pub(super) use ch2::Channel2State;
@@ -74,19 +75,12 @@ impl ApuChannels {
         self.channel_4.clock_length();
     }
 
-    pub(super) fn clock_envelope_all(&mut self) {
-        self.channel_1.clock_envelope();
-        self.channel_2.clock_envelope();
-        self.channel_4.clock_envelope();
-    }
-
-    pub(super) fn clock_cgb_live_write_pending_even_envelope_all(&mut self) {
-        self.channel_1
-            .clock_cgb_live_write_pending_even_envelope_tick();
-        self.channel_2
-            .clock_cgb_live_write_pending_even_envelope_tick();
-        self.channel_4
-            .clock_cgb_live_write_pending_even_envelope_tick();
+    pub(super) fn envelopes_mut(&mut self) -> [&mut EnvelopeState; 3] {
+        [
+            self.channel_1.envelope_mut(),
+            self.channel_2.envelope_mut(),
+            self.channel_4.envelope_mut(),
+        ]
     }
 
     pub(super) fn clock_sweep_ch1(&mut self, context: Channel1Context) {

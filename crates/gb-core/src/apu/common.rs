@@ -166,7 +166,7 @@ pub(super) struct Nrx4WriteContext {
     pub(super) trigger: bool,
     pub(super) length_enabled: bool,
     pub(super) next_step_clocks_length: bool,
-    pub(super) next_step_clocks_envelope: bool,
+    pub(super) trigger_misses_envelope_count: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -184,114 +184,6 @@ pub(super) struct ExtraLengthClockingContext {
     pub(super) next_step_clocks_length: bool,
     pub(super) trigger: bool,
     pub(super) trigger_reloaded_zero_length: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(in crate::apu) struct EnvelopeState {
-    initial_volume: u8,
-    increase: bool,
-    pace: u8,
-    pub(in crate::apu) automatic_updates_enabled: bool,
-    pub(in crate::apu) timer: u8,
-    pub(in crate::apu) current_volume: u8,
-    #[serde(default)]
-    cgb_live_write_short_reload: bool,
-    #[serde(default)]
-    cgb_live_write_pending_even_tick: bool,
-}
-
-impl EnvelopeState {
-    pub(in crate::apu) fn apply_write(&mut self, value: u8) {
-        decode_envelope_register(
-            value,
-            &mut self.initial_volume,
-            &mut self.increase,
-            &mut self.pace,
-        );
-    }
-
-    pub(in crate::apu) fn apply_live_write_effect(
-        &mut self,
-        console_model: ConsoleModel,
-        revision: HardwareRevision,
-        active: bool,
-        value: u8,
-    ) {
-        if !active {
-            return;
-        }
-
-        if console_model.is_cgb_family() {
-            let old_value = encode_envelope_register(self.initial_volume, self.increase, self.pace);
-            let old_pace = self.pace;
-            let old_increase = self.increase;
-            let volume_updates_locked = self.pace != 0 && !self.automatic_updates_enabled;
-            for (from, to) in cgb_envelope_write_steps(revision, old_value, value) {
-                apply_cgb_zombie_mode_write(
-                    &mut self.current_volume,
-                    to,
-                    from,
-                    volume_updates_locked,
-                );
-            }
-            self.apply_write(value);
-            self.cgb_live_write_short_reload = false;
-            self.cgb_live_write_pending_even_tick = false;
-            self.automatic_updates_enabled = self.pace != 0 && !volume_updates_locked;
-            if old_pace == 0 && self.pace != 0 && !volume_updates_locked {
-                // Native CGB treats the enable-side live write as a normal envelope timer reload
-                // unless the zombie-mode write also flips direction. Direction flips keep the
-                // short first reload observed by the CGB NRx2 glitch tests, while same-direction
-                // enables let the pending even DIV-APU tick consume the newly selected pace.
-                self.timer = if old_increase == self.increase {
-                    self.pace
-                } else {
-                    1
-                };
-                self.cgb_live_write_short_reload = true;
-                self.cgb_live_write_pending_even_tick = true;
-            }
-        } else {
-            apply_consistent_zombie_mode_increment(&mut self.current_volume, self.pace, value);
-            // The running envelope reads its direction and pace live, so a pace of `0` freezes the volume without a trigger. Whether a non-zero pace restarts an envelope that was triggered with pace `0` is still open.
-            self.increase = value & ENVELOPE_DIRECTION_BIT != 0;
-            self.pace = value & ENVELOPE_PACE_MASK;
-        }
-    }
-
-    pub(in crate::apu) fn reload(&mut self, next_step_clocks_envelope: bool) {
-        self.automatic_updates_enabled = self.pace != 0;
-        self.timer = envelope_timer_reload(self.pace) + u8::from(next_step_clocks_envelope);
-        self.current_volume = self.initial_volume;
-        self.cgb_live_write_short_reload = false;
-        self.cgb_live_write_pending_even_tick = false;
-    }
-
-    /// State of a decreasing envelope that has already reached volume `0`.
-    pub(in crate::apu) fn finish_decay(&mut self) {
-        self.current_volume = 0;
-        self.automatic_updates_enabled = false;
-    }
-
-    pub(in crate::apu) fn clock(&mut self) {
-        clock_envelope_unit(
-            self.pace,
-            self.increase,
-            &mut self.timer,
-            &mut self.current_volume,
-            &mut self.automatic_updates_enabled,
-            &mut self.cgb_live_write_short_reload,
-        );
-    }
-
-    pub(in crate::apu) fn clock_cgb_live_write_pending_even_tick(&mut self) {
-        if !self.cgb_live_write_pending_even_tick {
-            return;
-        }
-
-        self.cgb_live_write_pending_even_tick = false;
-        self.clock();
-    }
 }
 
 pub(super) fn wave_ram_mmio_policy(console_model: ConsoleModel) -> WaveRamMmioPolicy {
@@ -484,7 +376,7 @@ pub(super) const fn nrx4_write_context(
         trigger: value & CHANNEL_TRIGGER_BIT != 0,
         length_enabled: value & LENGTH_ENABLE_BIT != 0,
         next_step_clocks_length: frame_sequencer_phase.next_step_clocks_length(),
-        next_step_clocks_envelope: frame_sequencer_phase.next_step_clocks_envelope(),
+        trigger_misses_envelope_count: frame_sequencer_phase.trigger_misses_envelope_count(),
     }
 }
 
@@ -514,152 +406,6 @@ impl Nrx4WritePlan {
 
     pub(super) fn observe_length_enabled_after_trigger(&mut self, length_enabled: bool) {
         self.was_length_enabled = length_enabled;
-    }
-}
-
-pub(super) const fn envelope_timer_reload(envelope_pace: u8) -> u8 {
-    if envelope_pace == 0 { 8 } else { envelope_pace }
-}
-
-pub(super) fn decode_envelope_register(
-    value: u8,
-    initial_volume: &mut u8,
-    envelope_increase: &mut bool,
-    envelope_pace: &mut u8,
-) {
-    *initial_volume = (value & ENVELOPE_INITIAL_VOLUME_MASK) >> ENVELOPE_INITIAL_VOLUME_SHIFT;
-    *envelope_increase = value & ENVELOPE_DIRECTION_BIT != 0;
-    *envelope_pace = value & ENVELOPE_PACE_MASK;
-}
-
-pub(super) const fn encode_envelope_register(
-    initial_volume: u8,
-    envelope_increase: bool,
-    envelope_pace: u8,
-) -> u8 {
-    ((initial_volume & MAX_ENVELOPE_VOLUME) << ENVELOPE_INITIAL_VOLUME_SHIFT)
-        | if envelope_increase {
-            ENVELOPE_DIRECTION_BIT
-        } else {
-            0
-        }
-        | (envelope_pace & ENVELOPE_PACE_MASK)
-}
-
-pub(super) const fn envelope_write_uses_consistent_zombie_increment(value: u8) -> bool {
-    value & (ENVELOPE_DIRECTION_BIT | ENVELOPE_PACE_MASK) == ENVELOPE_DIRECTION_BIT
-}
-
-pub(super) fn apply_consistent_zombie_mode_increment(
-    current_volume: &mut u8,
-    old_pace: u8,
-    value: u8,
-) {
-    // Pan Docs only documents increase+pace=0 as consistent across tested units; the broader
-    // zombie-mode matrix remains revision-specific and is tracked separately. The volume does
-    // not move when the old pace is not zero (Gambatte `ch2_init_env_counter_timing_1`).
-    if old_pace != 0 || !envelope_write_uses_consistent_zombie_increment(value) {
-        return;
-    }
-
-    *current_volume = (*current_volume + 1) & MAX_ENVELOPE_VOLUME;
-}
-
-const NRX2_BUS_HIGH_VALUE: u8 = 0xFF;
-
-/// On CPU-CGB-C and older a live `NRx2` write reaches the envelope as `old -> FF -> new`, so the zombie-mode rules apply twice.
-fn cgb_envelope_write_steps(
-    revision: HardwareRevision,
-    old_value: u8,
-    new_value: u8,
-) -> impl Iterator<Item = (u8, u8)> {
-    let (first, second) = if revision.is_cgb_c_or_older() {
-        (
-            (old_value, NRX2_BUS_HIGH_VALUE),
-            Some((NRX2_BUS_HIGH_VALUE, new_value)),
-        )
-    } else {
-        ((old_value, new_value), None)
-    };
-    std::iter::once(first).chain(second)
-}
-
-pub(super) fn apply_cgb_zombie_mode_write(
-    current_volume: &mut u8,
-    new_value: u8,
-    old_value: u8,
-    volume_updates_locked: bool,
-) {
-    let mut should_tick = new_value & ENVELOPE_PACE_MASK != 0
-        && old_value & ENVELOPE_PACE_MASK == 0
-        && !volume_updates_locked;
-    let should_invert = (new_value ^ old_value) & ENVELOPE_DIRECTION_BIT != 0;
-
-    if new_value & (ENVELOPE_DIRECTION_BIT | ENVELOPE_PACE_MASK) == ENVELOPE_DIRECTION_BIT
-        && old_value & (ENVELOPE_DIRECTION_BIT | ENVELOPE_PACE_MASK) == ENVELOPE_DIRECTION_BIT
-        && !volume_updates_locked
-    {
-        should_tick = true;
-    }
-
-    if should_invert {
-        if new_value & ENVELOPE_DIRECTION_BIT != 0 {
-            if old_value & ENVELOPE_PACE_MASK == 0 && !volume_updates_locked {
-                *current_volume ^= MAX_ENVELOPE_VOLUME;
-            } else {
-                *current_volume = 0x0E_u8.wrapping_sub(*current_volume) & MAX_ENVELOPE_VOLUME;
-            }
-            should_tick = false;
-        } else {
-            *current_volume = 0x10_u8.wrapping_sub(*current_volume) & MAX_ENVELOPE_VOLUME;
-        }
-    }
-
-    if should_tick {
-        if new_value & ENVELOPE_DIRECTION_BIT != 0 {
-            *current_volume = (*current_volume + 1) & MAX_ENVELOPE_VOLUME;
-        } else {
-            *current_volume = (*current_volume).wrapping_sub(1) & MAX_ENVELOPE_VOLUME;
-        }
-    }
-}
-
-pub(super) fn clock_envelope_unit(
-    envelope_pace: u8,
-    envelope_increase: bool,
-    envelope_timer: &mut u8,
-    current_volume: &mut u8,
-    envelope_automatic_updates_enabled: &mut bool,
-    cgb_live_write_short_reload: &mut bool,
-) {
-    if envelope_pace == 0 || !*envelope_automatic_updates_enabled {
-        return;
-    }
-
-    if *envelope_timer > 0 {
-        *envelope_timer -= 1;
-    }
-
-    if *envelope_timer != 0 {
-        return;
-    }
-
-    *envelope_timer = if *cgb_live_write_short_reload {
-        *cgb_live_write_short_reload = false;
-        envelope_timer_reload(envelope_pace).saturating_sub(1)
-    } else {
-        envelope_timer_reload(envelope_pace)
-    };
-    if envelope_increase {
-        if *current_volume < MAX_ENVELOPE_VOLUME {
-            *current_volume += 1;
-        } else {
-            *envelope_automatic_updates_enabled = false;
-        }
-    } else if *current_volume > 0 {
-        *current_volume -= 1;
-    } else {
-        *envelope_automatic_updates_enabled = false;
     }
 }
 
@@ -827,13 +573,16 @@ mod tests {
         assert_eq!(
             nrx4_write_context(
                 CHANNEL_TRIGGER_BIT | LENGTH_ENABLE_BIT,
-                FrameSequencerPhase::far_from_edge(7)
+                FrameSequencerPhase {
+                    next_step: 6,
+                    apu_clocks_to_edge: 4,
+                }
             ),
             Nrx4WriteContext {
                 trigger: true,
                 length_enabled: true,
-                next_step_clocks_length: false,
-                next_step_clocks_envelope: true,
+                next_step_clocks_length: true,
+                trigger_misses_envelope_count: true,
             }
         );
 
@@ -843,7 +592,7 @@ mod tests {
                 trigger: false,
                 length_enabled: false,
                 next_step_clocks_length: true,
-                next_step_clocks_envelope: false,
+                trigger_misses_envelope_count: false,
             }
         );
     }
@@ -865,7 +614,7 @@ mod tests {
                     trigger: true,
                     length_enabled: true,
                     next_step_clocks_length: true,
-                    next_step_clocks_envelope: false,
+                    trigger_misses_envelope_count: false,
                 },
                 was_length_enabled: true,
                 trigger_reloaded_zero_length: false,

@@ -54,13 +54,12 @@ impl FrameSequencerPhase {
         frame_sequencer_step_clocks_length(self.next_step)
     }
 
-    /// Whether the envelope clock that follows the edge at hand is the one that a trigger must skip.
+    /// Whether the edge at hand clocks the envelope counters before a trigger reaches them.
     ///
-    /// A trigger reaches the envelope one M-cycle after the write, so an edge inside that M-cycle counts as past. Gambatte `ch2_init_reset_env_counter_timing_11` (DMG) and `_15` (CGB) pin it.
-    pub(super) const fn next_step_clocks_envelope(self) -> bool {
-        frame_sequencer_step_clocks_envelope(self.next_step)
-            || self.apu_clocks_to_edge <= ENVELOPE_TRIGGER_DELAY_APU_CLOCKS
-                && frame_sequencer_step_clocks_envelope(self.next_step + 1)
+    /// A trigger reaches the envelope one M-cycle after the write. Gambatte `ch2_init_reset_env_counter_timing_11` (DMG) and `_15` (CGB) pin it.
+    pub(super) const fn trigger_misses_envelope_count(self) -> bool {
+        self.apu_clocks_to_edge <= ENVELOPE_TRIGGER_DELAY_APU_CLOCKS
+            && frame_sequencer_step_clocks_envelope(self.next_step)
     }
 }
 
@@ -91,8 +90,9 @@ pub(super) const fn frame_sequencer_step_clocks_sweep(step: u8) -> bool {
     matches!(step & FRAME_SEQUENCER_STEP_MASK, 2 | 6)
 }
 
+/// Step that clocks the envelope counters. The volume moves one edge later.
 pub(super) const fn frame_sequencer_step_clocks_envelope(step: u8) -> bool {
-    step & FRAME_SEQUENCER_STEP_MASK == 7
+    step & FRAME_SEQUENCER_STEP_MASK == 6
 }
 
 pub(super) const fn frame_sequencer_clocks(step: u8) -> FrameSequencerClocks {
@@ -160,13 +160,9 @@ mod tests {
             FrameSequencerClocks {
                 length: true,
                 sweep: true,
-                envelope: false,
-            },
-            FrameSequencerClocks {
-                length: false,
-                sweep: false,
                 envelope: true,
             },
+            FrameSequencerClocks::default(),
         ];
 
         for (step, expected_clocks) in expected.into_iter().enumerate() {

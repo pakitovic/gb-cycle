@@ -6,6 +6,7 @@ use super::super::common::{
     NR14_READ_MASK, NR23_WRITE_ONLY_READ_VALUE, NRX4_WRITABLE_MASK, PULSE_DUTY_MASK,
     begin_nrx4_write, pulse_period_from_registers,
 };
+use super::super::envelope::EnvelopeState;
 use super::super::frame_sequencer::FrameSequencerPhase;
 use super::super::registers::Channel2Register;
 use super::pulse::PulseChannelState;
@@ -115,7 +116,7 @@ impl Channel2State {
             write_plan.observe_trigger_reloaded_zero_length(self.trigger(
                 revision,
                 speed_mode,
-                write_plan.context.next_step_clocks_envelope,
+                write_plan.context.trigger_misses_envelope_count,
             ));
             write_plan.observe_length_enabled_after_trigger(self.pulse.length_enabled);
         } else if console_model.is_cgb_family() {
@@ -191,14 +192,14 @@ impl Channel2State {
         &mut self,
         revision: HardwareRevision,
         speed_mode: CgbSpeedMode,
-        next_step_clocks_envelope: bool,
+        misses_envelope_count: bool,
     ) -> bool {
         self.pulse.trigger(
             revision,
             speed_mode,
             self.period_value(),
             self.nr22,
-            next_step_clocks_envelope,
+            misses_envelope_count,
         )
     }
 
@@ -216,11 +217,7 @@ impl Channel2State {
         self.pulse.clock_length();
     }
 
-    pub(in crate::apu) fn clock_envelope(&mut self) {
-        self.pulse.clock_envelope();
-    }
-
-    pub(in crate::apu) fn clock_cgb_live_write_pending_even_envelope_tick(&mut self) {
-        self.pulse.clock_cgb_live_write_pending_even_envelope_tick();
+    pub(in crate::apu) fn envelope_mut(&mut self) -> &mut EnvelopeState {
+        &mut self.pulse.envelope
     }
 }

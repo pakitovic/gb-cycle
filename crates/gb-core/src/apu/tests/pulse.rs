@@ -17,7 +17,7 @@ fn channel_1_trigger_reloads_period_envelope_and_sweep_without_resetting_duty_st
     assert_eq!(apu.channels.channel_1.pulse.duty_step, 5);
     assert_eq!(apu.channels.channel_1.pulse.length_counter, 1);
     assert_eq!(apu.channels.channel_1.pulse.envelope.current_volume, 0x0A);
-    assert_eq!(apu.channels.channel_1.pulse.envelope.timer, 0x02);
+    assert_eq!(apu.channels.channel_1.pulse.envelope.counter, 0x02);
     assert_eq!(
         apu.channels.channel_1.pulse.period_timer,
         pulse_timer_reload(0x04AB)
@@ -37,7 +37,7 @@ fn pulse_trigger_reloads_state_but_does_not_activate_while_the_dac_is_off() {
     apu.write_register(0xFF12, 0x00);
     apu.write_register(0xFF13, 0xAB);
     apu.channels.channel_1.pulse.period_timer = 0x0123;
-    apu.channels.channel_1.pulse.envelope.timer = 5;
+    apu.channels.channel_1.pulse.envelope.counter = 5;
     apu.channels.channel_1.pulse.envelope.current_volume = 7;
     apu.channels.channel_1.sweep.shadow_period = 0x0456;
     apu.channels.channel_1.sweep.timer = 3;
@@ -50,10 +50,7 @@ fn pulse_trigger_reloads_state_but_does_not_activate_while_the_dac_is_off() {
         apu.channels.channel_1.pulse.period_timer,
         pulse_timer_reload_preserving_trigger_phase(0x00AB, 0x0123)
     );
-    assert_eq!(
-        apu.channels.channel_1.pulse.envelope.timer,
-        envelope_timer_reload(0)
-    );
+    assert_eq!(apu.channels.channel_1.pulse.envelope.counter, 0);
     assert_eq!(apu.channels.channel_1.pulse.envelope.current_volume, 0);
     assert_eq!(apu.channels.channel_1.sweep.shadow_period, 0);
     assert_eq!(apu.channels.channel_1.sweep.timer, 1);
@@ -63,7 +60,7 @@ fn pulse_trigger_reloads_state_but_does_not_activate_while_the_dac_is_off() {
     apu.write_register(0xFF17, 0x00);
     apu.write_register(0xFF18, 0xCD);
     apu.channels.channel_2.pulse.period_timer = 0x0235;
-    apu.channels.channel_2.pulse.envelope.timer = 6;
+    apu.channels.channel_2.pulse.envelope.counter = 6;
     apu.channels.channel_2.pulse.envelope.current_volume = 9;
 
     apu.write_register(0xFF19, 0x80);
@@ -73,10 +70,7 @@ fn pulse_trigger_reloads_state_but_does_not_activate_while_the_dac_is_off() {
         apu.channels.channel_2.pulse.period_timer,
         pulse_timer_reload_preserving_trigger_phase(0x00CD, 0x0235)
     );
-    assert_eq!(
-        apu.channels.channel_2.pulse.envelope.timer,
-        envelope_timer_reload(0)
-    );
+    assert_eq!(apu.channels.channel_2.pulse.envelope.counter, 0);
     assert_eq!(apu.channels.channel_2.pulse.envelope.current_volume, 0);
 }
 
@@ -656,22 +650,6 @@ fn pulse_trigger_phase_preservation_matches_all_four_t_cycle_subphases() {
 }
 
 #[test]
-fn triggering_a_pulse_channel_just_before_an_envelope_step_reloads_the_timer_with_plus_one() {
-    let mut apu = Apu::new(ConsoleModel::GameBoy);
-    apu.write_register(0xFF26, 0x80);
-    apu.frame_sequencer.apply_startup_phase(7);
-    apu.write_register(0xFF16, 0x80);
-    apu.write_register(0xFF17, 0xF2);
-
-    apu.write_register(0xFF19, 0x80);
-
-    assert_eq!(
-        apu.channels.channel_2.pulse.envelope.timer,
-        envelope_timer_reload(0x02) + 1
-    );
-}
-
-#[test]
 fn enabling_pulse_length_on_a_non_length_step_clocks_it_immediately() {
     let mut apu = Apu::new(ConsoleModel::GameBoy);
     apu.write_register(0xFF26, 0x80);
@@ -1121,6 +1099,9 @@ fn frame_sequencer_length_and_envelope_clocks_drive_pulse_channel_state() {
     apu.write_register(0xFF19, 0xC0);
 
     apu.frame_sequencer.apply_startup_phase(7);
+    apu.channels.channel_1.pulse.envelope.counter = 0;
+    apu.channels.channel_2.pulse.envelope.counter = 0;
+    tick_apu_with_edges(&mut apu, 0, &[DerivedEdge::ApuEnvelopeReloadEdge]);
     tick_apu_with_edges(&mut apu, 0, &[DerivedEdge::ApuFrameSequencerEdge]);
 
     assert_eq!(apu.channels.channel_1.pulse.envelope.current_volume, 0);
@@ -1361,8 +1342,7 @@ fn envelope_reaching_zero_does_not_disable_the_pulse_channel() {
     apu.write_register(0xFF17, 0x11);
     apu.write_register(0xFF19, 0x80);
 
-    apu.frame_sequencer.apply_startup_phase(7);
-    tick_apu_with_edges(&mut apu, 0, &[DerivedEdge::ApuFrameSequencerEdge]);
+    run_envelope_step(&mut apu);
 
     assert_eq!(apu.channels.channel_2.pulse.envelope.current_volume, 0);
     assert!(apu.channels.channel_2.pulse.runtime.active);
@@ -1376,47 +1356,29 @@ fn pulse_envelope_stops_automatic_updates_after_saturating_at_fifteen() {
     apu.write_register(0xFF17, 0xFA);
     apu.write_register(0xFF19, 0x80);
 
-    apu.channels.channel_2.pulse.envelope.timer = 1;
+    apu.channels.channel_2.pulse.envelope.counter = 1;
 
-    assert!(
-        apu.channels
-            .channel_2
-            .pulse
-            .envelope
-            .automatic_updates_enabled
-    );
+    assert!(!apu.channels.channel_2.pulse.envelope.clock.locked);
     assert_eq!(apu.channels.channel_2.pulse.envelope.current_volume, 0x0F);
 
-    apu.channels.channel_2.clock_envelope();
+    run_envelope_step(&mut apu);
 
     assert_eq!(apu.channels.channel_2.pulse.envelope.current_volume, 0x0F);
-    assert_eq!(apu.channels.channel_2.pulse.envelope.timer, 2);
+    assert_eq!(apu.channels.channel_2.pulse.envelope.counter, 2);
     assert!(apu.channels.channel_2.pulse.runtime.active);
-    assert!(
-        !apu.channels
-            .channel_2
-            .pulse
-            .envelope
-            .automatic_updates_enabled
-    );
+    assert!(apu.channels.channel_2.pulse.envelope.clock.locked);
 
-    apu.channels.channel_2.clock_envelope();
+    run_envelope_step(&mut apu);
 
     assert_eq!(apu.channels.channel_2.pulse.envelope.current_volume, 0x0F);
-    assert_eq!(apu.channels.channel_2.pulse.envelope.timer, 2);
+    assert_eq!(apu.channels.channel_2.pulse.envelope.counter, 1);
     assert!(apu.channels.channel_2.pulse.runtime.active);
 
     apu.write_register(0xFF19, 0x80);
 
-    assert!(
-        apu.channels
-            .channel_2
-            .pulse
-            .envelope
-            .automatic_updates_enabled
-    );
+    assert!(!apu.channels.channel_2.pulse.envelope.clock.locked);
     assert_eq!(apu.channels.channel_2.pulse.envelope.current_volume, 0x0F);
-    assert_eq!(apu.channels.channel_2.pulse.envelope.timer, 2);
+    assert_eq!(apu.channels.channel_2.pulse.envelope.counter, 2);
 }
 
 #[test]
@@ -1453,12 +1415,12 @@ fn pulse_envelope_clock_advances_while_the_channel_is_inactive() {
     apu.write_register(0xFF19, 0x80);
 
     apu.channels.channel_2.pulse.runtime.active = false;
-    apu.channels.channel_2.pulse.envelope.timer = 1;
+    apu.channels.channel_2.pulse.envelope.counter = 1;
     apu.channels.channel_2.pulse.envelope.current_volume = 1;
 
-    apu.channels.channel_2.clock_envelope();
+    run_envelope_step(&mut apu);
 
-    assert_eq!(apu.channels.channel_2.pulse.envelope.timer, 1);
+    assert_eq!(apu.channels.channel_2.pulse.envelope.counter, 1);
     assert_eq!(apu.channels.channel_2.pulse.envelope.current_volume, 0);
     assert!(!apu.channels.channel_2.pulse.runtime.active);
     assert_eq!(apu.channels.channel_2.pulse.current_digital_output(), 0);
@@ -1540,10 +1502,10 @@ fn cgb_live_nrx2_writes_use_the_shared_zombie_volume_matrix_for_pulse_channels()
     }
 }
 
-fn cgb_channel_1_volume_after_live_nrx2_write_pending_even_tick_and_envelope_clocks(
+fn cgb_channel_1_volume_after_live_nrx2_write_next_edge_and_envelope_steps(
     old_value: u8,
     new_value: u8,
-    envelope_clocks: usize,
+    envelope_steps: usize,
 ) -> u8 {
     let mut apu = Apu::new(ConsoleModel::GameBoyColor);
     apu.write_register(0xFF26, 0x80);
@@ -1552,17 +1514,18 @@ fn cgb_channel_1_volume_after_live_nrx2_write_pending_even_tick_and_envelope_clo
     apu.write_register(0xFF14, 0x80);
     apu.write_register(0xFF12, new_value);
     apu.frame_sequencer.apply_startup_phase(1);
+    tick_apu_with_edges(&mut apu, 0, &[DerivedEdge::ApuEnvelopeReloadEdge]);
     tick_apu_with_edges(&mut apu, 0, &[DerivedEdge::ApuFrameSequencerEdge]);
-    for _ in 0..envelope_clocks {
-        apu.channels.channel_1.clock_envelope();
+    for _ in 0..envelope_steps {
+        run_envelope_step(&mut apu);
     }
     apu.channels.channel_1.pulse.envelope.current_volume
 }
 
-fn cgb_channel_2_volume_after_live_nrx2_write_pending_even_tick_and_envelope_clocks(
+fn cgb_channel_2_volume_after_live_nrx2_write_next_edge_and_envelope_steps(
     old_value: u8,
     new_value: u8,
-    envelope_clocks: usize,
+    envelope_steps: usize,
 ) -> u8 {
     let mut apu = Apu::new(ConsoleModel::GameBoyColor);
     apu.write_register(0xFF26, 0x80);
@@ -1571,9 +1534,10 @@ fn cgb_channel_2_volume_after_live_nrx2_write_pending_even_tick_and_envelope_clo
     apu.write_register(0xFF19, 0x80);
     apu.write_register(0xFF17, new_value);
     apu.frame_sequencer.apply_startup_phase(1);
+    tick_apu_with_edges(&mut apu, 0, &[DerivedEdge::ApuEnvelopeReloadEdge]);
     tick_apu_with_edges(&mut apu, 0, &[DerivedEdge::ApuFrameSequencerEdge]);
-    for _ in 0..envelope_clocks {
-        apu.channels.channel_2.clock_envelope();
+    for _ in 0..envelope_steps {
+        run_envelope_step(&mut apu);
     }
     apu.channels.channel_2.pulse.envelope.current_volume
 }
@@ -1583,7 +1547,7 @@ fn cgb_live_nrx2_writes_update_the_shared_envelope_clock_state_for_pulse_channel
     let cases = [
         (0x08, 0x09, 0, 0x02),
         (0x08, 0x09, 1, 0x03),
-        (0x08, 0x0A, 0, 0x01),
+        (0x08, 0x0A, 0, 0x02),
         (0x08, 0x0A, 1, 0x02),
         (0x08, 0x0A, 2, 0x03),
         (0x09, 0x08, 2, 0x00),
@@ -1591,59 +1555,26 @@ fn cgb_live_nrx2_writes_update_the_shared_envelope_clock_state_for_pulse_channel
         (0x08, 0x32, 2, 0x0D),
     ];
 
-    for (old_value, new_value, envelope_clocks, expected_volume) in cases {
+    for (old_value, new_value, envelope_steps, expected_volume) in cases {
         assert_eq!(
-            cgb_channel_1_volume_after_live_nrx2_write_pending_even_tick_and_envelope_clocks(
+            cgb_channel_1_volume_after_live_nrx2_write_next_edge_and_envelope_steps(
                 old_value,
                 new_value,
-                envelope_clocks
+                envelope_steps
             ),
             expected_volume,
             "CH1 old={old_value:#04X} new={new_value:#04X}",
         );
         assert_eq!(
-            cgb_channel_2_volume_after_live_nrx2_write_pending_even_tick_and_envelope_clocks(
+            cgb_channel_2_volume_after_live_nrx2_write_next_edge_and_envelope_steps(
                 old_value,
                 new_value,
-                envelope_clocks
+                envelope_steps
             ),
             expected_volume,
             "CH2 old={old_value:#04X} new={new_value:#04X}",
         );
     }
-}
-
-#[test]
-fn save_state_preserves_cgb_live_nrx2_pending_short_envelope_reload() {
-    let mut uninterrupted = Apu::new(ConsoleModel::GameBoyColor);
-    uninterrupted.write_register(0xFF26, 0x80);
-    uninterrupted.write_register(0xFF11, 0x80);
-    uninterrupted.write_register(0xFF12, 0x08);
-    uninterrupted.write_register(0xFF14, 0x80);
-    uninterrupted.write_register(0xFF12, 0x0A);
-
-    let saved = uninterrupted.capture_save_state();
-    let mut restored = Apu::new(ConsoleModel::GameBoyColor);
-    restored.restore_save_state(&saved);
-
-    uninterrupted.frame_sequencer.apply_startup_phase(1);
-    restored.frame_sequencer.apply_startup_phase(1);
-    tick_apu_with_edges(&mut uninterrupted, 0, &[DerivedEdge::ApuFrameSequencerEdge]);
-    tick_apu_with_edges(&mut restored, 0, &[DerivedEdge::ApuFrameSequencerEdge]);
-
-    for _ in 0..2 {
-        uninterrupted.channels.channel_1.clock_envelope();
-        restored.channels.channel_1.clock_envelope();
-    }
-
-    assert_eq!(
-        restored.capture_save_state(),
-        uninterrupted.capture_save_state()
-    );
-    assert_eq!(
-        restored.channels.channel_1.pulse.envelope.current_volume,
-        0x03
-    );
 }
 
 #[test]
@@ -1654,12 +1585,12 @@ fn dmg_live_nrx2_write_needs_a_retrigger_only_for_the_pulse_initial_volume() {
     apu.write_register(0xFF11, 0x80);
     apu.write_register(0xFF12, 0x52);
     apu.write_register(0xFF14, 0x80);
-    apu.channels.channel_1.pulse.envelope.timer = 1;
+    apu.channels.channel_1.pulse.envelope.counter = 1;
 
     apu.write_register(0xFF16, 0x80);
     apu.write_register(0xFF17, 0x52);
     apu.write_register(0xFF19, 0x80);
-    apu.channels.channel_2.pulse.envelope.timer = 1;
+    apu.channels.channel_2.pulse.envelope.counter = 1;
 
     assert_eq!(apu.channels.channel_1.pulse.envelope.current_volume, 5);
     assert_eq!(apu.channels.channel_2.pulse.envelope.current_volume, 5);
@@ -1670,21 +1601,20 @@ fn dmg_live_nrx2_write_needs_a_retrigger_only_for_the_pulse_initial_volume() {
     assert_eq!(apu.channels.channel_1.pulse.envelope.current_volume, 5);
     assert_eq!(apu.channels.channel_2.pulse.envelope.current_volume, 5);
 
-    apu.channels.channel_1.clock_envelope();
-    apu.channels.channel_2.clock_envelope();
+    run_envelope_step(&mut apu);
 
     assert_eq!(apu.channels.channel_1.pulse.envelope.current_volume, 6);
-    assert_eq!(apu.channels.channel_1.pulse.envelope.timer, 1);
+    assert_eq!(apu.channels.channel_1.pulse.envelope.counter, 1);
     assert_eq!(apu.channels.channel_2.pulse.envelope.current_volume, 6);
-    assert_eq!(apu.channels.channel_2.pulse.envelope.timer, 1);
+    assert_eq!(apu.channels.channel_2.pulse.envelope.counter, 1);
 
     apu.write_register(0xFF14, 0x80);
     apu.write_register(0xFF19, 0x80);
 
     assert_eq!(apu.channels.channel_1.pulse.envelope.current_volume, 7);
-    assert_eq!(apu.channels.channel_1.pulse.envelope.timer, 1);
+    assert_eq!(apu.channels.channel_1.pulse.envelope.counter, 1);
     assert_eq!(apu.channels.channel_2.pulse.envelope.current_volume, 7);
-    assert_eq!(apu.channels.channel_2.pulse.envelope.timer, 1);
+    assert_eq!(apu.channels.channel_2.pulse.envelope.counter, 1);
 }
 
 fn prime_dmg_ch1_sweep_active(nr10: u8, nr13: u8, nr14: u8) -> Apu {
@@ -2036,7 +1966,7 @@ fn dmg_live_envelope_write_reads_direction_and_pace_without_a_trigger() {
 
     // Pace 1 -> 0 does not move the volume and stops the envelope.
     apu.write_register(0xFF17, 0x08);
-    apu.channels.channel_2.pulse.clock_envelope();
+    run_envelope_step(&mut apu);
     assert_eq!(apu.channels.channel_2.pulse.envelope.current_volume, 0);
 
     // With the pace already at 0, the documented zombie increment applies.

@@ -353,9 +353,12 @@ fn cgb_double_speed_keeps_apu_frame_sequencer_on_undoubled_divider_domain() {
         tac: 0x00,
     });
 
-    let normal_context = tick_timer_for_speed(&mut timer, 0, crate::speed::CgbSpeedMode::Double);
+    let rising_context = tick_timer_for_speed(&mut timer, 0, crate::speed::CgbSpeedMode::Double);
     assert_eq!(timer.snapshot().system_counter, 0x2000);
-    assert_eq!(normal_context.derived_edges(), &[DerivedEdge::DividerTick]);
+    assert_eq!(
+        rising_context.derived_edges(),
+        &[DerivedEdge::DividerTick, DerivedEdge::ApuEnvelopeReloadEdge]
+    );
 
     timer.apply_startup_state(TimerStartupState {
         system_counter: 0x3FFF,
