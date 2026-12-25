@@ -102,7 +102,7 @@ impl Ppu {
     pub(in crate::ppu) fn read_stat(&self, source: PpuRegisterReadSource) -> u8 {
         STAT_FORCED_HIGH_BIT
             | self.stat_interrupt_enable
-            | if self.read_stat_lyc_coincidence(source) {
+            | if self.lyc_coincidence_for_readback() {
                 0x04
             } else {
                 0x00
@@ -118,24 +118,6 @@ impl Ppu {
             } else {
                 PpuAccessMode::HBlank.stat_bits()
             }
-    }
-
-    pub(in crate::ppu) fn read_stat_lyc_coincidence(&self, source: PpuRegisterReadSource) -> bool {
-        if source == PpuRegisterReadSource::CpuBusOperation
-            && self.dmg_lcd_restart_line1_lyc_readback_delay_active()
-        {
-            return false;
-        }
-
-        self.lyc_coincidence_for_readback()
-    }
-
-    fn dmg_lcd_restart_line1_lyc_readback_delay_active(&self) -> bool {
-        self.console_model.is_dmg_family()
-            && self.is_lcd_enabled()
-            && self.runtime.blank_frame_active
-            && self.ly == 1
-            && self.line_dot < LINE0_VBLANK_WRAP_STAT_READBACK_DELAY_DOTS
     }
 
     pub(in crate::ppu) fn write_stat(&mut self, value: u8, source: PpuRegisterWriteSource) {
