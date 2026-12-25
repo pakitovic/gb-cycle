@@ -326,7 +326,7 @@ impl IoHramDomain {
                     if effects.apu_frame_sequencer_edge
                         && let Some(apu) = apu
                     {
-                        apu.on_div_apu_edge();
+                        apu.on_div_apu_edge(speed_mode);
                     }
                 }
             }

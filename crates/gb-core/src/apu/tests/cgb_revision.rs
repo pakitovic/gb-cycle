@@ -160,8 +160,8 @@ fn live_nr43_writes_pass_through_ff_only_before_cgb_d() {
 }
 
 #[test]
-fn early_cgb_nr10_write_disables_channel_1_at_the_overflow_edge() {
-    let active_after_nr10_write = |revision, period: u16| {
+fn nr10_write_carry_that_disables_channel_1_depends_on_the_cgb_revision() {
+    let active_after_nr10_writes = |revision, period: u16, values: &[u8]| {
         let mut apu = Apu::new_with_revision(ConsoleModel::GameBoyColor, revision);
         apu.write_register(0xFF26, 0x80);
         apu.write_register(0xFF12, 0xF0);
@@ -172,14 +172,22 @@ fn early_cgb_nr10_write_disables_channel_1_at_the_overflow_edge() {
             tick_apu_with_edges(&mut apu, t_cycle, &[]);
         }
         assert_eq!(apu.read_register(0xFF26) & 0x01, 0x01);
-        apu.write_register(0xFF10, 0x11);
+        for &value in values {
+            apu.write_register(0xFF10, value);
+        }
         apu.read_register(0xFF26) & 0x01 != 0
     };
 
-    // 0x555 + 0x2AA is exactly 0x7FF: only the extra negate carry overflows.
-    assert!(!active_after_nr10_write(HardwareRevision::CpuCgbC, 0x555));
-    assert!(active_after_nr10_write(HardwareRevision::CpuCgbC, 0x553));
-    assert!(active_after_nr10_write(HardwareRevision::CpuCgbE, 0x555));
+    let early = HardwareRevision::CpuCgbC;
+    let late = HardwareRevision::CpuCgbE;
+
+    // 0x555 + 0x2AA is exactly 0x7FF: only an extra carry overflows.
+    assert!(!active_after_nr10_writes(early, 0x555, &[0x11]));
+    assert!(active_after_nr10_writes(early, 0x553, &[0x11]));
+    assert!(active_after_nr10_writes(late, 0x555, &[0x11]));
+    // Later revisions take the carry from the old negate bit.
+    assert!(!active_after_nr10_writes(late, 0x555, &[0x19, 0x11]));
+    assert!(active_after_nr10_writes(late, 0x553, &[0x19, 0x11]));
 }
 
 #[test]

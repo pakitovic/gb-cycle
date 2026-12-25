@@ -2442,7 +2442,7 @@ fn real_docboy_suite_manifests_load_memory_framebuffer_and_stimuli() {
         include_str!("../../../data/docboy/sources.report.toml"),
     );
     let manifests = [
-        ("docboy-dmg", "docboy-dmg", "dmg", 2326, 4),
+        ("docboy-dmg", "docboy-dmg", "dmg", 2329, 1),
         ("docboy-cgb", "docboy-cgb", "cgb", 6172, 642),
         ("docboy-cgb-dmg", "docboy-cgb-dmg", "cgb-dmg", 467, 0),
         (

@@ -4,6 +4,7 @@ use crate::scheduler::TCycle;
 use crate::speed::CgbSpeedMode;
 
 mod cgb_revision;
+mod cgb_sweep;
 mod frame;
 mod noise;
 mod output;

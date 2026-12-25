@@ -305,7 +305,10 @@ fn cgb_double_speed_active_pulse_retrigger_scales_the_restart_delay_in_cpu_visib
     apu.write_register(0xFF17, 0x80);
     apu.write_register(0xFF18, 0xFF);
     apu.write_register(0xFF19, 0x87);
-    apu.channels.channel_2.pulse.suppress_initial_trigger_output = false;
+    // The start delay and one whole period pass, so the channel is really running.
+    for _ in 0..12 {
+        apu.channels.channel_2.tick_fast_timer();
+    }
 
     apu.write_register_for_speed(0xFF19, 0x87, CgbSpeedMode::Double);
 
@@ -1149,7 +1152,7 @@ fn channel_1_sweep_clock_writes_back_shadow_period_and_runs_the_second_overflow_
         apu.channels.channel_1.tick_fast_timer();
     }
 
-    apu.channels.channel_1.clock_sweep(ConsoleModel::GameBoy);
+    apu.channels.channel_1.clock_dmg_sweep();
 
     assert_eq!(apu.channels.channel_1.period_value(), 0x0780);
     assert_eq!(apu.channels.channel_1.sweep.shadow_period, 0x0780);
@@ -1162,357 +1165,6 @@ fn channel_1_sweep_clock_writes_back_shadow_period_and_runs_the_second_overflow_
         apu.channels.channel_1.tick_fast_timer();
     }
     assert!(!apu.channels.channel_1.pulse.runtime.active);
-}
-
-fn prime_cgb_shift_zero_sweep_restart_overflow() -> Apu {
-    prime_cgb_shift_zero_sweep_restart_overflow_for_revision(HardwareRevision::CpuCgbC)
-}
-
-fn prime_cgb_e_shift_zero_sweep_restart_overflow() -> Apu {
-    prime_cgb_shift_zero_sweep_restart_overflow_for_revision(HardwareRevision::CpuCgbE)
-}
-
-fn prime_cgb_shift_zero_sweep_restart_overflow_for_revision(revision: HardwareRevision) -> Apu {
-    let mut apu = Apu::new_with_revision(ConsoleModel::GameBoyColor, revision);
-    apu.write_register(0xFF26, 0x80);
-    apu.write_register(0xFF10, 0x10);
-    apu.write_register(0xFF11, 0x80);
-    apu.write_register(0xFF12, 0xF0);
-    apu.write_register(0xFF13, 0xFF);
-    apu.write_register(0xFF14, 0x83);
-    apu.write_register(0xFF14, 0x87);
-    apu
-}
-
-#[test]
-fn cgb_channel_1_sweep_second_overflow_check_is_delayed_after_period_writeback() {
-    let mut apu = Apu::new(ConsoleModel::GameBoyColor);
-    apu.write_register(0xFF26, 0x80);
-    apu.write_register(0xFF10, 0x27);
-    apu.write_register(0xFF11, 0x80);
-    apu.write_register(0xFF12, 0xF0);
-    apu.write_register(0xFF13, 0xF0);
-    apu.write_register(0xFF14, 0x87);
-
-    assert_eq!(apu.channels.channel_1.period_value(), 0x07F0);
-    assert!(apu.channels.channel_1.pulse.runtime.active);
-
-    apu.channels
-        .channel_1
-        .clock_sweep(ConsoleModel::GameBoyColor);
-    assert_eq!(apu.channels.channel_1.period_value(), 0x07F0);
-
-    apu.channels
-        .channel_1
-        .clock_sweep(ConsoleModel::GameBoyColor);
-
-    assert_eq!(apu.channels.channel_1.period_value(), 0x07FF);
-    assert_eq!(apu.channels.channel_1.sweep.shadow_period, 0x07FF);
-    assert!(apu.channels.channel_1.pulse.runtime.active);
-
-    for _ in 0..31 {
-        apu.channels.channel_1.tick_fast_timer();
-        assert!(apu.channels.channel_1.pulse.runtime.active);
-    }
-
-    apu.channels.channel_1.tick_fast_timer();
-
-    assert!(!apu.channels.channel_1.pulse.runtime.active);
-}
-
-#[test]
-fn cgb_channel_1_sweep_delayed_overflow_check_survives_save_state() {
-    let mut uninterrupted = Apu::new(ConsoleModel::GameBoyColor);
-    uninterrupted.write_register(0xFF26, 0x80);
-    uninterrupted.write_register(0xFF10, 0x27);
-    uninterrupted.write_register(0xFF11, 0x80);
-    uninterrupted.write_register(0xFF12, 0xF0);
-    uninterrupted.write_register(0xFF13, 0xF0);
-    uninterrupted.write_register(0xFF14, 0x87);
-    uninterrupted
-        .channels
-        .channel_1
-        .clock_sweep(ConsoleModel::GameBoyColor);
-    uninterrupted
-        .channels
-        .channel_1
-        .clock_sweep(ConsoleModel::GameBoyColor);
-
-    for _ in 0..12 {
-        uninterrupted.channels.channel_1.tick_fast_timer();
-    }
-
-    let saved = uninterrupted.capture_save_state();
-    let mut restored = Apu::new(ConsoleModel::GameBoyColor);
-    restored.restore_save_state(&saved);
-
-    for _ in 0..20 {
-        uninterrupted.channels.channel_1.tick_fast_timer();
-        restored.channels.channel_1.tick_fast_timer();
-    }
-
-    assert_eq!(
-        restored.capture_save_state(),
-        uninterrupted.capture_save_state()
-    );
-    assert!(!restored.channels.channel_1.pulse.runtime.active);
-}
-
-#[test]
-fn cgb_standard_channel_1_shift_zero_sweep_restart_hold_uses_long_window() {
-    let mut apu = prime_cgb_shift_zero_sweep_restart_overflow();
-
-    assert_eq!(
-        apu.channels.channel_1.sweep.restart_hold_t_cycles,
-        CGB_STANDARD_CH1_SWEEP_RESTART_HOLD_T_CYCLES
-    );
-
-    for _ in 0..(CGB_STANDARD_CH1_SWEEP_RESTART_HOLD_T_CYCLES - 1) {
-        apu.channels.channel_1.tick_fast_timer();
-    }
-    apu.channels
-        .channel_1
-        .clock_sweep(ConsoleModel::GameBoyColor);
-
-    assert!(apu.channels.channel_1.pulse.runtime.active);
-    assert_eq!(apu.channels.channel_1.sweep.delayed_calculation_t_cycles, 0);
-}
-
-#[test]
-fn cgb_e_channel_1_shift_zero_sweep_restart_hold_uses_promoted_public_window() {
-    assert_eq!(CGB_STANDARD_CH1_SWEEP_RESTART_HOLD_T_CYCLES, 9);
-    assert_eq!(
-        CGB_E_CH1_SWEEP_RESTART_HOLD_T_CYCLES,
-        CGB_STANDARD_CH1_SWEEP_RESTART_HOLD_T_CYCLES
-    );
-}
-
-#[test]
-fn cgb_e_channel_1_shift_zero_sweep_restart_hold_defers_boundary_overflow() {
-    let mut apu = prime_cgb_e_shift_zero_sweep_restart_overflow();
-
-    assert_eq!(apu.channels.channel_1.period_value(), 0x07FF);
-    assert!(apu.channels.channel_1.pulse.runtime.active);
-    assert_eq!(
-        apu.channels.channel_1.sweep.restart_hold_t_cycles,
-        CGB_E_CH1_SWEEP_RESTART_HOLD_T_CYCLES
-    );
-
-    apu.channels
-        .channel_1
-        .clock_sweep(ConsoleModel::GameBoyColor);
-
-    assert!(apu.channels.channel_1.pulse.runtime.active);
-    assert_eq!(apu.channels.channel_1.sweep.delayed_calculation_t_cycles, 0);
-
-    for _ in 0..(CGB_E_CH1_SWEEP_RESTART_HOLD_T_CYCLES - 1) {
-        apu.channels.channel_1.tick_fast_timer();
-    }
-    apu.channels
-        .channel_1
-        .clock_sweep(ConsoleModel::GameBoyColor);
-
-    assert!(apu.channels.channel_1.pulse.runtime.active);
-    assert_eq!(apu.channels.channel_1.sweep.delayed_calculation_t_cycles, 0);
-
-    apu.channels.channel_1.tick_fast_timer();
-    apu.channels
-        .channel_1
-        .clock_sweep(ConsoleModel::GameBoyColor);
-
-    assert!(apu.channels.channel_1.pulse.runtime.active);
-    assert_eq!(
-        apu.channels.channel_1.sweep.delayed_calculation_t_cycles,
-        CGB_SWEEP_UNSHIFTED_DELAYED_CALCULATION_T_CYCLES
-    );
-
-    for _ in 0..(CGB_SWEEP_UNSHIFTED_DELAYED_CALCULATION_T_CYCLES - 1) {
-        apu.channels.channel_1.tick_fast_timer();
-        assert!(apu.channels.channel_1.pulse.runtime.active);
-    }
-
-    apu.channels.channel_1.tick_fast_timer();
-
-    assert!(!apu.channels.channel_1.pulse.runtime.active);
-}
-
-#[test]
-fn cgb_e_channel_1_shift_zero_sweep_restart_hold_survives_save_state() {
-    let mut uninterrupted = prime_cgb_e_shift_zero_sweep_restart_overflow();
-    for _ in 0..4 {
-        uninterrupted.channels.channel_1.tick_fast_timer();
-    }
-
-    let saved = uninterrupted.capture_save_state();
-    let mut restored =
-        Apu::new_with_revision(ConsoleModel::GameBoyColor, HardwareRevision::CpuCgbE);
-    restored.restore_save_state(&saved);
-
-    uninterrupted
-        .channels
-        .channel_1
-        .clock_sweep(ConsoleModel::GameBoyColor);
-    restored
-        .channels
-        .channel_1
-        .clock_sweep(ConsoleModel::GameBoyColor);
-    for _ in 0..CGB_SWEEP_UNSHIFTED_DELAYED_CALCULATION_T_CYCLES {
-        uninterrupted.channels.channel_1.tick_fast_timer();
-        restored.channels.channel_1.tick_fast_timer();
-    }
-
-    assert!(uninterrupted.channels.channel_1.pulse.runtime.active);
-    assert!(restored.channels.channel_1.pulse.runtime.active);
-    assert_eq!(
-        restored.capture_save_state(),
-        uninterrupted.capture_save_state()
-    );
-
-    uninterrupted.channels.channel_1.tick_fast_timer();
-    restored.channels.channel_1.tick_fast_timer();
-    uninterrupted
-        .channels
-        .channel_1
-        .clock_sweep(ConsoleModel::GameBoyColor);
-    restored
-        .channels
-        .channel_1
-        .clock_sweep(ConsoleModel::GameBoyColor);
-    for _ in 0..CGB_SWEEP_UNSHIFTED_DELAYED_CALCULATION_T_CYCLES {
-        uninterrupted.channels.channel_1.tick_fast_timer();
-        restored.channels.channel_1.tick_fast_timer();
-    }
-
-    assert_eq!(
-        restored.capture_save_state(),
-        uninterrupted.capture_save_state()
-    );
-    assert!(!restored.channels.channel_1.pulse.runtime.active);
-}
-
-#[test]
-fn cgb_channel_1_trigger_sweep_overflow_check_is_delayed() {
-    let mut apu = Apu::new(ConsoleModel::GameBoyColor);
-    apu.write_register(0xFF26, 0x80);
-    apu.write_register(0xFF10, 0x17);
-    apu.write_register(0xFF11, 0x80);
-    apu.write_register(0xFF12, 0xF0);
-    apu.write_register(0xFF13, 0xFF);
-    apu.write_register(0xFF14, 0x87);
-
-    apu.write_register(0xFF14, 0x87);
-
-    assert!(apu.channels.channel_1.pulse.runtime.active);
-
-    for _ in 0..35 {
-        apu.channels.channel_1.tick_fast_timer();
-        assert!(apu.channels.channel_1.pulse.runtime.active);
-    }
-
-    apu.channels.channel_1.tick_fast_timer();
-
-    assert!(!apu.channels.channel_1.pulse.runtime.active);
-}
-
-#[test]
-fn cgb_channel_1_decreasing_sweep_writeback_keeps_base_active_retrigger_hold() {
-    let mut apu = Apu::new(ConsoleModel::GameBoyColor);
-    apu.write_register(0xFF26, 0x80);
-    apu.write_register(0xFF10, 0x1F);
-    apu.write_register(0xFF11, 0x80);
-    apu.write_register(0xFF12, 0xF0);
-    apu.write_register(0xFF13, 0xFF);
-    apu.write_register(0xFF14, 0x87);
-    apu.channels.channel_1.pulse.trigger_delay_t_cycles = 0;
-    apu.channels
-        .channel_1
-        .clock_sweep(ConsoleModel::GameBoyColor);
-
-    assert_eq!(apu.channels.channel_1.period_value(), 0x07F0);
-
-    apu.write_register(0xFF14, 0x87);
-
-    assert_eq!(apu.channels.channel_1.pulse.trigger_delay_t_cycles, 4);
-}
-
-#[test]
-fn cgb_channel_1_increasing_sweep_writeback_keeps_base_active_retrigger_hold() {
-    let mut apu = Apu::new(ConsoleModel::GameBoyColor);
-    apu.write_register(0xFF26, 0x80);
-    apu.write_register(0xFF10, 0x17);
-    apu.write_register(0xFF11, 0x80);
-    apu.write_register(0xFF12, 0xF0);
-    apu.write_register(0xFF13, 0xF0);
-    apu.write_register(0xFF14, 0x87);
-    apu.channels.channel_1.pulse.trigger_delay_t_cycles = 0;
-    apu.channels
-        .channel_1
-        .clock_sweep(ConsoleModel::GameBoyColor);
-
-    assert_eq!(apu.channels.channel_1.period_value(), 0x07FF);
-
-    apu.write_register(0xFF14, 0x87);
-
-    assert_eq!(apu.channels.channel_1.pulse.trigger_delay_t_cycles, 4);
-}
-
-#[test]
-fn cgb_channel_1_decreasing_sweep_base_retrigger_hold_survives_save_state() {
-    let mut uninterrupted = Apu::new(ConsoleModel::GameBoyColor);
-    uninterrupted.write_register(0xFF26, 0x80);
-    uninterrupted.write_register(0xFF10, 0x1F);
-    uninterrupted.write_register(0xFF11, 0x80);
-    uninterrupted.write_register(0xFF12, 0xF0);
-    uninterrupted.write_register(0xFF13, 0xFF);
-    uninterrupted.write_register(0xFF14, 0x87);
-    uninterrupted
-        .channels
-        .channel_1
-        .pulse
-        .trigger_delay_t_cycles = 0;
-    uninterrupted
-        .channels
-        .channel_1
-        .clock_sweep(ConsoleModel::GameBoyColor);
-
-    let saved = uninterrupted.capture_save_state();
-    let mut restored = Apu::new(ConsoleModel::GameBoyColor);
-    restored.restore_save_state(&saved);
-
-    uninterrupted.write_register(0xFF14, 0x87);
-    restored.write_register(0xFF14, 0x87);
-
-    assert_eq!(
-        restored.capture_save_state(),
-        uninterrupted.capture_save_state()
-    );
-    assert_eq!(restored.channels.channel_1.pulse.trigger_delay_t_cycles, 4);
-}
-
-#[test]
-fn cgb_channel_1_nr10_zero_write_cancels_pending_sweep_overflow_check() {
-    let mut apu = Apu::new(ConsoleModel::GameBoyColor);
-    apu.write_register(0xFF26, 0x80);
-    apu.write_register(0xFF10, 0x27);
-    apu.write_register(0xFF11, 0x80);
-    apu.write_register(0xFF12, 0xF0);
-    apu.write_register(0xFF13, 0xF0);
-    apu.write_register(0xFF14, 0x87);
-    apu.channels
-        .channel_1
-        .clock_sweep(ConsoleModel::GameBoyColor);
-    apu.channels
-        .channel_1
-        .clock_sweep(ConsoleModel::GameBoyColor);
-
-    apu.write_register(0xFF10, 0x00);
-
-    for _ in 0..40 {
-        apu.channels.channel_1.tick_fast_timer();
-    }
-
-    assert!(apu.channels.channel_1.pulse.runtime.active);
-    assert_eq!(apu.channels.channel_1.period_value(), 0x07FF);
 }
 
 #[test]
@@ -1533,7 +1185,7 @@ fn channel_1_sweep_clock_can_update_the_shadow_period_while_inactive() {
         apu.channels.channel_1.tick_fast_timer();
     }
     apu.channels.channel_1.pulse.runtime.active = false;
-    apu.channels.channel_1.clock_sweep(ConsoleModel::GameBoy);
+    apu.channels.channel_1.clock_dmg_sweep();
 
     assert_eq!(apu.channels.channel_1.period_value(), 0x0780);
     assert_eq!(apu.channels.channel_1.sweep.shadow_period, 0x0780);
@@ -1553,13 +1205,13 @@ fn channel_1_shift_zero_sweep_does_not_calculate_on_trigger_but_can_overflow_on_
     assert_eq!(apu.channels.channel_1.period_value(), 0x0600);
     assert!(apu.channels.channel_1.pulse.runtime.active);
 
-    // Wait long enough for the post-trigger restart_countdown (5 M-cycles) to
+    // Wait long enough for the post-trigger restart hold to
     // expire; otherwise reload_done after the next sweep_boundary keeps the
     // recalc countdown unscheduled and the channel never disables.
     for _ in 0..(8 * DMG_SWEEP_RECALC_TICK_T_CYCLES) {
         apu.channels.channel_1.tick_fast_timer();
     }
-    apu.channels.channel_1.clock_sweep(ConsoleModel::GameBoy);
+    apu.channels.channel_1.clock_dmg_sweep();
 
     // Period stays unchanged (shift=0 path skips writeback). The deferred
     // recalc loads shadow=0x600 from NR14:NR13 and checks
@@ -1586,12 +1238,12 @@ fn channel_1_zero_sweep_pace_reloads_to_eight_and_rearms_on_a_non_zero_write() {
     for _ in 0..(4 * DMG_SWEEP_RECALC_TICK_T_CYCLES) {
         apu.channels.channel_1.tick_fast_timer();
     }
-    apu.channels.channel_1.clock_sweep(ConsoleModel::GameBoy);
+    apu.channels.channel_1.clock_dmg_sweep();
     assert_eq!(apu.channels.channel_1.period_value(), 0x0300);
 
     apu.write_register(0xFF10, 0x01);
     for _ in 0..8 {
-        apu.channels.channel_1.clock_sweep(ConsoleModel::GameBoy);
+        apu.channels.channel_1.clock_dmg_sweep();
         assert_eq!(apu.channels.channel_1.period_value(), 0x0300);
         assert!(apu.channels.channel_1.pulse.runtime.active);
     }
@@ -1605,7 +1257,7 @@ fn channel_1_zero_sweep_pace_reloads_to_eight_and_rearms_on_a_non_zero_write() {
     for _ in 0..(4 * DMG_SWEEP_RECALC_TICK_T_CYCLES) {
         apu.channels.channel_1.tick_fast_timer();
     }
-    apu.channels.channel_1.clock_sweep(ConsoleModel::GameBoy);
+    apu.channels.channel_1.clock_dmg_sweep();
 
     assert_eq!(apu.channels.channel_1.period_value(), 0x0480);
     assert_eq!(apu.channels.channel_1.sweep.shadow_period, 0x0480);
@@ -1694,7 +1346,7 @@ fn channel_1_negate_sweep_uses_eleven_bit_twos_complement_subtraction() {
     for _ in 0..(8 * DMG_SWEEP_RECALC_TICK_T_CYCLES) {
         apu.channels.channel_1.tick_fast_timer();
     }
-    apu.channels.channel_1.clock_sweep(ConsoleModel::GameBoy);
+    apu.channels.channel_1.clock_dmg_sweep();
 
     assert_eq!(apu.channels.channel_1.period_value(), 0x0555);
     assert_eq!(apu.channels.channel_1.sweep.shadow_period, 0x0555);
@@ -2064,7 +1716,7 @@ fn dmg_ch1_sweep_recalc_countdown_advances_on_m_cycle_edges() {
     }
     assert_eq!(apu.channels.channel_1.sweep.shadow_period, 0x0500);
 
-    apu.channels.channel_1.clock_sweep(ConsoleModel::GameBoy);
+    apu.channels.channel_1.clock_dmg_sweep();
     assert_eq!(apu.channels.channel_1.sweep.shadow_period, 0x0780);
     // Post-writeback the canonical pipeline arms the 2 M-cycle reload window
     // before loading the next recalculation countdown.
@@ -2204,21 +1856,9 @@ fn dmg_ch1_sweep_nr13_write_in_reload_window_is_dropped() {
         .sweep
         .recalculation
         .reload_period_reloaded = true;
-    apu.channels
-        .channel_1
-        .sweep
-        .recalculation
-        .reload_period_pending = true;
 
     apu.write_register(0xFF13, 0x55);
     assert_eq!(apu.channels.channel_1.period_value(), period_before);
-    assert!(
-        !apu.channels
-            .channel_1
-            .sweep
-            .recalculation
-            .reload_period_pending
-    );
 }
 
 #[test]
@@ -2259,13 +1899,12 @@ fn dmg_ch1_sweep_glitch4_pace_countdown_at_boundary_reticks_sweep() {
     // boundary phase and observe the writeback after the NR10 write.
     let mut apu = prime_dmg_ch1_sweep_active(0x11, 0x00, 0x85);
     assert_eq!(apu.channels.channel_1.period_value(), 0x0500);
-    apu.channels.channel_1.sweep.timer = 1;
-    apu.channels.channel_1.sweep.shadow_period = 0x0500;
+    // Let the calculation that the trigger starts finish.
+    for _ in 0..32 {
+        apu.channels.channel_1.tick_fast_timer();
+    }
     // Force the phase to the boundary so glitch 4 fires on the next NR10 write.
-    apu.channels
-        .channel_1
-        .sweep
-        .set_phase_for_test(SWEEP_PHASE_BOUNDARY);
+    apu.channels.channel_1.sweep.set_phase(SWEEP_PHASE_BOUNDARY);
 
     apu.write_register(0xFF10, 0x21); // pace=2, increase, shift=1
     // Glitch 4 fired: writeback shadow=0x780.
@@ -2297,7 +1936,7 @@ fn double_speed_pulse_start_delay_depends_on_the_generator_phase_and_revision() 
 }
 
 #[test]
-fn early_cgb_retrigger_lets_a_period_that_ends_inside_the_restart_delay_finish() {
+fn retrigger_lets_a_period_that_ends_inside_the_restart_delay_finish() {
     let duty_steps_after_retrigger = |revision, speed_mode, period_timer| {
         let mut apu = Apu::new_with_revision(ConsoleModel::GameBoyColor, revision);
         apu.write_register(0xFF26, 0x80);
@@ -2314,19 +1953,77 @@ fn early_cgb_retrigger_lets_a_period_that_ends_inside_the_restart_delay_finish()
         apu.channels.channel_2.pulse.duty_step
     };
 
-    for (revision, speed_mode, last_finishing_clock) in [
-        (HardwareRevision::CpuCgbC, CgbSpeedMode::Normal, 3),
-        (HardwareRevision::CpuCgbC, CgbSpeedMode::Double, 4),
-        (HardwareRevision::CpuCgbE, CgbSpeedMode::Normal, 0),
-        (HardwareRevision::CpuCgbE, CgbSpeedMode::Double, 0),
+    for (revision, speed_mode, finishing_clocks) in [
+        (HardwareRevision::CpuCgbC, CgbSpeedMode::Normal, 1..=3),
+        (HardwareRevision::CpuCgbC, CgbSpeedMode::Double, 1..=4),
+        (HardwareRevision::CpuCgbE, CgbSpeedMode::Normal, 0..=0),
+        (HardwareRevision::CpuCgbE, CgbSpeedMode::Double, 2..=2),
     ] {
         for period_timer in 1..=6 {
             assert_eq!(
                 duty_steps_after_retrigger(revision, speed_mode, period_timer),
-                u8::from(period_timer <= last_finishing_clock),
+                u8::from(finishing_clocks.contains(&period_timer)),
                 "{revision:?}, {speed_mode:?}, {period_timer} clocks left",
             );
         }
+    }
+}
+
+#[test]
+fn later_cgb_double_speed_restart_delay_follows_the_generator_phase() {
+    let restart_delay = |revision, period_timer: Option<u16>, trigger_delay_t_cycles| {
+        let mut apu = Apu::new_with_revision(ConsoleModel::GameBoyColor, revision);
+        apu.write_register(0xFF26, 0x80);
+        apu.write_register(0xFF17, 0x80);
+        apu.write_register(0xFF19, 0x87);
+        apu.channels.channel_2.pulse.trigger_delay_t_cycles = trigger_delay_t_cycles;
+        if let Some(period_timer) = period_timer {
+            // Counts once and leaves the requested clocks.
+            apu.channels.channel_2.pulse.period_timer = period_timer + 1;
+            tick_apu_for_speed(&mut apu, 0, CgbSpeedMode::Normal);
+        }
+        apu.write_register_for_speed(0xFF19, 0x87, CgbSpeedMode::Double);
+        apu.channels.channel_2.pulse.trigger_delay_t_cycles
+    };
+
+    for revision in [HardwareRevision::CpuCgbD, HardwareRevision::CpuCgbE] {
+        assert_eq!(restart_delay(revision, Some(12), 0), 8);
+        assert_eq!(restart_delay(revision, Some(10), 0), 16);
+        // The period timer has not counted since the first trigger.
+        assert_eq!(restart_delay(revision, None, 0), 16);
+        assert_eq!(restart_delay(revision, None, 4), 20);
+    }
+    assert_eq!(
+        restart_delay(HardwareRevision::CpuCgbC, Some(10), 0),
+        8,
+        "earlier revisions keep one delay"
+    );
+}
+
+#[test]
+fn later_cgb_retrigger_moves_the_duty_step_when_the_top_period_bits_are_clear() {
+    let duty_step = |revision, period_timer, nr24| {
+        let mut apu = Apu::new_with_revision(ConsoleModel::GameBoyColor, revision);
+        apu.write_register(0xFF26, 0x80);
+        apu.write_register(0xFF17, 0x80);
+        apu.write_register(0xFF19, 0x83);
+        apu.channels.channel_2.pulse.period_timer = period_timer;
+        apu.write_register(0xFF19, nr24);
+        apu.channels.channel_2.pulse.duty_step
+    };
+
+    for (revision, period_timer, nr24, expected) in [
+        (HardwareRevision::CpuCgbD, 0x0FFC, 0x83, 1),
+        (HardwareRevision::CpuCgbE, 0x0FFC, 0x83, 1),
+        (HardwareRevision::CpuCgbD, 0x1000, 0x83, 0),
+        (HardwareRevision::CpuCgbD, 0x0FFC, 0x84, 0),
+        (HardwareRevision::CpuCgbC, 0x0FFC, 0x83, 0),
+    ] {
+        assert_eq!(
+            duty_step(revision, period_timer, nr24),
+            expected,
+            "{revision:?}, timer {period_timer:#06X}, NR24 {nr24:#04X}"
+        );
     }
 }
 
