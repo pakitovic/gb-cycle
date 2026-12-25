@@ -230,6 +230,9 @@ struct VramDmaBurst {
     t_cycles_per_byte: u8,
     kind: VramDmaRequest,
     start: VramDmaBurstStart,
+    /// Whether the PPU held the VRAM bus since the current byte slot began.
+    #[serde(default)]
+    ppu_in_byte_slot: bool,
     /// Last ROM byte on the cartridge bus and the elapsed T-cycle that put it there.
     cartridge_bus: Option<(u8, u16)>,
 }
@@ -264,6 +267,11 @@ impl VramDmaBurst {
         } else {
             None
         }
+    }
+
+    /// Whether the current T-cycle is the first one of a byte.
+    const fn byte_slot_begins(self) -> bool {
+        self.elapsed_t_cycles % self.t_cycles_per_byte as u16 == 1
     }
 
     const fn byte_slot_start(self, byte_index: u16) -> u16 {
@@ -509,6 +517,7 @@ impl DmaController {
             },
             kind,
             start,
+            ppu_in_byte_slot: false,
             cartridge_bus: fetched_rom_byte.map(|value| (value, 0)),
         });
     }
@@ -534,6 +543,16 @@ impl DmaController {
             self.finish_vram_dma_burst(burst);
         }
         work
+    }
+
+    /// Follows the VRAM bus during a burst. Returns whether a fetcher has held it since the current byte slot began, so the byte that ends there does not reach VRAM.
+    pub(crate) fn vram_dma_loses_byte(&mut self, ppu_holds_vram_bus: bool) -> bool {
+        let Some(burst) = self.vram_dma_runtime.burst.as_mut() else {
+            return false;
+        };
+        let slot_begins = burst.byte_slot_begins();
+        burst.ppu_in_byte_slot = ppu_holds_vram_bus || (burst.ppu_in_byte_slot && !slot_begins);
+        burst.ppu_in_byte_slot
     }
 
     fn vram_dma_work(&self, burst: VramDmaBurst, byte_index: u16) -> VramDmaWork {

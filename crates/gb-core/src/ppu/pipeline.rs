@@ -32,6 +32,8 @@ impl Ppu {
         tile_row: u8,
         plane: u16,
     ) -> u8 {
+        // The data phase of an object read ends one dot after its address is built (DocBoy `gdma_ppu_on_pixel_transfer_conflict_*_sprite_*`).
+        self.vram_bus_use.on_next_dot = true;
         let byte_address =
             tile_index as u16 * TILE_BYTES + tile_row as u16 * TILE_ROW_BYTES + plane;
         vram.read_bank(self.obj_tile_data_vram_bank(sprite), byte_address as usize)

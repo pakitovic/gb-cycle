@@ -507,7 +507,7 @@ impl MachinePhaseRunner<'_> {
                     .tick_t_cycle_for_speed(context, self.speed.current_speed());
             });
 
-            let dma_step = self.dma.requires_t_cycle_tick().then(|| {
+            let mut dma_step = self.dma.requires_t_cycle_tick().then(|| {
                 observe_machine_step_region(observer, MachineStepRegion::Dma, || {
                     self.step_dma_transfers(context)
                 })
@@ -527,6 +527,7 @@ impl MachinePhaseRunner<'_> {
                 None
             };
 
+            let mut ppu_holds_vram_bus = false;
             if self
                 .speed
                 .current_speed()
@@ -539,6 +540,7 @@ impl MachinePhaseRunner<'_> {
                     dma_oam_conflict,
                     observer,
                 );
+                ppu_holds_vram_bus = self.ppu.finish_vram_bus_dot();
             }
             let divider = self.timer.system_counter();
             if self.external_port.attachment_kind() == ExternalPortAttachmentKind::None
@@ -578,6 +580,11 @@ impl MachinePhaseRunner<'_> {
                 self.serial.tick_idle_t_cycle(divider);
             }
 
+            if let Some(dma_step) = &mut dma_step
+                && self.dma.vram_dma_loses_byte(ppu_holds_vram_bus)
+            {
+                dma_step.vram_write = None;
+            }
             if let Some(dma_step) = dma_step
                 && (dma_step.oam_write.is_some() || dma_step.vram_write.is_some())
             {
