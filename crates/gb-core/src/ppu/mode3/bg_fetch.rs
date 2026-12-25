@@ -17,7 +17,6 @@ impl Ppu {
     }
 
     fn prepare_bg_fetcher_dot(&mut self, vram: &VramBusView<'_>) {
-        self.maybe_apply_dmg_previsible_wx_retarget(vram);
         self.maybe_abort_window_fetcher_to_background(vram);
     }
 

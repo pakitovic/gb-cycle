@@ -101,9 +101,7 @@ impl PpuTestRig {
     pub(super) fn start_window_after(&mut self, transfer_dot: Mode3TransferDot) -> bool {
         self.ppu.lcdc = self.ppu.visible_registers.lcdc;
         self.ppu.wx = self.ppu.visible_registers.wx;
-        if self.ppu.maybe_start_window_after_transfer_dot(transfer_dot) {
-            return true;
-        }
+        self.ppu.maybe_start_window_after_transfer_dot(transfer_dot);
         let matched = self.ppu.bg_pipeline_state.pending_window_match.is_some();
         self.ppu.line_dot += 1;
         let mut vram = crate::bus::VramDomain::from_bytes(&self.vram_bytes);
