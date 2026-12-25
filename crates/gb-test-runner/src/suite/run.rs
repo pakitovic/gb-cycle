@@ -3,8 +3,8 @@ use std::path::Path;
 
 use gb_core::{
     ApuHostSample, ApuRecordedChannelMask, BootRomAssets, CartridgeMappedRomSource,
-    CompatibilityPolicy, DMG_T_CYCLES_PER_FRAME, ExecutionMode, Machine, MachineConfig,
-    StartupMode, TraceSummaryBuffer,
+    CompatibilityPolicy, CpuBusAccessKind, DMG_T_CYCLES_PER_FRAME, ExecutionMode, Machine,
+    MachineConfig, StartupMode, TraceSummaryBuffer,
 };
 use rayon::prelude::*;
 
@@ -414,6 +414,10 @@ fn cpu_observation(machine: &Machine<TraceSummaryBuffer>, rom_bytes: &[u8]) -> C
         l: snapshot.registers.l,
         pc: snapshot.registers.pc,
         current_opcode: snapshot.current_opcode,
+        fetched_opcode: snapshot
+            .last_bus_activity
+            .filter(|activity| activity.kind == CpuBusAccessKind::OpcodeFetch)
+            .map(|activity| activity.value),
         pc_window,
     }
 }

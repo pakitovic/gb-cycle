@@ -4940,87 +4940,87 @@ oracle = { type = "framebuffer", local = true, mode = "until-match", source = "c
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-turn-off-y42-turn-on-y148-round1-01-turn-off-y42-turn-on-y148-round1-a"
 rom = "ppu/visual/turn_off_y42_turn_on_y148_round1.gbc"
-oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y42_turn_on_y148_round1_a.png" }
+oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y42_turn_on_y148_round1_a.png", check_at_breakpoint = "ld b,b" }
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-turn-off-y42-turn-on-y148-round1-02-turn-off-y42-turn-on-y148-round1-b"
 rom = "ppu/visual/turn_off_y42_turn_on_y148_round1.gbc"
-oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y42_turn_on_y148_round1_b.png" }
+oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y42_turn_on_y148_round1_b.png", check_at_breakpoint = "ld c,c" }
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-turn-off-y42-turn-on-y148-round2-01-turn-off-y42-turn-on-y148-round2-a"
 rom = "ppu/visual/turn_off_y42_turn_on_y148_round2.gbc"
-oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y42_turn_on_y148_round2_a.png" }
+oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y42_turn_on_y148_round2_a.png", check_at_breakpoint = "ld b,b" }
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-turn-off-y42-turn-on-y148-round2-02-turn-off-y42-turn-on-y148-round2-b"
 rom = "ppu/visual/turn_off_y42_turn_on_y148_round2.gbc"
-oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y42_turn_on_y148_round2_b.png" }
+oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y42_turn_on_y148_round2_b.png", check_at_breakpoint = "ld c,c" }
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-turn-off-y42-turn-on-y52-wait144-01-turn-off-y42-turn-on-y52-wait144-a"
 rom = "ppu/visual/turn_off_y42_turn_on_y52_wait144.gbc"
-oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y42_turn_on_y52_wait144_a.png" }
+oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y42_turn_on_y52_wait144_a.png", check_at_breakpoint = "ld b,b" }
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-turn-off-y42-turn-on-y52-wait144-02-turn-off-y42-turn-on-y52-wait144-b"
 rom = "ppu/visual/turn_off_y42_turn_on_y52_wait144.gbc"
-oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y42_turn_on_y52_wait144_b.png" }
+oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y42_turn_on_y52_wait144_b.png", check_at_breakpoint = "ld c,c" }
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-turn-off-y42-turn-on-y52-wait150-01-turn-off-y42-turn-on-y52-wait150-a"
 rom = "ppu/visual/turn_off_y42_turn_on_y52_wait150.gbc"
-oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y42_turn_on_y52_wait150_a.png" }
+oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y42_turn_on_y52_wait150_a.png", check_at_breakpoint = "ld b,b" }
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-turn-off-y42-turn-on-y52-wait150-02-turn-off-y42-turn-on-y52-wait150-b"
 rom = "ppu/visual/turn_off_y42_turn_on_y52_wait150.gbc"
-oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y42_turn_on_y52_wait150_b.png" }
+oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y42_turn_on_y52_wait150_b.png", check_at_breakpoint = "ld c,c" }
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-turn-off-y42-turn-on-off-y52-wait150"
 rom = "ppu/visual/turn_off_y42_turn_on_off_y52_wait150.gbc"
-oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y42_turn_on_off_y52_wait150_b.png" }
+oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y42_turn_on_off_y52_wait150_b.png", check_at_breakpoint = "ld c,c" }
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-turn-off-y50-skip-y16-stall-nops50"
 rom = "ppu/visual/turn_off_y50_skip_y16_stall_nops50.gbc"
-oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y50_skip_y16_stall_nops50.png" }
+oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y50_skip_y16_stall_nops50.png", check_at_breakpoint = "ld b,b" }
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-turn-off-y50-skip-y16-stall-nops51"
 rom = "ppu/visual/turn_off_y50_skip_y16_stall_nops51.gbc"
-oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y50_skip_y16_stall_nops51.png" }
+oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y50_skip_y16_stall_nops51.png", check_at_breakpoint = "ld b,b" }
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-turn-off-y50-skip-y16-stall-nops99"
 rom = "ppu/visual/turn_off_y50_skip_y16_stall_nops99.gbc"
-oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y50_skip_y16_stall_nops99.png" }
+oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y50_skip_y16_stall_nops99.png", check_at_breakpoint = "ld b,b" }
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-turn-off-y50-skip-y16-stall-nops100"
 rom = "ppu/visual/turn_off_y50_skip_y16_stall_nops100.gbc"
-oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y50_skip_y16_stall_nops100.png" }
+oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y50_skip_y16_stall_nops100.png", check_at_breakpoint = "ld b,b" }
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-turn-off-y48-skip-y16-stall-nops50"
 rom = "ppu/visual/turn_off_y48_skip_y16_stall_nops50.gbc"
-oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y48_skip_y16_stall_nops50.png" }
+oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y48_skip_y16_stall_nops50.png", check_at_breakpoint = "ld b,b" }
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-turn-off-y48-skip-y16-stall-nops51"
 rom = "ppu/visual/turn_off_y48_skip_y16_stall_nops51.gbc"
-oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y48_skip_y16_stall_nops51.png" }
+oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y48_skip_y16_stall_nops51.png", check_at_breakpoint = "ld b,b" }
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-turn-off-y50-stall-nops50"
 rom = "ppu/visual/turn_off_y50_stall_nops50.gbc"
-oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y50_stall_nops50.png" }
+oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y50_stall_nops50.png", check_at_breakpoint = "ld b,b" }
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-turn-off-y50-stall-nops51"
 rom = "ppu/visual/turn_off_y50_stall_nops51.gbc"
-oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y50_stall_nops51.png" }
+oracle = { type = "framebuffer", local = true, mode = "until-match", source = "cgb", projection = "rgb555", fixture = "fixtures/cgb/ppu/turn_off_y50_stall_nops51.png", check_at_breakpoint = "ld b,b" }
 
 [[case]]
 id = "docboy-cgb-docboy-ppu-visual-win-activation-ly-bug"

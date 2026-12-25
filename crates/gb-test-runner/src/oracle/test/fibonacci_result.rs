@@ -34,6 +34,7 @@ fn observations(
             h: signature[4],
             l: signature[5],
             pc: 0x0154,
+            fetched_opcode: None,
             current_opcode,
             pc_window,
         }),

@@ -122,6 +122,11 @@ impl Ppu {
         dmg_bg_forced_white: bool,
         context: DmgPanelRepaintContext,
     ) {
+        if self.cgb_panel_is_blanked() {
+            self.push_detached_cgb_panel_pixel(x, MixedPixel::background(pixel_color));
+            return;
+        }
+
         let panel_pixel = if context.visible_output_driving {
             if dmg_bg_forced_white {
                 0

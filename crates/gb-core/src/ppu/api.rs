@@ -543,6 +543,9 @@ impl Ppu {
         self.runtime.stat_state.oam_dma_active = dma_oam_active;
         self.publish_interrupts_awaiting_dot();
         self.apply_pending_stat_interrupt_enable();
+        if self.panel.cgb_row_clock.is_some() {
+            self.advance_cgb_panel();
+        }
         let already_pending = self.pending_interrupts;
 
         let records_ppu_regions = observer.records_ppu_regions();
@@ -664,6 +667,7 @@ impl Ppu {
                     self.panel.reset_for_scanline_start();
                     if wraps_to_frame_start && self.blank_frame_active {
                         self.blank_frame_active = false;
+                        self.panel.cgb_row_clock = None;
                         self.refresh_visible_output();
                     }
                 },
@@ -961,6 +965,11 @@ impl Ppu {
         output_pixel: MixedPixel,
         panel_pixel: u8,
     ) {
+        if self.cgb_panel_is_blanked() {
+            self.push_detached_cgb_panel_pixel(visible_x, output_pixel);
+            return;
+        }
+
         let framebuffer_index = row_start + visible_x;
         self.framebuffer[framebuffer_index] = panel_pixel;
         self.framebuffer_rgb555[framebuffer_index] =
@@ -1045,6 +1054,10 @@ impl Ppu {
         bg_pixel: u8,
         bg_enabled: bool,
     ) {
+        if self.cgb_panel_is_blanked() {
+            return;
+        }
+
         let framebuffer_index = row_start + visible_x;
         let pixel = MixedPixel::background(bg_pixel);
         let forced_white = self.dmg_bg_panel_dot_is_forced_white(bg_enabled, pixel);

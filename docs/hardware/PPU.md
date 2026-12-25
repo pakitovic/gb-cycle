@@ -113,8 +113,12 @@ Use those sections first when designing or reimplementing the PPU. Consult [PPU-
 ## LCD-visible output baseline
 
 - The project should distinguish between the internal PPU pixel pipeline and the visible LCD-panel output state.
-- When the LCD is disabled, the visible output should be forced to the LCD-off DMG white state rather than to palette color `0` as if the PPU were still presenting ordinary pixels.
-- After re-enabling the LCD, the PPU may resume internal drawing immediately while the panel-visible output remains forced blank for the first full frame.
+- On DMG and SGB, when the LCD is disabled, the visible output should be forced to the LCD-off DMG white state rather than to palette color `0` as if the PPU were still presenting ordinary pixels.
+- On DMG and SGB, after re-enabling the LCD, the PPU may resume internal drawing immediately while the panel-visible output remains forced blank for the first full frame.
+- [hardware fact] The CGB panel holds each row until it is written again, and its row selector keeps running when the PPU stops. An LCD disable copies the part of the current row already sent, with the rest blank, and the panel then clears one row every `456` dots. The rows above keep their image. The author of the DocBoy `ppu/visual/turn_off_*` ROMs filmed this on a CGB with a slow-motion camera. The DMG screen fades at once, so the model clears it whole.
+- [hardware fact] The panel ends its frame after `148` rows, counted from the start of the frame or from the last LCD enable. If the LCD is on by then, the panel waits for the next PPU frame, so a short LCD toggle at the start of VBlank repeats the previous image instead of a blank frame. If the LCD is off, the panel clears the next frame too. SameBoy measured the same limit (`Core/display.c`, `frame_repeat_countdown`), and `1171` dots more on AGB.
+- [inference] An LCD disable moves the panel to its next row only if `256` dots have passed since the previous disable, so faster toggles hold it on one row. Only DocBoy (`turn_off_y50_stall_nops50` and `_nops51`) shows it.
+- [inference] The last four dots of output have not reached the panel when the LCD goes off, the same lead that a live palette write has over the pipeline.
 - The "first full frame stays blank" rule should be modeled as visible-output behavior, not as a delayed start of the internal PPU scheduler.
 
 ## STAT register baseline

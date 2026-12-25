@@ -145,7 +145,7 @@ impl Ppu {
             output_pixel,
             panel_pixel,
         );
-        if self.uses_dmg_palette_live_write_model() {
+        if self.uses_dmg_palette_live_write_model() || self.console_model.is_cgb_family() {
             self.record_visible_pixel_line_dot(visible_x_index);
         }
         self.runtime.bg_pipeline_state.current_transfer_x = self

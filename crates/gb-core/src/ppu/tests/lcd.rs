@@ -454,3 +454,104 @@ fn the_vblank_shortcut_agrees_with_the_access_mode_on_every_dot() {
         assert!(vblank_dots > FRAME_DOTS / 154);
     }
 }
+
+const PANEL_TEST_COLOR: u16 = 0x001F;
+
+/// A CGB rig whose whole screen shows one color, at the start of a frame.
+fn cgb_panel_rig() -> PpuTestRig {
+    let mut ppu = cgb_lcd_rig(0x91, 0x82, 0x00, 0x00, 0xFC);
+    write_lcdc(&mut ppu, 0x11);
+    ppu.write_register(0xFF68, 0x80);
+    let [low, high] = PANEL_TEST_COLOR.to_le_bytes();
+    ppu.write_register(0xFF69, low);
+    ppu.write_register(0xFF69, high);
+    write_lcdc(&mut ppu, 0x91);
+    // The first frame is blank, and the image of the second one is complete.
+    for _ in 0..2 {
+        ppu.tick_n(DOTS_PER_SCANLINE as u64);
+        ppu.advance_until_next_frame_start();
+    }
+    assert_eq!(panel_pixels_per_row(&ppu), [160; 144]);
+    ppu
+}
+
+fn write_lcdc(ppu: &mut PpuTestRig, value: u8) {
+    ppu.write_register_with_source(0xFF40, value, PpuRegisterWriteSource::CpuMmioCommit);
+}
+
+fn panel_pixels_per_row(ppu: &Ppu) -> [usize; 144] {
+    std::array::from_fn(|row| {
+        ppu.framebuffer_rgb555[row * SCREEN_WIDTH..][..SCREEN_WIDTH]
+            .iter()
+            .filter(|&&color| color == PANEL_TEST_COLOR)
+            .count()
+    })
+}
+
+#[test]
+fn cgb_lcd_disable_keeps_the_rows_above_and_clears_the_rest_one_by_one() {
+    let mut ppu = cgb_panel_rig();
+    ppu.tick_n(42 * 456 + 200);
+    let output = usize::from(ppu.bg_pipeline_state.visible_pixels_output);
+    write_lcdc(&mut ppu, 0x11);
+
+    let mut expected = [160; 144];
+    expected[42] = output - PALETTE_WRITE_LEAD_DOTS;
+    assert_eq!(panel_pixels_per_row(&ppu), expected);
+
+    ppu.tick_n(3 * 456);
+    expected[43..46].fill(0);
+    assert_eq!(panel_pixels_per_row(&ppu), expected);
+
+    ppu.tick_n(98 * 456);
+    expected[46..].fill(0);
+    assert_eq!(panel_pixels_per_row(&ppu), expected);
+
+    ppu.tick_n(148 * 456);
+    assert_eq!(panel_pixels_per_row(&ppu), [0; 144]);
+}
+
+#[test]
+fn cgb_lcd_enable_before_the_panel_ends_its_frame_repeats_the_image() {
+    for (model, off_dots, image_stays) in [
+        (ConsoleModel::GameBoyColor, 3 * 456, true),
+        (ConsoleModel::GameBoyColor, 4 * 456 + 4, false),
+        (ConsoleModel::GameBoyAdvance, 6 * 456, true),
+        (ConsoleModel::GameBoyAdvance, 7 * 456, false),
+    ] {
+        let mut ppu = cgb_panel_rig();
+        ppu.console_model = model;
+        ppu.tick_n(144 * 456);
+        write_lcdc(&mut ppu, 0x11);
+        ppu.tick_n(off_dots);
+        write_lcdc(&mut ppu, 0x91);
+        ppu.tick_n(144 * 456);
+
+        assert!(ppu.is_blank_frame_active());
+        let expected = if image_stays { 160 } else { 0 };
+        assert_eq!(panel_pixels_per_row(&ppu), [expected; 144], "{model:?}");
+
+        ppu.advance_until_next_frame_start();
+        ppu.tick_n(144 * 456);
+        assert_eq!(panel_pixels_per_row(&ppu), [160; 144], "{model:?}");
+    }
+}
+
+#[test]
+fn cgb_lcd_toggles_faster_than_the_row_clock_hold_the_panel_on_one_row() {
+    for (period, cleared_rows) in [(252, 1), (256, 60)] {
+        let mut ppu = cgb_panel_rig();
+        ppu.tick_n(50 * 456 + 10);
+        write_lcdc(&mut ppu, 0x11);
+        for _ in 0..60 {
+            ppu.tick_n(period - 40);
+            write_lcdc(&mut ppu, 0x91);
+            ppu.tick_n(40);
+            write_lcdc(&mut ppu, 0x11);
+        }
+
+        let mut expected = [160; 144];
+        expected[50..=50 + cleared_rows].fill(0);
+        assert_eq!(panel_pixels_per_row(&ppu), expected, "{period}");
+    }
+}

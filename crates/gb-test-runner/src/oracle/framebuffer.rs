@@ -20,12 +20,17 @@ pub(crate) struct FramebufferOracle {
     target_participant: Option<String>,
     check_interval_tcycles: u64,
     check_at_tcycles: Option<u64>,
+    check_at_breakpoint: Option<u8>,
     pending_periodic_check: bool,
     matched: bool,
     check_at_reached: bool,
 }
 
 impl FramebufferOracle {
+    pub(super) const fn needs_cpu_observation(&self) -> bool {
+        self.check_at_breakpoint.is_some()
+    }
+
     pub(super) fn from_manifest(
         config: &OracleConfig,
         fixture_roots: OracleFixtureRoots<'_>,
@@ -40,6 +45,7 @@ impl FramebufferOracle {
             "tolerance",
             "check_interval_tcycles",
             "check_at_tcycles",
+            "check_at_breakpoint",
             "target_participant",
         ])?;
 
@@ -53,17 +59,29 @@ impl FramebufferOracle {
             .optional_u64("check_interval_tcycles")?
             .unwrap_or(DEFAULT_CHECK_INTERVAL_T_CYCLES);
         let check_at_tcycles = config.optional_u64("check_at_tcycles")?;
+        let check_at_breakpoint = config
+            .optional_string("check_at_breakpoint")?
+            .map(|instruction| parse_breakpoint(&instruction))
+            .transpose()?;
         let target_participant = config.optional_string("target_participant")?;
         let local_fixtures = config.optional_bool("local")?.unwrap_or(false);
 
         if mode != FramebufferMode::UntilMatch {
-            if config.has_parameter("check_interval_tcycles") || check_at_tcycles.is_some() {
+            if config.has_parameter("check_interval_tcycles")
+                || check_at_tcycles.is_some()
+                || check_at_breakpoint.is_some()
+            {
                 return Err(
                     "framebuffer check timing parameters require mode \"until-match\"".to_string(),
                 );
             }
         } else if check_interval_tcycles == 0 {
             return Err("framebuffer check_interval_tcycles must be greater than 0".to_string());
+        } else if check_at_tcycles.is_some() && check_at_breakpoint.is_some() {
+            return Err(
+                "framebuffer check_at_tcycles and check_at_breakpoint exclude each other"
+                    .to_string(),
+            );
         }
 
         if compare == FramebufferCompare::GrayscaleTolerance
@@ -164,6 +182,7 @@ impl FramebufferOracle {
             target_participant,
             check_interval_tcycles,
             check_at_tcycles,
+            check_at_breakpoint,
             pending_periodic_check: false,
             matched: mode == FramebufferMode::Info,
             check_at_reached: false,
@@ -203,6 +222,11 @@ impl FramebufferOracle {
                         "framebuffer check_at_tcycles {check_at_tcycles} was not reached; executed {} T-cycles",
                         observations.executed_tcycles
                     )))
+                } else if self.check_at_breakpoint.is_some() && !self.check_at_reached {
+                    Ok(OracleOutcome::Failed(format!(
+                        "framebuffer check_at_breakpoint was not reached; executed {} T-cycles",
+                        observations.executed_tcycles
+                    )))
                 } else if self.framebuffer_matches(observations)? {
                     Ok(OracleOutcome::Passed)
                 } else {
@@ -218,6 +242,15 @@ impl FramebufferOracle {
     ) -> Result<OracleStep, String> {
         if let Some(check_at_tcycles) = self.check_at_tcycles {
             if observations.executed_tcycles == check_at_tcycles {
+                self.check_at_reached = true;
+                self.matched = self.framebuffer_matches(observations)?;
+                return Ok(OracleStep::Stop);
+            }
+            return Ok(OracleStep::Continue);
+        }
+
+        if let Some(opcode) = self.check_at_breakpoint {
+            if observations.cpu.and_then(|cpu| cpu.fetched_opcode) == Some(opcode) {
                 self.check_at_reached = true;
                 self.matched = self.framebuffer_matches(observations)?;
                 return Ok(OracleStep::Stop);
@@ -438,6 +471,16 @@ fn fixture_list<'a>(paths: impl Iterator<Item = &'a PathBuf>) -> String {
         .map(|path| path.display().to_string())
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+fn parse_breakpoint(instruction: &str) -> Result<u8, String> {
+    match instruction {
+        "ld b,b" => Ok(0x40),
+        "ld c,c" => Ok(0x49),
+        other => Err(format!(
+            "unsupported framebuffer check_at_breakpoint {other:?}"
+        )),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

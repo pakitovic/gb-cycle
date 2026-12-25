@@ -520,6 +520,23 @@ pub struct PpuPanelState {
     framebuffer_bgwin_panel_shades: Vec<u8>,
     framebuffer_backdrop_panel_shades: Vec<u8>,
     framebuffer_bgwin_layer_sources: Vec<PpuFramebufferLayerSource>,
+    #[serde(default)]
+    cgb_row_clock: Option<CgbPanelRowClock>,
+}
+
+/// Row selector of the CGB panel while it runs out of step with the PPU, from an LCD disable to the frame in which both meet again.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct CgbPanelRowClock {
+    row: u8,
+    row_dots: u16,
+    /// Dots until the panel ends its frame, or `0` once it has.
+    dots_to_frame_end: u32,
+    /// Whether the panel stands on its first row until the PPU starts a frame.
+    waits_for_frame: bool,
+    /// Whether an LCD disable also moves the panel to its next row.
+    disable_advances_row: bool,
+    /// Pixels that the PPU has output and the panel has not copied yet, as a panel shade and a color.
+    row_pixels: Vec<(u8, u16)>,
 }
 
 const fn default_scanline_bg_sources() -> [Option<PpuBgFetcherSource>; SCREEN_WIDTH] {
@@ -550,6 +567,7 @@ impl Default for PpuPanelState {
                 PpuFramebufferLayerSource::Backdrop;
                 FRAMEBUFFER_PIXELS
             ],
+            cgb_row_clock: None,
         }
     }
 }
