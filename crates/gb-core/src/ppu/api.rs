@@ -130,8 +130,6 @@ impl Ppu {
         if !self.is_lcd_enabled()
             || self.runtime.blank_frame_active
             || self.lcd_restart_phase != PpuLcdRestartPhase::Inactive
-            || self.runtime.startup_mode_latch.is_some()
-            || self.runtime.stat_state.boot_power_on_ppu_phase_active
             || self.ly >= VISIBLE_SCANLINES
             || self.line_dot == 0
             || self.line_dot <= MODE2_DOTS
@@ -264,7 +262,7 @@ impl Ppu {
             PpuRegister::Stat => self.read_stat(source),
             PpuRegister::Scy => self.scy,
             PpuRegister::Scx => self.scx,
-            PpuRegister::Ly => self.read_ly(source),
+            PpuRegister::Ly => self.read_ly(),
             PpuRegister::Lyc => self.lyc,
             PpuRegister::Bgp => self.bgp,
             PpuRegister::Obp0 => self
@@ -481,35 +479,11 @@ impl Ppu {
         self.obj_palette_read_policy = startup_state.obj_palette_read_policy;
         self.runtime.reset_for_startup();
         self.reload_mode3_register_latches_from_mmio();
-        self.startup_mode_latch = if self.lcd_state.is_enabled() {
-            let startup_mode = PpuAccessMode::from_stat_bits(startup_state.stat);
-            let derived_mode =
-                access_mode_from_raster(self.ly, self.line_dot, self.current_mode0_start_dot());
-            (startup_mode != derived_mode).then_some(startup_mode)
-        } else {
-            None
-        };
         self.stat_state.lcd_disabled_lyc_coincidence = startup_state.ly == startup_state.lyc;
         self.stat_state.lyc_compare_latch = startup_state.ly == startup_state.lyc;
-        self.stat_state.lcd_restart_raster_phase_active = false;
-        self.stat_state.startup_mode0_irq_phase_active = false;
         self.stat_state.vblank_wrap_line0_stat_delay_active = false;
-        self.stat_state.skip_boot_ly_read_lag_active = false;
-        self.stat_state.boot_power_on_ppu_phase_active = false;
-        self.stat_state.boot_power_on_ppu_phase_base_dot = 0;
         self.stat_state.line_153_lyc0_stat_irq_pretrigger_pending = false;
         self.stat_state.irq_line = self.ordinary_stat_irq_line();
-    }
-
-    pub(crate) fn apply_dmg_skip_boot_stat_irq_startup_phase(&mut self) {
-        if self.console_model.is_dmg_family() && self.lcd_state.is_enabled() && self.ly == 0 {
-            self.stat_state.skip_boot_ly_read_lag_active = true;
-            self.stat_state.boot_power_on_ppu_phase_active = true;
-            self.stat_state.boot_power_on_ppu_phase_base_dot =
-                DMG_BOOT_POWER_ON_CPU_READ_DELAY_DOTS;
-            self.stat_state.startup_mode0_irq_phase_active = true;
-            self.stat_state.irq_line = self.ordinary_stat_irq_line();
-        }
     }
 
     pub(crate) fn apply_skip_boot_raster_position(&mut self, position: PpuRasterPosition) {
@@ -517,9 +491,6 @@ impl Ppu {
         if self.lcd_state.is_enabled() {
             self.ly = position.ly;
             self.line_dot = position.line_dot;
-            self.startup_mode_latch = None;
-            // The boot ROM enabled the LCD, and its raster phase lasts until the LCD turns off.
-            self.stat_state.lcd_restart_raster_phase_active = true;
             self.stat_state.irq_line = self.ordinary_stat_irq_line();
         }
     }
@@ -632,7 +603,6 @@ impl Ppu {
             records_ppu_regions,
             PpuStepRegion::RasterAdvance,
             || {
-                self.startup_mode_latch = None;
                 self.line_dot += 1;
                 if self.lcd_restart_phase != PpuLcdRestartPhase::Inactive {
                     self.advance_lcd_restart_phase();
@@ -687,16 +657,8 @@ impl Ppu {
                     };
                     self.stat_state.vblank_wrap_line0_stat_delay_active = wraps_to_frame_start;
                     self.advance_lcd_restart_phase();
-                    if self.ly >= 2 {
-                        self.stat_state.startup_mode0_irq_phase_active = false;
-                    }
-                    if self.ly >= 3 {
-                        self.clear_boot_power_on_ppu_phase();
-                    }
                     if self.ly >= VISIBLE_SCANLINES {
                         self.window_state.reset_for_vblank();
-                        self.stat_state.skip_boot_ly_read_lag_active = false;
-                        self.clear_boot_power_on_ppu_phase();
                     }
                     if wraps_to_frame_start && self.console_model.is_dmg_family() {
                         self.restart_window_frame_latch();
@@ -732,11 +694,6 @@ impl Ppu {
                 self.delay_cgb_interrupts(already_pending);
             },
         );
-    }
-
-    fn clear_boot_power_on_ppu_phase(&mut self) {
-        self.stat_state.boot_power_on_ppu_phase_active = false;
-        self.stat_state.boot_power_on_ppu_phase_base_dot = 0;
     }
 
     pub fn snapshot(&self) -> PpuSnapshot {
@@ -916,8 +873,7 @@ impl Ppu {
             return PpuAccessMode::HBlank;
         }
 
-        self.dmg_boot_power_on_stat_access_mode()
-            .unwrap_or_else(|| self.current_published_stat_access_mode())
+        self.current_published_stat_access_mode()
     }
 
     pub fn mode_dot(&self) -> u16 {
@@ -963,14 +919,6 @@ impl Ppu {
                 value,
             }));
         value
-    }
-
-    pub(super) fn current_ly_read_advance_start_dot(&self) -> u16 {
-        if self.is_restart_first_line_active() {
-            LCD_REENABLE_LINE0_LY_READ_ADVANCE_START_DOT
-        } else {
-            LY_READ_ADVANCE_START_DOT
-        }
     }
 
     pub fn framebuffer(&self) -> &[u8] {

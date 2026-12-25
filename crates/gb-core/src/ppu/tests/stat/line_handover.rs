@@ -21,7 +21,6 @@ fn rig_before(model: ConsoleModel, stat: u8, ly: u8, lyc: u8, line_dot: u16) -> 
     });
     ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     ppu.blank_frame_active = false;
-    ppu.startup_mode_latch = None;
     ppu.line_dot = line_dot;
     ppu.update_lyc_compare_latch();
     ppu.stat_state.irq_line = ppu.ordinary_stat_irq_line();

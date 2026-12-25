@@ -1110,7 +1110,7 @@ fn unusable_area_descriptor_is_model_aware() {
 }
 
 #[test]
-fn cpu_visible_ppu_mmio_read_source_applies_to_stat_and_ly() {
+fn cpu_visible_ppu_mmio_read_source_applies_to_stat() {
     let bus = Bus::new(ConsoleModel::GameBoy);
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
     ppu.apply_startup_state(PpuStartupState {
@@ -1125,42 +1125,21 @@ fn cpu_visible_ppu_mmio_read_source_applies_to_stat_and_ly() {
         wx: 0x00,
         obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
     });
-    ppu.apply_dmg_skip_boot_stat_irq_startup_phase();
-    for t_cycle in 0..36 {
+    for t_cycle in 0..456 {
         tick_ppu(&mut ppu, t_cycle);
     }
-
-    assert_eq!(
-        bus.read_io_target(
-            0xFF44,
-            BusIoReadView {
-                ppu: Some(&ppu),
-                ppu_cpu_visible_read: false,
-                ..BusIoReadView::default()
-            }
-        ),
-        0x99
-    );
-    assert_eq!(
-        bus.read_io_target(
-            0xFF44,
-            BusIoReadView {
-                ppu: Some(&ppu),
-                ppu_cpu_visible_read: true,
-                ..BusIoReadView::default()
-            }
-        ),
-        0x00
-    );
-    assert_eq!(
+    let read_stat = |ppu_cpu_visible_read| {
         bus.read_io_target(
             0xFF41,
             BusIoReadView {
                 ppu: Some(&ppu),
-                ppu_cpu_visible_read: true,
+                ppu_cpu_visible_read,
                 ..BusIoReadView::default()
-            }
-        ),
-        0x85
-    );
+            },
+        )
+    };
+
+    assert_eq!((ppu.snapshot().ly, ppu.snapshot().line_dot), (1, 0));
+    assert_eq!(read_stat(false), 0x82);
+    assert_eq!(read_stat(true), 0x80);
 }

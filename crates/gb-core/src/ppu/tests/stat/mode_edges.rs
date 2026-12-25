@@ -1,7 +1,7 @@
 use super::super::*;
 
 #[test]
-fn cpu_stat_read_switches_to_mode3_on_the_exact_mode2_end_dot() {
+fn cpu_stat_read_switches_to_mode3_one_dot_after_mode2_ends() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
     ppu.apply_startup_state(PpuStartupState {
         lcdc: 0x91,
@@ -29,7 +29,7 @@ fn cpu_stat_read_switches_to_mode3_on_the_exact_mode2_end_dot() {
     ppu.line_dot = MODE2_DOTS;
     assert_eq!(
         ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x03,
-        0x03
+        0x02
     );
 
     ppu.line_dot = MODE2_DOTS + 1;
@@ -40,7 +40,7 @@ fn cpu_stat_read_switches_to_mode3_on_the_exact_mode2_end_dot() {
 }
 
 #[test]
-fn cpu_stat_read_switches_to_hblank_on_the_exact_mode0_start_dot() {
+fn cpu_stat_read_switches_to_hblank_one_dot_after_mode0_starts() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
     ppu.apply_startup_state(PpuStartupState {
         lcdc: 0x91,
@@ -68,7 +68,7 @@ fn cpu_stat_read_switches_to_hblank_on_the_exact_mode0_start_dot() {
     ppu.line_dot = MODE0_START_DOT;
     assert_eq!(
         ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x03,
-        0x00
+        0x03
     );
 
     ppu.line_dot = MODE0_START_DOT + 1;
@@ -98,7 +98,6 @@ fn cgb_stat_mode0_readback_lags_one_dot_at_both_speeds() {
     ppu.ly = 1;
     ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     ppu.blank_frame_active = true;
-    ppu.startup_mode_latch = None;
 
     let mode0_start_dot = ppu.current_mode0_start_dot();
     assert_eq!(mode0_start_dot, MODE0_START_DOT + 1);
@@ -139,7 +138,6 @@ fn dmg_mode0_stat_ppu(scx: u8) -> Ppu {
     ppu.ly = 1;
     ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     ppu.blank_frame_active = false;
-    ppu.startup_mode_latch = None;
     ppu.stat_state.irq_line = false;
     ppu
 }
@@ -161,7 +159,6 @@ fn dmg_mode2_stat_ppu() -> Ppu {
     ppu.ly = 1;
     ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     ppu.blank_frame_active = false;
-    ppu.startup_mode_latch = None;
     ppu.stat_state.irq_line = false;
     ppu
 }
@@ -184,16 +181,15 @@ fn cgb_compat_mode2_stat_ppu() -> Ppu {
     ppu.ly = 1;
     ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     ppu.blank_frame_active = false;
-    ppu.startup_mode_latch = None;
     ppu.stat_state.irq_line = false;
     ppu
 }
 
 #[test]
-fn ordinary_mode0_stat_pretrigger_is_hidden_from_same_cycle_cpu_if_reads() {
+fn mode0_stat_request_is_hidden_from_same_cycle_cpu_if_reads() {
     let mut ppu = dmg_mode0_stat_ppu(0);
 
-    ppu.line_dot = MODE0_START_DOT - DMG_MODE0_STAT_PRETRIGGER_DOTS;
+    ppu.line_dot = MODE0_START_DOT + DMG_MODE0_STAT_IRQ_DELAY_DOTS;
     ppu.refresh_stat_irq_line();
 
     assert_eq!(
@@ -334,7 +330,6 @@ fn dmg_line153_lyc0_stat_pretrigger_can_be_cancelled_by_same_dot_lyc_write() {
     });
     pretrigger.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     pretrigger.blank_frame_active = false;
-    pretrigger.startup_mode_latch = None;
     pretrigger.stat_state.irq_line = false;
     pretrigger.line_dot = LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT - 1;
 
@@ -371,7 +366,6 @@ fn dmg_line153_lyc0_stat_pretrigger_can_be_cancelled_by_same_dot_lyc_write() {
     });
     cancelled.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     cancelled.blank_frame_active = false;
-    cancelled.startup_mode_latch = None;
     cancelled.stat_state.irq_line = false;
     cancelled.line_dot = LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT - 1;
 
@@ -400,7 +394,6 @@ fn an_acknowledge_on_the_same_t_cycle_drops_the_line_153_lyc0_edge_but_not_a_mod
         });
         ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
         ppu.blank_frame_active = false;
-        ppu.startup_mode_latch = None;
         ppu.stat_state.irq_line = false;
         ppu.line_dot = edge_dot - 1;
         ppu.tick();
@@ -443,7 +436,6 @@ fn dmg_line153_lyc0_stat_pretrigger_bridges_to_visible_coincidence_without_retri
     });
     ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     ppu.blank_frame_active = false;
-    ppu.startup_mode_latch = None;
     ppu.stat_state.irq_line = false;
     ppu.line_dot = LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT - 1;
 
@@ -539,7 +531,6 @@ fn cgb_line153_lyc_edges_follow_the_cgb_compare_schedule() {
     });
     lyc0.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     lyc0.blank_frame_active = false;
-    lyc0.startup_mode_latch = None;
     lyc0.stat_state.irq_line = false;
     lyc0.line_dot = CGB_LINE_153_LYC0_COMPARE_START_DOT - 1;
 
@@ -602,15 +593,21 @@ fn ordinary_mode1_stat_edge_is_hidden_from_same_cycle_cpu_if_reads() {
 }
 
 #[test]
-fn mode2_stat_pretrigger_defers_halt_wake_only_during_reenable_blank_frame() {
-    let mut steady_state = dmg_mode2_stat_ppu();
-    steady_state.line_dot = steady_state.current_scanline_length() - 4;
-    assert!(!steady_state.dmg_mode2_oam_halt_wake_deferred());
+fn dmg_mode2_stat_pretrigger_defers_halt_wake_until_the_line_starts() {
+    for blank_frame_active in [true, false] {
+        let mut ppu = dmg_mode2_stat_ppu();
+        ppu.blank_frame_active = blank_frame_active;
 
-    let mut first_blank_frame = dmg_mode2_stat_ppu();
-    first_blank_frame.blank_frame_active = true;
-    first_blank_frame.line_dot = first_blank_frame.current_scanline_length() - 4;
-    assert!(first_blank_frame.dmg_mode2_oam_halt_wake_deferred());
+        ppu.line_dot = ppu.current_scanline_length() - 5;
+        assert!(!ppu.dmg_mode2_oam_halt_wake_deferred());
+
+        ppu.line_dot = ppu.current_scanline_length() - 4;
+        assert!(ppu.dmg_mode2_oam_halt_wake_deferred());
+
+        ppu.ly += 1;
+        ppu.line_dot = 0;
+        assert!(!ppu.dmg_mode2_oam_halt_wake_deferred());
+    }
 }
 
 #[test]
@@ -696,10 +693,10 @@ fn mode2_stat_write_requests_only_on_the_oam_start_dot() {
 }
 
 #[test]
-fn dmg_mode0_stat_pretrigger_leads_hblank_by_three_dots_for_every_scx() {
+fn dmg_mode0_stat_request_follows_mode0_by_one_dot_for_every_scx() {
     for scx in 0..=7 {
         let mut ppu = dmg_mode0_stat_ppu(scx);
-        let request_dot = ppu.current_mode0_start_dot() - DMG_MODE0_STAT_PRETRIGGER_DOTS;
+        let request_dot = ppu.current_mode0_start_dot() + DMG_MODE0_STAT_IRQ_DELAY_DOTS;
 
         ppu.line_dot = request_dot - 1;
         ppu.refresh_stat_irq_line();
@@ -718,7 +715,7 @@ fn dmg_mode0_stat_pretrigger_leads_hblank_by_three_dots_for_every_scx() {
 #[test]
 fn if_write_on_the_mode0_request_dot_cancels_only_that_dmg_request() {
     let mut ppu = dmg_mode0_stat_ppu(3);
-    ppu.line_dot = ppu.current_mode0_start_dot() - DMG_MODE0_STAT_PRETRIGGER_DOTS;
+    ppu.line_dot = ppu.current_mode0_start_dot() + DMG_MODE0_STAT_IRQ_DELAY_DOTS;
     ppu.refresh_stat_irq_line();
     ppu.cancel_requests_overwritten_by_if_write();
     assert_eq!(ppu.pending_interrupt_request_mask(), 0);
@@ -733,34 +730,50 @@ fn if_write_on_the_mode0_request_dot_cancels_only_that_dmg_request() {
     );
 }
 
+/// One frame is a whole number of M-cycles, so frames after an `LCDC.7` enable, after the boot handoff, and after VBlank all publish Mode `0` on the same dots.
 #[test]
-fn dmg_lcd_restart_raster_phase_outlives_vblank() {
-    let mut ppu = PpuTestRig::dmg();
-    ppu.enter_lcd_enabled_restart_state();
-    assert!(ppu.stat_state.lcd_restart_raster_phase_active);
+fn dmg_mode0_publication_dots_do_not_depend_on_how_the_lcd_started() {
+    let mode0_dots = |mut ppu: PpuTestRig| {
+        ppu.stat_interrupt_enable = STAT_MODE0_INTERRUPT_ENABLE_BIT;
+        ppu.advance_until_line_start(2);
+        drain_ppu_interrupts(&mut ppu.ppu);
 
-    ppu.ly = VISIBLE_SCANLINES - 1;
-    ppu.line_dot = DOTS_PER_SCANLINE - 1;
-    ppu.tick();
-    assert_eq!(ppu.ly, VISIBLE_SCANLINES);
-    assert!(ppu.stat_state.lcd_restart_raster_phase_active);
+        let mut request_dot = None;
+        let mut stat_dot = None;
+        for _ in 0..DOTS_PER_SCANLINE - 1 {
+            ppu.tick();
+            if request_dot.is_none() && !drain_ppu_interrupts(&mut ppu.ppu).is_empty() {
+                request_dot = Some(ppu.line_dot);
+            }
+            let stat =
+                ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation);
+            if stat_dot.is_none() && ppu.line_dot > MODE2_DOTS + 1 && stat & 0x03 == 0 {
+                stat_dot = Some(ppu.line_dot);
+            }
+        }
+        (request_dot, stat_dot)
+    };
+    let expected = (Some(MODE0_START_DOT + 1), Some(MODE0_START_DOT + 1));
 
-    ppu.enter_lcd_disabled_state();
-    assert!(!ppu.stat_state.lcd_restart_raster_phase_active);
-}
+    let mut enabled = PpuTestRig::dmg();
+    enabled.ppu = dmg_mode0_stat_ppu(0);
+    enabled.enter_lcd_enabled_restart_state();
+    assert_eq!(mode0_dots(enabled), expected, "after an LCD enable");
 
-#[test]
-fn boot_handoff_raster_keeps_the_phase_of_the_boot_rom_lcd_enable() {
-    let mut ppu = dmg_mode0_stat_ppu(0);
-    ppu.stat_state.lcd_restart_raster_phase_active = false;
+    let mut second_frame = PpuTestRig::dmg();
+    second_frame.ppu = dmg_mode0_stat_ppu(0);
+    second_frame.enter_lcd_enabled_restart_state();
+    second_frame.advance_until_next_frame_start();
+    assert_eq!(mode0_dots(second_frame), expected, "in the next frame");
 
-    ppu.apply_skip_boot_raster_position(PpuRasterPosition {
+    let mut handoff = PpuTestRig::dmg();
+    handoff.ppu = dmg_mode0_stat_ppu(0);
+    handoff.apply_skip_boot_raster_position(PpuRasterPosition {
         ly: 153,
         line_dot: 396,
     });
-
-    assert_eq!((ppu.ly, ppu.line_dot), (153, 396));
-    assert!(ppu.stat_state.lcd_restart_raster_phase_active);
+    assert_eq!((handoff.ly, handoff.line_dot), (153, 396));
+    assert_eq!(mode0_dots(handoff), expected, "after the boot handoff");
 }
 
 #[test]

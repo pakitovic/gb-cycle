@@ -35,7 +35,7 @@ fn single_sprite_line_rig(sprite_x: u8) -> PpuTestRig {
 }
 
 #[test]
-fn cpu_stat_read_publishes_hblank_at_the_single_sprite_penalty_mode0_boundary() {
+fn cpu_stat_read_publishes_hblank_one_dot_after_the_single_sprite_penalty() {
     for (sprite_x, penalty) in SINGLE_SPRITE_PENALTY_CASES {
         let mut rig = single_sprite_line_rig(sprite_x);
         rig.advance_until_hblank();
@@ -52,14 +52,21 @@ fn cpu_stat_read_publishes_hblank_at_the_single_sprite_penalty_mode0_boundary() 
         );
         assert_eq!(
             rig.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x03,
+            0x03,
+            "sprite x={sprite_x} still reads mode 3 on the boundary"
+        );
+
+        rig.tick();
+        assert_eq!(
+            rig.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x03,
             0x00,
-            "sprite x={sprite_x} boundary stat read publishes hblank"
+            "sprite x={sprite_x} reads hblank on the next dot"
         );
     }
 }
 
 #[test]
-fn cpu_stat_read_publishes_hblank_on_the_single_xa2_mode0_boundary() {
+fn cpu_stat_read_publishes_hblank_one_dot_after_the_single_xa2_mode0_boundary() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
     ppu.apply_startup_state(PpuStartupState {
         lcdc: 0x91,
@@ -99,6 +106,12 @@ fn cpu_stat_read_publishes_hblank_on_the_single_xa2_mode0_boundary() {
         MODE0_START_DOT + 6,
         "single offscreen-right x=0xA2 case reaches the mode0 boundary directly"
     );
+    assert_eq!(
+        ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x03,
+        0x03
+    );
+
+    ppu.line_dot += 1;
     assert_eq!(
         ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x03,
         0x00

@@ -78,13 +78,13 @@ fn published_stat_line0_after_vblank_wrap_delays_only_the_line_start() {
         0x02
     );
 
-    ppu.line_dot = MODE2_DOTS;
+    ppu.line_dot = MODE2_DOTS + 1;
     assert_eq!(
         ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x07,
         0x07
     );
 
-    ppu.line_dot = MODE0_START_DOT;
+    ppu.line_dot = MODE0_START_DOT + 1;
     assert_eq!(
         ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x07,
         0x04
@@ -92,19 +92,18 @@ fn published_stat_line0_after_vblank_wrap_delays_only_the_line_start() {
 }
 
 #[test]
-fn published_stat_mode2_to_mode3_orchestrator_promotes_mode3_on_exact_boundary() {
+fn published_stat_reads_mode3_one_dot_after_mode2_ends() {
     let mut ppu = dmg_stat_ppu(0x08);
     ppu.ly = 1;
     ppu.line_dot = MODE2_DOTS;
 
+    assert_eq!(ppu.current_access_mode(), PpuAccessMode::Drawing);
     assert_eq!(
-        ppu.access_mode_for_line_dot(MODE2_DOTS - 1),
+        ppu.current_published_stat_access_mode(),
         PpuAccessMode::OamScan
     );
-    assert_eq!(
-        ppu.access_mode_for_line_dot(MODE2_DOTS),
-        PpuAccessMode::Drawing
-    );
+
+    ppu.line_dot += 1;
     assert_eq!(
         ppu.current_published_stat_access_mode(),
         PpuAccessMode::Drawing
@@ -112,53 +111,38 @@ fn published_stat_mode2_to_mode3_orchestrator_promotes_mode3_on_exact_boundary()
 }
 
 #[test]
-fn published_stat_terminal_boundary_orchestrator_switches_to_hblank_on_non_extended_mode0_start() {
-    let mut ppu = dmg_stat_ppu(STAT_MODE0_INTERRUPT_ENABLE_BIT);
-    ppu.ly = 1;
-    ppu.line_dot = MODE0_START_DOT;
+fn published_stat_reads_mode0_one_dot_late_for_every_scx_and_stat_enable() {
+    for scx in [0, 4] {
+        for stat in [
+            STAT_MODE0_INTERRUPT_ENABLE_BIT,
+            STAT_MODE2_INTERRUPT_ENABLE_BIT,
+        ] {
+            let mut ppu = dmg_stat_ppu(stat);
+            ppu.scx = scx;
+            ppu.ly = 1;
+            ppu.line_dot = ppu.current_mode0_start_dot();
 
-    assert_eq!(ppu.current_mode0_start_dot(), MODE0_START_DOT);
-    assert_eq!(
-        ppu.access_mode_for_line_dot(ppu.line_dot - 1),
-        PpuAccessMode::Drawing
-    );
-    assert_eq!(
-        ppu.access_mode_for_line_dot(ppu.line_dot),
-        PpuAccessMode::HBlank
-    );
-    assert_eq!(
-        ppu.current_published_stat_access_mode(),
-        PpuAccessMode::HBlank
-    );
+            assert_eq!(ppu.current_access_mode(), PpuAccessMode::HBlank);
+            assert_eq!(
+                ppu.current_published_stat_access_mode(),
+                PpuAccessMode::Drawing,
+                "SCX {scx}, STAT {stat:#04X}"
+            );
+
+            ppu.line_dot += 1;
+            assert_eq!(
+                ppu.current_published_stat_access_mode(),
+                PpuAccessMode::HBlank,
+                "SCX {scx}, STAT {stat:#04X}"
+            );
+        }
+    }
 }
 
 #[test]
-fn nonzero_scx_mode2_only_terminal_boundary_keeps_published_drawing() {
-    let mut ppu = dmg_stat_ppu(STAT_MODE2_INTERRUPT_ENABLE_BIT);
-    ppu.scx = 4;
-    ppu.ly = 1;
-    ppu.line_dot = MODE0_START_DOT;
-
-    assert_eq!(ppu.current_mode0_start_dot(), MODE0_START_DOT);
-    assert_eq!(
-        ppu.access_mode_for_line_dot(ppu.line_dot - 1),
-        PpuAccessMode::Drawing
-    );
-    assert_eq!(
-        ppu.access_mode_for_line_dot(ppu.line_dot),
-        PpuAccessMode::HBlank
-    );
-    assert_eq!(
-        ppu.current_published_stat_access_mode(),
-        PpuAccessMode::Drawing
-    );
-}
-
-#[test]
-fn published_stat_terminal_boundary_orchestrator_publishes_hblank_at_sprite_extended_mode0_start() {
+fn published_stat_reads_mode0_one_dot_after_a_sprite_extended_mode0_start() {
     let mut ppu = dmg_stat_ppu(0x08);
     ppu.ly = 68;
-    ppu.startup_mode_latch = None;
     ppu.bg_pipeline_state.mode3_started = true;
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT + 17;
     ppu.bg_pipeline_state.current_transfer_x = 168;
@@ -178,12 +162,6 @@ fn published_stat_terminal_boundary_orchestrator_publishes_hblank_at_sprite_exte
         PpuAccessMode::Drawing
     );
     assert_eq!(ppu.current_access_mode(), PpuAccessMode::HBlank);
-    assert_eq!(
-        ppu.current_published_stat_access_mode(),
-        PpuAccessMode::HBlank
-    );
-
-    ppu.blank_frame_active = true;
     assert_eq!(
         ppu.current_published_stat_access_mode(),
         PpuAccessMode::Drawing
