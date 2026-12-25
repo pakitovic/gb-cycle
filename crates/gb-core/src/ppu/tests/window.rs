@@ -1,11 +1,10 @@
 use super::*;
 
+mod cancellation;
 mod comparators;
-mod low_wx;
 mod pixel_insertion;
 mod reenable;
-mod retained_prefix;
-mod trigger_glitch;
+mod rematch;
 mod write_phase;
 
 const DMG_WINDOW_TEST_LCDC: u8 = 0xF3;
@@ -59,17 +58,7 @@ fn make_window_fetcher_state(
     }
 }
 
-fn arm_previsible_retarget_fixture(wx: u8, line_dot: u16, active_line_counter: u8) -> PpuTestRig {
-    let mut ppu = dmg_window_startup(wx);
-    ppu.line_dot = line_dot;
-    ppu.bg_pipeline_state.window_started_this_line = true;
-    ppu.bg_pipeline_state.window_active_line_counter = active_line_counter;
-    ppu.bg_pipeline_state.visible_pixels_output = 0;
-    ppu.bg_pipeline_state.fetcher = make_window_fetcher_state(PpuBgFetcherStage::TileIndex, 0, 0);
-    ppu
-}
-
-fn cgb_previsible_retarget_fixture(
+fn cgb_started_window_fixture(
     wx: u8,
     line_dot: u16,
     active_line_counter: u8,
@@ -148,8 +137,7 @@ fn cgb_lcdc5_write_before_the_wx_match_decides_the_current_line() {
 #[test]
 fn cgb_dmg_software_same_line_match_suppresses_wx_retrigger_but_allows_lcdc5_reenable() {
     for operating_mode in [OperatingMode::GbCompatible, OperatingMode::CgbDmgExt] {
-        let mut wx_retrigger =
-            cgb_previsible_retarget_fixture(15, MODE2_DOTS + 80, 6, operating_mode);
+        let mut wx_retrigger = cgb_started_window_fixture(15, MODE2_DOTS + 80, 6, operating_mode);
         wx_retrigger.bg_pipeline_state.visible_pixels_output = 8;
         wx_retrigger.bg_pipeline_state.current_transfer_x = 16;
         wx_retrigger.bg_pipeline_state.window_start_count_this_line = 1;
@@ -165,8 +153,7 @@ fn cgb_dmg_software_same_line_match_suppresses_wx_retrigger_but_allows_lcdc5_ree
             "{operating_mode:?}"
         );
 
-        let mut lcdc5_reenable =
-            cgb_previsible_retarget_fixture(15, MODE2_DOTS + 80, 6, operating_mode);
+        let mut lcdc5_reenable = cgb_started_window_fixture(15, MODE2_DOTS + 80, 6, operating_mode);
         lcdc5_reenable.bg_pipeline_state.visible_pixels_output = 8;
         lcdc5_reenable.bg_pipeline_state.current_transfer_x = 16;
         lcdc5_reenable

@@ -60,10 +60,6 @@ impl PpuMode3RegisterLatches {
     pub(in crate::ppu) const fn pixel_transfer_obj_enabled(self) -> bool {
         self.visible.lcdc & LCDC_OBJ_ENABLE_BIT != 0
     }
-
-    pub(in crate::ppu) const fn lcdc_bit_changed(self, bit: u8) -> bool {
-        (self.pipeline.lcdc & bit) != (self.visible.lcdc & bit)
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

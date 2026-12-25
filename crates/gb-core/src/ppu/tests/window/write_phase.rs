@@ -3,9 +3,9 @@ use super::*;
 const LINE: u8 = 1;
 const LIGHT_TILE: u8 = 0x10;
 const DARK_TILE: u8 = 0x11;
-const MARK_TILE: u8 = 0x12;
+pub(super) const MARK_TILE: u8 = 0x12;
 
-fn rig(model: ConsoleModel, lcdc: u8, wx: u8) -> PpuTestRig {
+pub(super) fn rig(model: ConsoleModel, lcdc: u8, wx: u8) -> PpuTestRig {
     let mut ppu = PpuTestRig::with_model(model);
     ppu.apply_startup_state(PpuStartupState {
         lcdc,

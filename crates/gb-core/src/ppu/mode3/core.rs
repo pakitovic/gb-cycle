@@ -1,13 +1,6 @@
 use super::*;
 
 impl Ppu {
-    pub(super) const DMG_VISIBLE_WINDOW_ORIGIN_WX: u8 = 7;
-    pub(super) const DMG_LOW_WX_CANCEL_ONLY_PREVIOUS_WX_MIN: u8 = 6;
-    pub(super) const DMG_ONE_HIDDEN_PREFIX_SKIP: u8 = 1;
-    pub(super) const DMG_RETAINED_FIFO_PREFIX_RESUME_MIN_HIDDEN_SKIP: u8 = 2;
-    pub(super) const DMG_RETAINED_FIFO_PREFIX_NEXT_TILEMAP_MIN_HIDDEN_SKIP: u8 = 3;
-    pub(super) const DMG_LATE_WRITE_ONE_HIDDEN_PREFIX_KEEP_DISTANCE: u8 = 3;
-
     pub(in crate::ppu) fn advance_mode3_pipeline<O>(
         &mut self,
         oam: &OamBusView<'_>,
@@ -27,21 +20,12 @@ impl Ppu {
         if !is_visible_mode3_dot {
             return;
         }
-        let dmg_family = observe_ppu_step_region_when(
-            observer,
-            records_ppu_regions,
-            PpuStepRegion::Mode3Control,
-            || self.console_model.is_dmg_family(),
-        );
-        let dmg_software_contract = self.operating_mode.uses_dmg_software_contract();
 
         if !self.runtime.bg_pipeline_state.mode3_started {
             observe_ppu_step_region(observer, PpuStepRegion::Mode3Startup, || {
                 let mode3_start_scx = self.mode3_register_latches().mode3_start_scx();
-                let current_obj_height = self.mode3_register_latches().current_obj_height();
                 self.runtime.bg_pipeline_state.start_line(mode3_start_scx);
                 self.start_bg_fetch_timeline_line();
-                self.runtime.obj_pipeline_state.mode3_line_start_obj_height = current_obj_height;
             });
         }
         if self.line_dot == MODE2_DOTS + MODE3_WINDOW_CARRY_SAMPLE_DOT {
@@ -74,7 +58,8 @@ impl Ppu {
             PpuStepRegion::Mode3WindowEdge,
             || {
                 self.finish_window_match(vram);
-                self.maybe_cancel_cgb_window_activation();
+                self.advance_cgb_window_cancellation(vram);
+                self.record_window_rematch_dot();
             },
         );
         observe_ppu_step_region_when(
@@ -119,19 +104,8 @@ impl Ppu {
             records_ppu_regions,
             PpuStepRegion::Mode3WindowEdge,
             || {
-                if dmg_software_contract {
-                    self.maybe_apply_pending_dmg_live_wx_trigger_glitch(output_dot);
-                    self.maybe_apply_pending_dmg_previsible_wx_carry(output_dot, vram);
-                }
-                self.maybe_expire_dmg_previsible_wx_retarget();
-                self.maybe_expire_pending_dmg_live_wx_trigger_glitch();
-                let _ = self.maybe_start_window_after_transfer_dot(output_dot);
-                if dmg_software_contract {
-                    self.maybe_apply_pending_cgb_previsible_wx_phase_repaint(vram);
-                }
-                if dmg_family {
-                    self.maybe_apply_pending_dmg_previsible_wx_onset_glitch_repaint(vram);
-                }
+                self.maybe_insert_window_rematch_pixel(output_dot);
+                self.maybe_start_window_after_transfer_dot(output_dot);
             },
         );
         let bg_pipeline_region = observe_ppu_step_region_when(

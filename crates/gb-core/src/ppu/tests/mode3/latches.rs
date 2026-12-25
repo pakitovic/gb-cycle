@@ -43,7 +43,6 @@ fn mode3_latch_helpers_expose_the_expected_register_snapshots_and_accessors() {
     );
     assert!(latches.pixel_transfer_obj_enabled());
     assert!(!obj_disable.pixel_transfer_obj_enabled());
-    assert!(latches.lcdc_bit_changed(LCDC_OBJ_SIZE_BIT));
 
     let advanced = latches.advance(PpuVisibleRegisters {
         scx: 0x99,

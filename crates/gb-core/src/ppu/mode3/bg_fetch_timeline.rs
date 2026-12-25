@@ -6,6 +6,11 @@ const PLANE_READ_OFFSET_DOTS: [u16; 2] = [3, 5];
 /// A DMG write reaches the fetcher this many dots before its commit. On the CGB family it arrives with the commit.
 const DMG_WRITE_LEAD_DOTS: u16 = 2;
 
+/// Position on which the CGB fetcher has read both planes of the first tile of the screen.
+const FIRST_TILE_HIGH_READ_TRANSFER_X: u8 = 6;
+/// Dots from the start of a window slice to the ones whose `WX` match loses each of its reads: tile index, low plane and high plane.
+const WINDOW_REMATCH_READ_OFFSET_DOTS: [u16; 3] = [1, 3, 5];
+
 impl Ppu {
     pub(in crate::ppu) fn start_bg_fetch_timeline_line(&mut self) {
         let registers = self.current_bg_fetch_registers();
@@ -28,6 +33,39 @@ impl Ppu {
             .bg_pipeline_state
             .bg_fetch_timeline
             .record_write(registers);
+    }
+
+    /// The first window slice starts with the bytes that the background fetcher had already read. Before the first visible pixel our fetcher is a tile ahead of hardware, which still works on the tile at the head of the FIFO.
+    pub(in crate::ppu) fn record_replaced_background_latches(&mut self) {
+        let state = &mut self.runtime.bg_pipeline_state;
+        let hidden_tile = (state.visible_pixels_output == 0)
+            .then(|| state.fifo.first_cached())
+            .flatten();
+        let replaced_tile = hidden_tile.map_or_else(
+            || BgCachedSlice::from_fetcher(state.fetcher),
+            |pixel| pixel.cached,
+        );
+        let mut latches = replaced_tile.latches();
+        if state.current_transfer_x < FIRST_TILE_HIGH_READ_TRANSFER_X {
+            // The high plane is still unread, so the last byte on the bus is the low one.
+            latches.tile_high = replaced_tile.tile_low;
+        }
+        state.bg_fetch_timeline.previous_tile = latches;
+    }
+
+    /// Remembers that `WX` matches again on this dot, for the VRAM reads of the window slices that the timeline decodes later.
+    pub(in crate::ppu) fn record_window_rematch_dot(&mut self) {
+        if self.console_model.is_cgb_family()
+            && self.runtime.bg_pipeline_state.window_started_this_line
+            && self.active_window_loses_vram_read()
+        {
+            let line_dot = self.line_dot;
+            self.runtime
+                .bg_pipeline_state
+                .bg_fetch_timeline
+                .window_rematch_dots
+                .push(line_dot);
+        }
     }
 
     fn current_bg_fetch_registers(&self) -> BgFetchRegisters {
@@ -150,7 +188,15 @@ impl Ppu {
         } else {
             self.latch_cached_slice_tile_data(cached, fetch_start_dot);
         }
+        let latches = slice
+            .decoded
+            .map_or(cached.latches(), |decoded| BgFetchLatches {
+                tile_index: decoded.tile_index,
+                attributes: decoded.attributes,
+                tile_high: decoded.tile_high,
+            });
         let timeline = &mut self.runtime.bg_pipeline_state.bg_fetch_timeline;
+        timeline.previous_tile = latches;
         timeline.current_slice_start_dot = next_slice_start_dot;
         if !first_of_line {
             timeline.current_slice_transfer_x = transfer_x;
@@ -230,9 +276,22 @@ impl Ppu {
         };
         let tile_map_address =
             tile_map_base + u16::from(row / BG_TILE_WIDTH) * 32 + (tile_map_column & 0x1F);
-        let tile_index = vram.read(usize::from(tile_map_address)).unwrap_or(0);
-
-        let attributes = self.read_cgb_bg_tile_attributes(vram, tile_map_address);
+        let timeline = &self.runtime.bg_pipeline_state.bg_fetch_timeline;
+        let previous_tile = timeline.previous_tile;
+        let [index_read_lost, low_read_lost, high_read_lost] =
+            WINDOW_REMATCH_READ_OFFSET_DOTS.map(|offset| {
+                timeline
+                    .window_rematch_dots
+                    .contains(&(fetch_start_dot + offset))
+            });
+        let (tile_index, attributes) = if index_read_lost {
+            (previous_tile.tile_index, previous_tile.attributes)
+        } else {
+            (
+                vram.read(usize::from(tile_map_address)).unwrap_or(0),
+                self.read_cgb_bg_tile_attributes(vram, tile_map_address),
+            )
+        };
 
         let [tile_low, tile_high] = [0, 1].map(|plane| {
             self.read_slice_plane(
@@ -244,7 +303,14 @@ impl Ppu {
                 vram,
             )
         });
+        let tile_low = if low_read_lost {
+            previous_tile.tile_high
+        } else {
+            tile_low
+        };
+        let tile_high = if high_read_lost { tile_low } else { tile_high };
         BgDecodedSlice {
+            tile_index,
             attributes,
             tile_low,
             tile_high,

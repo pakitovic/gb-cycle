@@ -875,11 +875,6 @@ impl BgFifo {
         self.entries.iter().find_map(|pixel| pixel.cached)
     }
 
-    #[cfg(test)]
-    pub(super) fn back(&self) -> Option<&u8> {
-        self.entries.back().map(|pixel| &pixel.color)
-    }
-
     pub(super) fn push_back(&mut self, color: u8) {
         self.push_back_pixel(BgFifoPixel::new(color, None));
     }
@@ -949,11 +944,32 @@ pub(super) struct WindowMatch {
 /// What the background fetcher and FIFO held when a CGB-family window start replaced them.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct CgbWindowActivationBackground {
+    #[serde(default)]
+    pub(super) window_start_dot: u16,
     pub(super) fetcher: BgFetcherState,
     pub(super) push: BgPushState,
     pub(super) fill: BgFifoFillState,
     pub(super) fifo: BgFifo,
     pub(super) startup_fifo_placeholders: u8,
+}
+
+/// A CGB-family window that `LCDC.5` cancelled before its first tile was read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct CgbCancelledWindow {
+    /// Dots that the window fetcher had run, fewer than one tile fetch.
+    pub(super) fetched_dots: u16,
+    /// Position of the first pixel after the cancellation, seven before `WX`.
+    pub(super) transfer_x: u8,
+    pub(super) queued_background_pixels: u8,
+    /// Position on the first dot that sees `LCDC.5` set again.
+    pub(super) reenable_transfer_x: Option<u8>,
+}
+
+impl CgbCancelledWindow {
+    /// Whether `LCDC.5` came back right after the pixel at `WX`.
+    pub(super) fn reenabled_on_match(self) -> bool {
+        self.reenable_transfer_x == Some(self.transfer_x + BG_TILE_WIDTH)
+    }
 }
 
 /// Finds the pixel that starts the line.
@@ -1054,12 +1070,12 @@ pub(super) struct BgPipelineState {
     /// Background state that a CGB-family window start replaced, kept while the window is still being activated.
     #[serde(default)]
     pub(super) cgb_window_activation_background: Option<CgbWindowActivationBackground>,
+    #[serde(default)]
+    pub(super) cgb_cancelled_window: Option<CgbCancelledWindow>,
     pub(super) window_started_this_line: bool,
     pub(super) window_active_line_counter: u8,
     pub(super) window_start_count_this_line: u8,
     pub(super) wx166_armed_this_line: bool,
-    pub(super) dmg_late_window_enable_override: Option<DmgLateWindowEnableOverride>,
-    pub(super) dmg_window_restart: DmgWindowRestartState,
     #[serde(default)]
     pub(super) bg_fetch_timeline: BgFetchTimeline,
 }
@@ -1124,6 +1140,8 @@ pub(super) struct BgVisibleSlice {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct BgDecodedSlice {
+    #[serde(default)]
+    pub(super) tile_index: u8,
     pub(super) attributes: Option<CgbBgTileAttributes>,
     pub(super) tile_low: u8,
     pub(super) tile_high: u8,
@@ -1140,6 +1158,14 @@ impl BgDecodedSlice {
     }
 }
 
+/// Bytes that a lost VRAM read leaves in the fetcher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub(super) struct BgFetchLatches {
+    pub(super) tile_index: u8,
+    pub(super) attributes: Option<CgbBgTileAttributes>,
+    pub(super) tile_high: u8,
+}
+
 /// Rebuilds the dot of each BG/window VRAM read from the pixels that leave the pipeline.
 ///
 /// The fetch of a slice starts when the previous slice reaches the head of the pipeline and takes six consecutive dots, even if an object fetch stalls the pixels meanwhile. A slice is decoded when its first visible pixel is output, after its last read, so the register history of the line is enough to know what each read saw. The exception is a DMG write that lands right after the first window pixel but reached the fetcher before it: it decodes the slice again.
@@ -1150,6 +1176,12 @@ pub(super) struct BgFetchTimeline {
     #[serde(default)]
     pub(super) background_reads_changed: bool,
     pub(super) obj_tile_data_reads: Vec<ObjTileDataRead>,
+    /// Dots on which `WX` matched again under the active window. The CGB family loses the VRAM read that starts on such a dot.
+    #[serde(default)]
+    pub(super) window_rematch_dots: Vec<u16>,
+    /// What the fetcher latches held after the last slice.
+    #[serde(default)]
+    pub(super) previous_tile: BgFetchLatches,
     /// Last tile-data byte read through unsigned addressing, by either the BG/window or the object fetcher.
     pub(super) tile_data_latch: u8,
     /// A line fetches its first BG slice, the one that holds the first visible pixel, at this dot. Object stalls come later than its reads.
@@ -1168,12 +1200,14 @@ impl BgFetchTimeline {
     fn dynamic_payload_bytes(&self) -> usize {
         std::mem::size_of_val(self.register_writes.as_slice())
             .saturating_add(std::mem::size_of_val(self.obj_tile_data_reads.as_slice()))
+            .saturating_add(std::mem::size_of_val(self.window_rematch_dots.as_slice()))
     }
 
     pub(super) fn start_line(&mut self, registers: BgFetchRegisters) {
         self.latch_obj_tile_data_reads_before(u16::MAX);
         self.register_writes.clear();
         self.register_writes.push(registers);
+        self.window_rematch_dots.clear();
         self.background_reads_changed = false;
         self.first_slice_start_dot = FIRST_SLICE_FETCH_START_DOT;
         self.current_slice_start_dot = 0;
@@ -1188,7 +1222,9 @@ impl BgFetchTimeline {
     pub(super) fn has_register_writes(&self, source: PpuBgFetcherSource) -> bool {
         match source {
             PpuBgFetcherSource::Background => self.background_reads_changed,
-            PpuBgFetcherSource::Window => self.register_writes.len() > 1,
+            PpuBgFetcherSource::Window => {
+                self.register_writes.len() > 1 || !self.window_rematch_dots.is_empty()
+            }
         }
     }
 
@@ -1227,364 +1263,6 @@ impl BgFetchTimeline {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct DmgLateWindowEnableOverride {
-    pub(super) onset_x: u8,
-    pub(super) end_x: u8,
-    pub(super) window_origin_x: u8,
-}
-
-impl DmgLateWindowEnableOverride {
-    pub(super) const fn new(onset_x: u8, end_x: u8, window_origin_x: u8) -> Self {
-        Self {
-            onset_x,
-            end_x,
-            window_origin_x,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) enum DmgPrevisibleWxRetargetKind {
-    CancelOnly,
-    OneHiddenPrefixResume,
-    RetainedFifoPrefixResume { advance_tilemap: bool },
-    PlainRestart,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct DmgPrevisibleWxRetarget {
-    pub(super) kind: DmgPrevisibleWxRetargetKind,
-    pub(super) trigger_x: Option<u8>,
-    pub(super) active_line_counter: u8,
-    pub(super) window_pixel_offset: u16,
-}
-
-impl DmgPrevisibleWxRetarget {
-    pub(super) const fn new(
-        trigger_x: u8,
-        active_line_counter: u8,
-        window_pixel_offset: u16,
-    ) -> Self {
-        Self {
-            kind: DmgPrevisibleWxRetargetKind::PlainRestart,
-            trigger_x: Some(trigger_x),
-            active_line_counter,
-            window_pixel_offset,
-        }
-    }
-
-    pub(super) const fn new_one_hidden_prefix_resume(
-        trigger_x: u8,
-        active_line_counter: u8,
-        window_pixel_offset: u16,
-    ) -> Self {
-        Self {
-            kind: DmgPrevisibleWxRetargetKind::OneHiddenPrefixResume,
-            trigger_x: Some(trigger_x),
-            active_line_counter,
-            window_pixel_offset,
-        }
-    }
-
-    pub(super) const fn new_retained_fifo_prefix_resume(
-        trigger_x: u8,
-        active_line_counter: u8,
-        window_pixel_offset: u16,
-        next_tilemap: bool,
-    ) -> Self {
-        Self {
-            kind: DmgPrevisibleWxRetargetKind::RetainedFifoPrefixResume {
-                advance_tilemap: next_tilemap,
-            },
-            trigger_x: Some(trigger_x),
-            active_line_counter,
-            window_pixel_offset,
-        }
-    }
-
-    pub(super) const fn new_cancel_only(active_line_counter: u8, window_pixel_offset: u16) -> Self {
-        Self {
-            kind: DmgPrevisibleWxRetargetKind::CancelOnly,
-            trigger_x: None,
-            active_line_counter,
-            window_pixel_offset,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct DmgPendingPrevisibleWxCarry {
-    pub(super) next_trigger_x: u8,
-    pub(super) end_trigger_x: u8,
-    pub(super) active_line_counter: u8,
-    pub(super) next_window_pixel_offset: u16,
-}
-
-impl DmgPendingPrevisibleWxCarry {
-    pub(super) const fn new(
-        next_trigger_x: u8,
-        end_trigger_x: u8,
-        active_line_counter: u8,
-        next_window_pixel_offset: u16,
-    ) -> Self {
-        Self {
-            next_trigger_x,
-            end_trigger_x,
-            active_line_counter,
-            next_window_pixel_offset,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct DmgPendingLiveWxTriggerGlitch {
-    pub(super) trigger_x: u8,
-}
-
-impl DmgPendingLiveWxTriggerGlitch {
-    pub(super) const fn new(trigger_x: u8) -> Self {
-        Self { trigger_x }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct DmgPendingWindowReenableResume {
-    pub(super) onset_x: u8,
-    pub(super) window_origin_x: u8,
-    pub(super) emitted_window_pixels: u8,
-    pub(super) disable_stage: PpuBgFetcherStage,
-    pub(super) disable_stage_dot: u8,
-}
-
-impl DmgPendingWindowReenableResume {
-    pub(super) const fn new(
-        onset_x: u8,
-        window_origin_x: u8,
-        emitted_window_pixels: u8,
-        disable_stage: PpuBgFetcherStage,
-        disable_stage_dot: u8,
-    ) -> Self {
-        Self {
-            onset_x,
-            window_origin_x,
-            emitted_window_pixels,
-            disable_stage,
-            disable_stage_dot,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) enum CgbPrevisibleWxPhaseRepaintMode {
-    FixedPattern,
-    Wx4ToWx5FixedPrefix,
-    CurrentLowPlaneIntoHighPlane,
-    CurrentHighPlaneWithWindowHighPlaneAsLowPlane {
-        source_start_x: u16,
-        window_line_counter: u8,
-    },
-    WindowPixels {
-        source_start_x: u16,
-        window_line_counter: u8,
-    },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct CgbPendingPrevisibleWxPhaseRepaint {
-    pub(super) cancel_guard_x: u8,
-    pub(super) start_x: u8,
-    pub(super) end_x: u8,
-    pub(super) pattern_len: u8,
-    pub(super) pixels: [u8; 16],
-    pub(super) mode: CgbPrevisibleWxPhaseRepaintMode,
-}
-
-impl CgbPendingPrevisibleWxPhaseRepaint {
-    pub(super) const fn new(
-        cancel_guard_x: u8,
-        start_x: u8,
-        end_x: u8,
-        pattern_len: u8,
-        pixels: [u8; 16],
-    ) -> Self {
-        Self {
-            cancel_guard_x,
-            start_x,
-            end_x,
-            pattern_len,
-            pixels,
-            mode: CgbPrevisibleWxPhaseRepaintMode::FixedPattern,
-        }
-    }
-
-    pub(super) const fn new_wx4_to_wx5_fixed_prefix() -> Self {
-        Self {
-            cancel_guard_x: 0,
-            start_x: 0,
-            end_x: 16,
-            pattern_len: 16,
-            pixels: [3, 3, 3, 3, 3, 0, 3, 3, 1, 1, 3, 3, 0, 3, 3, 1],
-            mode: CgbPrevisibleWxPhaseRepaintMode::Wx4ToWx5FixedPrefix,
-        }
-    }
-
-    pub(super) const fn new_current_low_plane_into_high_plane(
-        cancel_guard_x: u8,
-        start_x: u8,
-        end_x: u8,
-    ) -> Self {
-        Self {
-            cancel_guard_x,
-            start_x,
-            end_x,
-            pattern_len: 1,
-            pixels: [0; 16],
-            mode: CgbPrevisibleWxPhaseRepaintMode::CurrentLowPlaneIntoHighPlane,
-        }
-    }
-
-    pub(super) const fn new_current_high_plane_with_window_high_plane_as_low_plane(
-        cancel_guard_x: u8,
-        start_x: u8,
-        end_x: u8,
-        source_start_x: u16,
-        window_line_counter: u8,
-    ) -> Self {
-        Self {
-            cancel_guard_x,
-            start_x,
-            end_x,
-            pattern_len: 1,
-            pixels: [0; 16],
-            mode: CgbPrevisibleWxPhaseRepaintMode::CurrentHighPlaneWithWindowHighPlaneAsLowPlane {
-                source_start_x,
-                window_line_counter,
-            },
-        }
-    }
-
-    pub(super) const fn new_window_pixels(
-        cancel_guard_x: u8,
-        start_x: u8,
-        end_x: u8,
-        source_start_x: u16,
-        window_line_counter: u8,
-    ) -> Self {
-        Self {
-            cancel_guard_x,
-            start_x,
-            end_x,
-            pattern_len: 1,
-            pixels: [0; 16],
-            mode: CgbPrevisibleWxPhaseRepaintMode::WindowPixels {
-                source_start_x,
-                window_line_counter,
-            },
-        }
-    }
-
-    pub(super) fn pixel_at(self, x: u8) -> u8 {
-        let offset = x.saturating_sub(self.start_x) % self.pattern_len.max(1);
-        self.pixels[offset as usize]
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct DmgWindowRestartState {
-    pub(super) pending_window_reenable_resume: Option<DmgPendingWindowReenableResume>,
-    pub(super) previsible_wx_retarget: Option<DmgPrevisibleWxRetarget>,
-    pub(super) previsible_wx_cancel_background_override_onset_x: Option<u8>,
-    pub(super) previsible_wx_retained_trigger_glitch_x: Option<u8>,
-    pub(super) pending_previsible_wx_onset_glitch: Option<u8>,
-    pub(super) pending_previsible_wx_carry: Option<DmgPendingPrevisibleWxCarry>,
-    pub(super) pending_live_wx_trigger_glitch: Option<DmgPendingLiveWxTriggerGlitch>,
-    pub(super) pending_cgb_previsible_wx_phase_repaint: Option<CgbPendingPrevisibleWxPhaseRepaint>,
-}
-
-impl DmgWindowRestartState {
-    pub(super) fn clear(&mut self) {
-        *self = Self::default();
-    }
-
-    pub(super) fn apply_followup_markers(
-        &mut self,
-        cancel_background_override_onset_x: Option<u8>,
-        retained_trigger_glitch_x: Option<u8>,
-    ) {
-        self.previsible_wx_cancel_background_override_onset_x = cancel_background_override_onset_x;
-        self.previsible_wx_retained_trigger_glitch_x = retained_trigger_glitch_x;
-    }
-
-    pub(super) fn clear_followup_markers(&mut self) {
-        self.apply_followup_markers(None, None);
-    }
-
-    pub(super) fn clear_followup_overrides(&mut self) {
-        self.previsible_wx_cancel_background_override_onset_x = None;
-        self.previsible_wx_retained_trigger_glitch_x = None;
-    }
-
-    pub(super) fn arm_previsible_wx_retarget_state(
-        &mut self,
-        retarget: DmgPrevisibleWxRetarget,
-        onset_glitch: Option<u8>,
-        carry: Option<DmgPendingPrevisibleWxCarry>,
-    ) {
-        self.previsible_wx_retarget = Some(retarget);
-        self.pending_previsible_wx_onset_glitch = onset_glitch;
-        self.pending_previsible_wx_carry = carry;
-        self.clear_live_trigger_glitch();
-    }
-
-    pub(super) fn clear_retarget_state(&mut self) {
-        self.previsible_wx_retarget = None;
-    }
-
-    pub(super) fn clear_carry(&mut self) {
-        self.pending_previsible_wx_carry = None;
-    }
-
-    pub(super) fn clear_live_trigger_glitch(&mut self) {
-        self.pending_live_wx_trigger_glitch = None;
-    }
-
-    pub(super) fn clear_onset_glitch(&mut self) {
-        self.pending_previsible_wx_onset_glitch = None;
-    }
-
-    pub(super) fn clear_cgb_previsible_wx_phase_repaint(&mut self) {
-        self.pending_cgb_previsible_wx_phase_repaint = None;
-    }
-
-    pub(super) fn clear_gap_artifacts(&mut self) {
-        self.clear_onset_glitch();
-        self.clear_carry();
-    }
-
-    pub(super) fn clear_retarget_and_gap_artifacts(&mut self) {
-        self.clear_retarget_state();
-        self.clear_gap_artifacts();
-    }
-
-    pub(super) fn clear_expired_retarget_state(&mut self) {
-        self.clear_retarget_state();
-        self.clear_followup_overrides();
-        self.clear_gap_artifacts();
-    }
-
-    pub(super) fn clear_restart_transients(&mut self) {
-        self.clear_retarget_state();
-        self.clear_followup_markers();
-        self.clear_carry();
-        self.clear_live_trigger_glitch();
-    }
-
-    pub(super) fn arm_live_trigger_glitch(&mut self, trigger_x: u8) {
-        self.pending_live_wx_trigger_glitch = Some(DmgPendingLiveWxTriggerGlitch::new(trigger_x));
-    }
-}
-
 impl BgPipelineState {
     pub(super) fn reset(&mut self) {
         self.fetcher.reset();
@@ -1610,14 +1288,13 @@ impl BgPipelineState {
         self.window_wx0_match = None;
         self.pending_window_match = None;
         self.cgb_window_activation_background = None;
+        self.cgb_cancelled_window = None;
         self.window_started_this_line = false;
         self.window_active_line_counter = 0;
         self.window_start_count_this_line = 0;
         self.wx166_armed_this_line = false;
         self.window_pixel_insertion_disabled_this_line = false;
         self.window_activation_transfer_x = None;
-        self.dmg_late_window_enable_override = None;
-        self.dmg_window_restart.clear();
     }
 
     pub(super) fn start_line(&mut self, _scx: u8) {
@@ -1727,12 +1404,11 @@ impl BgPipelineState {
         self.window_wx0_match = None;
         self.pending_window_match = None;
         self.cgb_window_activation_background = None;
+        self.cgb_cancelled_window = None;
         self.window_started_this_line = false;
         self.wx166_armed_this_line = false;
         self.window_pixel_insertion_disabled_this_line = false;
         self.window_activation_transfer_x = None;
-        self.dmg_late_window_enable_override = None;
-        self.dmg_window_restart.clear();
     }
 
     pub(super) fn extend_mode3_by_one_dot(&mut self) {
@@ -2013,14 +1689,13 @@ impl Default for BgPipelineState {
             window_wx0_match: None,
             pending_window_match: None,
             cgb_window_activation_background: None,
+            cgb_cancelled_window: None,
             window_started_this_line: false,
             window_active_line_counter: 0,
             window_start_count_this_line: 0,
             wx166_armed_this_line: false,
             window_pixel_insertion_disabled_this_line: false,
             window_activation_transfer_x: None,
-            dmg_late_window_enable_override: None,
-            dmg_window_restart: DmgWindowRestartState::default(),
             bg_fetch_timeline: BgFetchTimeline::default(),
         }
     }
@@ -2308,6 +1983,14 @@ pub(super) struct BgCachedSlice {
 }
 
 impl BgCachedSlice {
+    pub(super) const fn latches(self) -> BgFetchLatches {
+        BgFetchLatches {
+            tile_index: self.tile_index,
+            attributes: self.cgb_bg_attrs,
+            tile_high: self.tile_high,
+        }
+    }
+
     pub(super) fn from_fetcher(fetcher: BgFetcherState) -> Self {
         Self {
             source: fetcher.source,
@@ -2564,7 +2247,6 @@ pub(super) struct ObjPipelineState {
     pub(super) fifo: VecDeque<ObjPixel>,
     pub(super) fetched_sprite_slots: [bool; MAX_SELECTED_SPRITES_PER_LINE],
     pub(super) pending_sprite_slots: VecDeque<u8>,
-    pub(super) mode3_line_start_obj_height: u8,
     pub(super) pending_match_x: Option<u8>,
     pub(super) late_metadata_word: Option<(u8, u8)>,
     pub(super) fetch: ObjFetchState,
@@ -2588,7 +2270,6 @@ impl ObjPipelineState {
         self.fifo.clear();
         self.fetched_sprite_slots.fill(false);
         self.pending_sprite_slots.clear();
-        self.mode3_line_start_obj_height = 8;
         self.pending_match_x = None;
         self.late_metadata_word = None;
         self.fetch = ObjFetchState::default();
