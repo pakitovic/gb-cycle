@@ -2537,11 +2537,6 @@ pub(super) struct StatIrqLineDotEdge {
 pub(super) struct StatState {
     pub(super) irq_line: bool,
     pub(super) lcd_disabled_lyc_coincidence: bool,
-    /// Raster phase set by an `LCDC.7` enable. It lasts until the LCD turns off on the DMG family and until the first VBlank on the CGB family.
-    #[serde(default)]
-    pub(super) lcd_restart_raster_phase_active: bool,
-    #[serde(default)]
-    pub(super) startup_mode0_irq_phase_active: bool,
     #[serde(default)]
     pub(super) vblank_wrap_line0_stat_delay_active: bool,
     #[serde(default)]
@@ -2549,12 +2544,6 @@ pub(super) struct StatState {
     /// OAM DMA owns OAM, so `STAT` reads Mode `0` instead of Mode `2`.
     #[serde(default)]
     pub(super) oam_dma_active: bool,
-    #[serde(default)]
-    pub(super) skip_boot_ly_read_lag_active: bool,
-    #[serde(default)]
-    pub(super) boot_power_on_ppu_phase_active: bool,
-    #[serde(default)]
-    pub(super) boot_power_on_ppu_phase_base_dot: u32,
     #[serde(default)]
     pub(super) line_153_lyc0_stat_irq_pretrigger_pending: bool,
     /// How the last dot moved the STAT line, for a CPU write that lands on that same dot.

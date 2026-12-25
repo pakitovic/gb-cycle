@@ -12,7 +12,7 @@ use crate::debugger::TraceSink;
 use crate::dma::DmaController;
 use crate::interrupts::InterruptController;
 use crate::joypad::Joypad;
-use crate::model::{OperatingMode, StartupMode};
+use crate::model::OperatingMode;
 use crate::ppu::Ppu;
 use crate::scheduler::{CycleContext, SchedulerPhase, TCycle};
 use crate::serial::Serial;
@@ -256,10 +256,6 @@ impl<S: TraceSink> Machine<S> {
             self.cpu.apply_startup_state(startup_state.cpu);
             self.apu.apply_startup_state(startup_state.apu);
             self.ppu.apply_startup_state(startup_state.ppu);
-            if self.config.startup_mode == StartupMode::CustomBoot {
-                // DMG-family CustomBoot exposes reset-facing PPU publication only through CPU-bus reads; ordinary SkipBoot keeps the plain cartridge-entry HWIO snapshot used by Mooneye boot_hwio.
-                self.ppu.apply_dmg_skip_boot_stat_irq_startup_phase();
-            }
             if let Some(position) = self.boot.skip_boot_raster_position(Some(&self.cartridge)) {
                 self.ppu.apply_skip_boot_raster_position(position);
             }

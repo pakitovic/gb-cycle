@@ -216,35 +216,6 @@ fn cgb_and_agb_dmg_compatible_direct_boot_use_model_specific_timer_phase() {
 }
 
 #[test]
-fn dmg_custom_boot_uses_boot_power_on_ppu_publication_phase() {
-    let mut program = vec![0x00; 12];
-    program.extend_from_slice(&[
-        0xF0, 0x41, // ldh a,($41)
-        0xE0, 0x80, // ldh ($80),a
-        0x3E, 0xA5, // ld a,$A5
-        0xE0, 0x81, // ldh ($81),a
-        0x18, 0xFE, // jr .
-    ]);
-
-    let mut machine = Machine::new(
-        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::CustomBoot),
-    );
-    machine
-        .load_cartridge(build_test_rom(&program))
-        .expect("NoMBC test ROM should load");
-
-    step_until(&mut machine, 512, "STAT publication sample", |machine| {
-        machine.debug_hram_bytes()[0x01] == 0xA5
-    });
-
-    let stat = machine.debug_hram_bytes()[0x00];
-    assert!(
-        matches!(stat, 0x84 | 0x85),
-        "CustomBoot must publish the DMG power-on pre-OAM STAT window, got {stat:#04X}"
-    );
-}
-
-#[test]
 fn dmg_skip_boot_keeps_plain_synthetic_ppu_readback() {
     let mut machine = Machine::new(
         MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
@@ -3791,27 +3762,35 @@ fn cgb_family_direct_boot_matches_the_real_boot_handoff_for_varied_headers() {
 }
 
 #[test]
-fn dmg_family_custom_boot_uses_the_boot_rom_raster_handoff_only_on_dmg0() {
+fn dmg_family_custom_boot_enters_in_the_same_state_as_skip_boot() {
     let handheld = MachineConfig::new(ConsoleModel::GameBoy);
     let sgb = MachineConfig::new(ConsoleModel::GameBoy).with_sgb_profile(SgbHostProfile::SgbNtsc);
     let dmg0 = handheld.clone().with_revision(HardwareRevision::DmgCpu0);
 
-    for (config, expected) in [
-        (handheld.with_startup_mode(StartupMode::CustomBoot), (0, 0)),
-        (sgb.with_startup_mode(StartupMode::CustomBoot), (0, 0)),
-        (
-            dmg0.clone().with_startup_mode(StartupMode::SkipBoot),
-            (145, 92),
-        ),
-        (dmg0.with_startup_mode(StartupMode::CustomBoot), (145, 92)),
+    for (name, config, raster) in [
+        ("DMG", handheld, Some((153, 396))),
+        ("DMG0", dmg0, Some((145, 92))),
+        // The SGB position depends on the cartridge header.
+        ("SGB", sgb, None),
     ] {
-        let mut machine = Machine::new(config);
-        machine
-            .load_cartridge(build_sgb_test_rom(&[0x00]))
-            .expect("supported SGB NoMBC image should load");
+        let [skip_boot, custom_boot] =
+            [StartupMode::SkipBoot, StartupMode::CustomBoot].map(|startup_mode| {
+                let mut machine = Machine::new(config.clone().with_startup_mode(startup_mode));
+                machine
+                    .load_cartridge(build_sgb_test_rom(&[0x00]))
+                    .expect("supported SGB NoMBC image should load");
+                (
+                    machine.cpu().snapshot(),
+                    machine.ppu().snapshot(),
+                    machine.apu().snapshot(),
+                    machine.timer().snapshot(),
+                )
+            });
 
-        let ppu = machine.ppu().snapshot();
-        assert_eq!((ppu.ly, ppu.line_dot), expected);
+        assert_eq!(skip_boot, custom_boot, "{name}");
+        if let Some(raster) = raster {
+            assert_eq!((custom_boot.1.ly, custom_boot.1.line_dot), raster, "{name}");
+        }
     }
 }
 

@@ -1,30 +1,6 @@
 use super::super::*;
 
-fn dmg_skip_boot_power_on_bus_rig() -> PpuTestRig {
-    let mut ppu = PpuTestRig::dmg();
-    ppu.apply_startup_state(PpuStartupState {
-        lcdc: 0x91,
-        stat: 0x85,
-        scy: 0x00,
-        scx: 0x00,
-        ly: 0x00,
-        lyc: 0x00,
-        bgp: 0xFC,
-        wy: 0x00,
-        wx: 0x00,
-        obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
-    });
-    ppu.apply_dmg_skip_boot_stat_irq_startup_phase();
-    ppu
-}
-
-fn set_dmg_skip_boot_power_on_delay(ppu: &mut PpuTestRig, delay_mcycles: u16) {
-    let absolute_dot = 36 + u32::from(delay_mcycles) * 4;
-    ppu.ly = (absolute_dot / u32::from(DOTS_PER_SCANLINE)) as u8;
-    ppu.line_dot = (absolute_dot % u32::from(DOTS_PER_SCANLINE)) as u16;
-}
-
-fn dmg_real_boot_handoff_power_on_bus_rig() -> PpuTestRig {
+fn dmg_boot_handoff_rig() -> PpuTestRig {
     let mut ppu = PpuTestRig::dmg();
     ppu.apply_startup_state(PpuStartupState {
         lcdc: 0x91,
@@ -46,7 +22,7 @@ fn dmg_real_boot_handoff_power_on_bus_rig() -> PpuTestRig {
 }
 
 /// Ticks the live raster to the position a CPU read observes `delay_mcycles` after the first possible one.
-fn set_dmg_real_boot_handoff_power_on_delay(ppu: &mut PpuTestRig, delay_mcycles: u16) {
+fn advance_to_power_on_delay(ppu: &mut PpuTestRig, delay_mcycles: u16) {
     let frame_dots = u32::from(DOTS_PER_SCANLINE) * u32::from(TOTAL_SCANLINES);
     let base_dot = 153 * u32::from(DOTS_PER_SCANLINE) + 432;
     let target_dot = (base_dot + u32::from(delay_mcycles) * 4) % frame_dots;
@@ -89,8 +65,8 @@ fn cpu_oam_write_bus_state_only_opens_the_restart_probe_window_at_line_start_and
 }
 
 #[test]
-fn dmg_skip_boot_power_on_cpu_bus_access_uses_the_boot_facing_oam_and_vram_windows() {
-    let mut ppu = dmg_skip_boot_power_on_bus_rig();
+fn dmg_boot_handoff_raster_gives_the_power_on_oam_and_vram_windows() {
+    let mut ppu = dmg_boot_handoff_rig();
 
     for (delay_mcycles, oam_blocked, vram_blocked) in [
         (0, false, false),
@@ -110,7 +86,7 @@ fn dmg_skip_boot_power_on_cpu_bus_access_uses_the_boot_facing_oam_and_vram_windo
         (234, true, false),
         (235, true, false),
     ] {
-        set_dmg_skip_boot_power_on_delay(&mut ppu, delay_mcycles);
+        advance_to_power_on_delay(&mut ppu, delay_mcycles);
 
         let oam_mode = ppu.cpu_oam_read_bus_state().mode();
         let vram_mode = ppu.cpu_bus_state().mode();
@@ -128,39 +104,7 @@ fn dmg_skip_boot_power_on_cpu_bus_access_uses_the_boot_facing_oam_and_vram_windo
 }
 
 #[test]
-fn dmg_real_boot_handoff_power_on_cpu_bus_access_uses_the_wrapped_boot_facing_windows() {
-    let mut ppu = dmg_real_boot_handoff_power_on_bus_rig();
-
-    for (delay_mcycles, oam_blocked, vram_blocked) in [
-        (0, false, false),
-        (6, true, false),
-        (26, true, true),
-        (70, false, false),
-        (120, true, false),
-        (140, true, true),
-        (184, false, false),
-        (234, true, false),
-        (235, true, false),
-    ] {
-        set_dmg_real_boot_handoff_power_on_delay(&mut ppu, delay_mcycles);
-
-        let oam_mode = ppu.cpu_oam_read_bus_state().mode();
-        let vram_mode = ppu.cpu_bus_state().mode();
-        assert_eq!(
-            matches!(oam_mode, PpuAccessMode::OamScan | PpuAccessMode::Drawing),
-            oam_blocked,
-            "OAM delay {delay_mcycles}"
-        );
-        assert_eq!(
-            vram_mode == PpuAccessMode::Drawing,
-            vram_blocked,
-            "VRAM delay {delay_mcycles}"
-        );
-    }
-}
-
-#[test]
-fn cpu_oam_read_bus_state_only_opens_the_mode2_end_probe_window() {
+fn cpu_oam_read_bus_state_stays_closed_from_mode2_into_mode3() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
     ppu.apply_startup_state(PpuStartupState {
         lcdc: 0x91,
@@ -185,14 +129,14 @@ fn cpu_oam_read_bus_state_only_opens_the_mode2_end_probe_window() {
 
     ppu.line_dot = MODE2_DOTS;
     assert_eq!(ppu.cpu_bus_state().mode(), PpuAccessMode::Drawing);
-    assert_eq!(ppu.cpu_oam_read_bus_state().mode(), PpuAccessMode::HBlank);
+    assert_eq!(ppu.cpu_oam_read_bus_state().mode(), PpuAccessMode::Drawing);
 
     ppu.line_dot = MODE2_DOTS + 1;
     assert_eq!(ppu.cpu_oam_read_bus_state().mode(), PpuAccessMode::Drawing);
 }
 
 #[test]
-fn cpu_oam_read_bus_state_switches_to_hblank_on_the_exact_mode0_start_dot() {
+fn cpu_oam_read_bus_state_switches_to_hblank_one_dot_after_mode0_starts() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
     ppu.apply_startup_state(PpuStartupState {
         lcdc: 0x91,
@@ -215,14 +159,14 @@ fn cpu_oam_read_bus_state_switches_to_hblank_on_the_exact_mode0_start_dot() {
     assert_eq!(ppu.cpu_oam_read_bus_state().mode(), PpuAccessMode::Drawing);
 
     ppu.line_dot = MODE0_START_DOT;
-    assert_eq!(ppu.cpu_oam_read_bus_state().mode(), PpuAccessMode::HBlank);
+    assert_eq!(ppu.cpu_oam_read_bus_state().mode(), PpuAccessMode::Drawing);
 
     ppu.line_dot = MODE0_START_DOT + 1;
     assert_eq!(ppu.cpu_oam_read_bus_state().mode(), PpuAccessMode::HBlank);
 }
 
 #[test]
-fn sprite_extended_mode0_start_opens_cpu_oam_read_before_published_stat_catches_up() {
+fn sprite_extended_mode0_start_opens_cpu_oam_read_and_stat_on_the_next_dot() {
     let mut ppu = Ppu::new(ConsoleModel::GameBoy);
     ppu.apply_startup_state(PpuStartupState {
         lcdc: 0x91,
@@ -239,7 +183,6 @@ fn sprite_extended_mode0_start_opens_cpu_oam_read_before_published_stat_catches_
 
     ppu.ly = 68;
     ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
-    ppu.startup_mode_latch = None;
     ppu.blank_frame_active = false;
     ppu.bg_pipeline_state.mode3_started = true;
     ppu.bg_pipeline_state.mode0_start_dot = MODE0_START_DOT + 18;
@@ -268,7 +211,7 @@ fn sprite_extended_mode0_start_opens_cpu_oam_read_before_published_stat_catches_
     ppu.line_dot = ppu.current_mode0_start_dot();
     assert_eq!(ppu.owner_bus_state().mode(), PpuAccessMode::HBlank);
     assert_eq!(ppu.cpu_bus_state().mode(), PpuAccessMode::Drawing);
-    assert_eq!(ppu.cpu_oam_read_bus_state().mode(), PpuAccessMode::HBlank);
+    assert_eq!(ppu.cpu_oam_read_bus_state().mode(), PpuAccessMode::Drawing);
     assert_eq!(
         ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x03,
         PpuAccessMode::Drawing.stat_bits()
@@ -326,11 +269,11 @@ fn bus_state_snapshot_matches_the_individual_bus_state_helpers() {
 }
 
 #[test]
-fn bus_state_snapshot_preserves_boot_power_on_publication_windows() {
-    let mut ppu = dmg_skip_boot_power_on_bus_rig();
+fn bus_state_snapshot_matches_the_helpers_after_the_boot_handoff() {
+    let mut ppu = dmg_boot_handoff_rig();
 
     for &delay_mcycles in &[25, 26, 69, 70, 139, 140, 183, 184] {
-        set_dmg_skip_boot_power_on_delay(&mut ppu, delay_mcycles);
+        advance_to_power_on_delay(&mut ppu, delay_mcycles);
 
         let snapshot = ppu.bus_state_snapshot();
         assert_eq!(

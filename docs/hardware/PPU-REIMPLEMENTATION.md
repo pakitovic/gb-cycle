@@ -35,9 +35,7 @@ This file is not a phase-progress ledger. The Phase `4` PPU work is considered c
 - Keep DMG VBlank `STAT` write quirk effects separate from ordinary LYC sources: nonzero writes can still generate the quirk pulse in VBlank/coincidence windows, and the quirk can block the repeated line-`153` `LYC=0` source without disabling the ordinary line-`153` path when no VBlank quirk occurred.
 - Do not let nonzero STAT enable writes reuse the zero-write OAM/HBlank/restart quirk windows; `gbmicrotest` LYC1 setup depends on `STAT=$40` during LCD restart line `0` not leaving IF STAT pending before the line-`1` coincidence edge.
 - Keep the DMG `WX = 0 && (SCX & 7) == 3` terminal readback seam ahead of generic terminal-tail early-HBlank publication; this is a CPU-visible `STAT` seam, not a renderer-only detail.
-- Keep the DMG reset-facing startup Mode `0` STAT IRQ phase explicit and gated to `CustomBoot`; do not leak that first-frame hidden phase into `RealBoot`, `SkipBoot`, PPU startup-state unit tests, or LCD off/on restart timing.
-- Keep the DMG direct-boot first-frame `FF44`/`FF41` CPU-bus overlay separate from the internal synthetic raster line; changing the internal machine direct-start `LY=0` state to direct-boot `LY=153` would reopen unrelated startup seams.
-- Keep the DMG-family boot-facing `poweron_*` publication table as a `CustomBoot` CPU-bus overlay for early `FF41` / `FF44` reads and OAM/VRAM access, on its synthetic frame-origin base. `RealBoot` and `SkipBoot` must satisfy the same probes from the live raster.
+- Do not add a boot-only `FF41`, `FF44`, OAM, or VRAM publication table: every startup mode must satisfy the `gbmicrotest` `poweron_*` probes from the live raster, which starts at the boot ROM handoff position.
 - LCD off must enter one explicit disabled state; LCD on must restart from one explicit raster-start state. The first blank frame after re-enable is panel behavior, not a delayed internal scheduler start.
 
 ### Mode 3 and fetch arbitration

@@ -180,7 +180,6 @@ fn stable_bus_snapshot_fixture() -> Ppu {
     ppu.lcd_state = PpuLcdState::Enabled;
     ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
     ppu.blank_frame_active = false;
-    ppu.startup_mode_latch = None;
     ppu.reload_mode3_register_latches_from_mmio();
     ppu.ly = 42;
     ppu.line_dot = MODE2_DOTS + 4;
@@ -248,11 +247,6 @@ fn stable_bus_state_snapshot_falls_back_on_publication_seams() {
 
     ppu = stable_bus_snapshot_fixture();
     ppu.blank_frame_active = true;
-    assert_eq!(ppu.stable_bus_state_snapshot(), None);
-    assert_eq!(ppu.bus_state_snapshot(), direct_bus_state_snapshot(&ppu));
-
-    ppu = stable_bus_snapshot_fixture();
-    ppu.startup_mode_latch = Some(PpuAccessMode::Drawing);
     assert_eq!(ppu.stable_bus_state_snapshot(), None);
     assert_eq!(ppu.bus_state_snapshot(), direct_bus_state_snapshot(&ppu));
 }

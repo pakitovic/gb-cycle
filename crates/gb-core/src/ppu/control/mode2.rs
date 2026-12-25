@@ -51,27 +51,22 @@ impl Ppu {
             return raster_state;
         }
 
-        if self.runtime.startup_mode_latch.is_none() {
-            if self.ly >= VISIBLE_SCANLINES {
-                return PpuRasterState::Active {
-                    mode: PpuAccessMode::VBlank,
-                    mode_dot: self.line_dot,
-                };
-            }
+        if self.ly >= VISIBLE_SCANLINES {
+            return PpuRasterState::Active {
+                mode: PpuAccessMode::VBlank,
+                mode_dot: self.line_dot,
+            };
+        }
 
-            if self.line_dot < MODE2_DOTS {
-                return PpuRasterState::Active {
-                    mode: PpuAccessMode::OamScan,
-                    mode_dot: self.line_dot,
-                };
-            }
+        if self.line_dot < MODE2_DOTS {
+            return PpuRasterState::Active {
+                mode: PpuAccessMode::OamScan,
+                mode_dot: self.line_dot,
+            };
         }
 
         let mode0_start_dot = self.current_mode0_start_dot();
-        let mode = self
-            .runtime
-            .startup_mode_latch
-            .unwrap_or_else(|| access_mode_from_raster(self.ly, self.line_dot, mode0_start_dot));
+        let mode = access_mode_from_raster(self.ly, self.line_dot, mode0_start_dot);
 
         PpuRasterState::Active {
             mode,
@@ -193,7 +188,6 @@ impl Ppu {
         self.is_lcd_enabled()
             && self.ly < VISIBLE_SCANLINES
             && !self.is_restart_first_line_active()
-            && self.runtime.startup_mode_latch.is_none()
             && (MODE2_DOTS..MODE2_DOTS + OAM_CORRUPTION_DOTS_PER_ROW).contains(&self.line_dot)
     }
 

@@ -25,12 +25,12 @@ fn cgb_lcd_rig(lcdc: u8, stat: u8, ly: u8, lyc: u8, bgp: u8) -> PpuTestRig {
 }
 
 #[test]
-fn startup_state_recreates_the_documented_post_boot_lcd_snapshot() {
+fn startup_state_seeds_the_lcd_registers() {
     let ppu = dmg_lcd_rig(0x91, 0x08, 0x00, 0x00, 0xFC);
 
     assert_eq!(ppu.read_register(0xFF46), 0xFF);
     assert_eq!(ppu.read_register(0xFF40), 0x91);
-    assert_eq!(ppu.read_register(0xFF41), 0x8C);
+    assert_eq!(ppu.read_register(0xFF41), 0x8E);
     assert_eq!(ppu.read_register(0xFF42), 0x00);
     assert_eq!(ppu.read_register(0xFF43), 0x00);
     assert_eq!(ppu.read_register(0xFF44), 0x00);
@@ -46,24 +46,23 @@ fn startup_state_recreates_the_documented_post_boot_lcd_snapshot() {
     assert_eq!(ppu.snapshot().line_dot, 0);
     assert_eq!(
         ppu.bus_state(),
-        PpuBusState::lcd_enabled(PpuAccessMode::HBlank)
+        PpuBusState::lcd_enabled(PpuAccessMode::OamScan)
     );
 }
 
 #[test]
-fn skip_boot_mode_latch_preserves_the_published_stat_mode_until_the_first_dot() {
-    let mut ppu = dmg_lcd_rig(0x91, 0x08, 0x00, 0x00, 0xFC);
+fn startup_state_takes_the_mode_from_the_raster_and_not_from_the_stat_mode_bits() {
+    for (ly, expected) in [
+        (0x00, PpuAccessMode::OamScan),
+        (0x90, PpuAccessMode::VBlank),
+    ] {
+        for stat_mode in 0..=3 {
+            let ppu = dmg_lcd_rig(0x91, stat_mode, ly, 0x00, 0xFC);
 
-    assert_eq!(ppu.snapshot().mode, PpuAccessMode::HBlank);
-    assert_eq!(ppu.snapshot().line_dot, 0);
-    assert_eq!(ppu.snapshot().mode_dot, 0);
-
-    ppu.tick();
-
-    assert_eq!(ppu.snapshot().ly, 0);
-    assert_eq!(ppu.snapshot().line_dot, 1);
-    assert_eq!(ppu.snapshot().mode, PpuAccessMode::OamScan);
-    assert_eq!(ppu.snapshot().mode_dot, 1);
+            assert_eq!(ppu.snapshot().mode, expected, "LY {ly}, STAT {stat_mode}");
+            assert_eq!((ppu.snapshot().line_dot, ppu.snapshot().mode_dot), (0, 0));
+        }
+    }
 }
 
 #[test]

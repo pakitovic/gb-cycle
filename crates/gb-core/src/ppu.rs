@@ -57,16 +57,11 @@ const RGB555_LIGHT_GRAY: u16 = 0x5294;
 const RGB555_DARK_GRAY: u16 = 0x294A;
 const RGB555_BLACK: u16 = 0x0000;
 const DOTS_PER_SCANLINE: u16 = 456;
-const DMG_BOOT_POWER_ON_CPU_READ_DELAY_DOTS: u32 = 36;
-const DMG_BOOT_POWER_ON_MAX_DELAY_M_CYCLES: u16 = 235;
-const LY_READ_ADVANCE_START_DOT: u16 = 451;
 const CGB_LY_CHANGE_LEAD_DOTS: u16 = 2;
 /// The LCD enable enters line `0` at this dot, so Mode `3` starts and ends on the same dots as on every other line.
 const LCD_REENABLE_INITIAL_LINE_DOT: u16 = 6;
 const LCD_REENABLE_LINE0_TOTAL_DOTS: u16 = DOTS_PER_SCANLINE - 2;
-const LCD_REENABLE_LINE0_LY_READ_ADVANCE_START_DOT: u16 = LCD_REENABLE_LINE0_TOTAL_DOTS - 4;
-const DMG_LCD_RESTART_MODE0_STAT_IRQ_DELAY_DOTS: u16 = 1;
-const DMG_MODE0_STAT_PRETRIGGER_DOTS: u16 = 2;
+const DMG_MODE0_STAT_IRQ_DELAY_DOTS: u16 = 1;
 /// Dots from the last pixel but one to Mode `0` on a line that does not stall its last pixel.
 const SECOND_TO_LAST_PIXEL_TO_MODE0_DOTS: u16 = 2;
 const CPU_LCDC_ENABLE_EFFECT_DELAY_T_CYCLES: u8 = 5;
@@ -291,15 +286,6 @@ pub enum PpuAccessMode {
 }
 
 impl PpuAccessMode {
-    pub const fn from_stat_bits(bits: u8) -> Self {
-        match bits & 0x03 {
-            0 => Self::HBlank,
-            1 => Self::VBlank,
-            2 => Self::OamScan,
-            _ => Self::Drawing,
-        }
-    }
-
     pub const fn stat_bits(self) -> u8 {
         match self {
             Self::HBlank => 0,
@@ -629,7 +615,6 @@ impl Eq for PpuModeTimingCache {}
 pub struct PpuRuntimeState {
     visible_registers: PpuVisibleRegisters,
     pipeline_registers: PpuVisibleRegisters,
-    startup_mode_latch: Option<PpuAccessMode>,
     stat_state: StatState,
     pending_interrupts: u8,
     pending_interrupts_hidden_from_cpu_if: u8,
@@ -651,7 +636,6 @@ pub struct PpuRuntimeState {
 struct PpuRuntimeSaveState {
     visible_registers: PpuVisibleRegisters,
     pipeline_registers: PpuVisibleRegisters,
-    startup_mode_latch: Option<PpuAccessMode>,
     stat_state: StatState,
     pending_interrupts: u8,
     #[serde(default)]
@@ -673,7 +657,6 @@ impl PpuRuntimeState {
         PpuRuntimeSaveState {
             visible_registers: self.visible_registers,
             pipeline_registers: self.pipeline_registers,
-            startup_mode_latch: self.startup_mode_latch,
             stat_state: self.stat_state.clone(),
             pending_interrupts: self.pending_interrupts,
             pending_interrupts_hidden_from_cpu_if: self.pending_interrupts_hidden_from_cpu_if,
@@ -692,7 +675,6 @@ impl PpuRuntimeState {
     fn restore_save_state(&mut self, state: &PpuRuntimeSaveState) {
         self.visible_registers = state.visible_registers;
         self.pipeline_registers = state.pipeline_registers;
-        self.startup_mode_latch = state.startup_mode_latch;
         self.stat_state = state.stat_state.clone();
         self.pending_interrupts = state.pending_interrupts;
         self.pending_interrupts_hidden_from_cpu_if = state.pending_interrupts_hidden_from_cpu_if;
@@ -714,7 +696,6 @@ impl Default for PpuRuntimeState {
         Self {
             visible_registers: PpuVisibleRegisters::default(),
             pipeline_registers: PpuVisibleRegisters::default(),
-            startup_mode_latch: None,
             stat_state: StatState::default(),
             pending_interrupts: 0,
             pending_interrupts_hidden_from_cpu_if: 0,
