@@ -124,7 +124,7 @@ fn powering_on_while_div_apu_signal_is_high_starts_on_the_high_half_phase() {
 
     assert_eq!(apu.snapshot().div_apu, 0x00);
     assert_eq!(apu.frame_sequencer.length_clock_count, 0);
-    assert_eq!(apu.frame_sequencer.envelope_clock_count, 1);
+    assert_eq!(apu.frame_sequencer.envelope_clock_count, 0);
 }
 
 #[test]
@@ -317,16 +317,16 @@ fn power_on_sees_a_div_apu_signal_that_rises_inside_its_last_m_cycle() {
 
 #[test]
 fn trigger_just_before_a_div_apu_edge_reaches_the_envelope_after_it() {
-    for (t_cycles_to_edge, expected_timer) in [(4, 2), (8, 1)] {
+    for (t_cycles_to_edge, expected_counter) in [(4, 1), (8, 0)] {
         let mut apu = Apu::new(ConsoleModel::GameBoy);
         apu.write_register(0xFF26, 0x80);
         apu.frame_sequencer.step = 6;
         apu.write_register(0xFF17, 0x09);
         write_before_edge(&mut apu, 0xFF19, 0x80, t_cycles_to_edge);
+        tick_apu_with_edges(&mut apu, 0, &[DerivedEdge::ApuFrameSequencerEdge]);
 
-        // The edge at hand is step 6, so the next one clocks the envelope.
         assert_eq!(
-            apu.channels.channel_2.pulse.envelope.timer, expected_timer,
+            apu.channels.channel_2.pulse.envelope.counter, expected_counter,
             "{t_cycles_to_edge} T-cycles before the edge"
         );
     }

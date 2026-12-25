@@ -347,8 +347,13 @@ impl Timer {
             context.push_derived_edge(DerivedEdge::TimerInputFallingEdge);
         }
 
-        if previous_div_apu_signal && !self.current_div_apu_signal_for_speed(speed_mode) {
-            context.push_derived_edge(DerivedEdge::ApuFrameSequencerEdge);
+        match (
+            previous_div_apu_signal,
+            self.current_div_apu_signal_for_speed(speed_mode),
+        ) {
+            (true, false) => context.push_derived_edge(DerivedEdge::ApuFrameSequencerEdge),
+            (false, true) => context.push_derived_edge(DerivedEdge::ApuEnvelopeReloadEdge),
+            _ => {}
         }
     }
 

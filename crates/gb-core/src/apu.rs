@@ -1,6 +1,7 @@
 mod channels;
 mod common;
 mod control;
+mod envelope;
 mod frame_sequencer;
 mod mmio;
 mod output;
@@ -20,6 +21,7 @@ pub use self::common::{APU_HOST_MAX_ABS_SAMPLE, DMG_FAMILY_APU_CAPTURE_CLOCK_HZ}
 pub use self::control::{
     ApuRegisterWriteObservation, ApuRegisterWriteState, ApuStartupState, BootChimePhase,
 };
+use self::envelope::late_volume_steps_in_double_speed;
 use self::frame_sequencer::FrameSequencerState;
 pub(crate) use self::frame_sequencer::{DivApuSignal, div_apu_phase_from_system_counter};
 #[cfg(test)]
@@ -121,6 +123,9 @@ impl Default for ApuRecordedChannelMask {
 
 /// Delay of a `DIV-APU` edge while the APU clock is half a period away from the divider.
 const LATE_FRAME_EDGE_T_CYCLES: u8 = 4;
+
+/// Delay of the envelope volume step after its `DIV-APU` edge in double speed, on the revisions that have it.
+const LATE_VOLUME_STEP_T_CYCLES: u8 = 4;
 
 const fn channel_mask_bit(channel: ApuRecordedChannel) -> u8 {
     1 << channel.index()
@@ -268,6 +273,10 @@ pub struct Apu {
     double_speed_frame_edge_late: bool,
     late_frame_edge_countdown: u8,
     #[serde(default)]
+    late_frame_edge_rises: bool,
+    #[serde(default)]
+    late_volume_step_countdown: u8,
+    #[serde(default)]
     pcm_read_glitch: PcmReadGlitchState,
 }
 
@@ -294,6 +303,10 @@ pub struct ApuSaveState {
     double_speed_frame_edge_late: bool,
     #[serde(default)]
     late_frame_edge_countdown: u8,
+    #[serde(default)]
+    late_frame_edge_rises: bool,
+    #[serde(default)]
+    late_volume_step_countdown: u8,
     #[serde(default)]
     pcm_read_glitch: PcmReadGlitchState,
 }
@@ -356,6 +369,8 @@ impl Apu {
             skip_next_frame_sequencer_edge: false,
             double_speed_frame_edge_late: false,
             late_frame_edge_countdown: 0,
+            late_frame_edge_rises: false,
+            late_volume_step_countdown: 0,
             pcm_read_glitch: PcmReadGlitchState::default(),
         }
     }
@@ -377,6 +392,8 @@ impl Apu {
             skip_next_frame_sequencer_edge: self.skip_next_frame_sequencer_edge,
             double_speed_frame_edge_late: self.double_speed_frame_edge_late,
             late_frame_edge_countdown: self.late_frame_edge_countdown,
+            late_frame_edge_rises: self.late_frame_edge_rises,
+            late_volume_step_countdown: self.late_volume_step_countdown,
             pcm_read_glitch: self.pcm_read_glitch,
         }
     }
@@ -397,6 +414,8 @@ impl Apu {
         self.skip_next_frame_sequencer_edge = state.skip_next_frame_sequencer_edge;
         self.double_speed_frame_edge_late = state.double_speed_frame_edge_late;
         self.late_frame_edge_countdown = state.late_frame_edge_countdown;
+        self.late_frame_edge_rises = state.late_frame_edge_rises;
+        self.late_volume_step_countdown = state.late_volume_step_countdown;
         self.pcm_read_glitch = state.pcm_read_glitch;
     }
 
@@ -486,20 +505,31 @@ impl Apu {
             self.t_cycle_phase = (t_cycle_phase + 1) & 0x03;
         }
 
+        if self.late_volume_step_countdown > 0 {
+            self.late_volume_step_countdown -= 1;
+            if self.late_volume_step_countdown == 0 {
+                self.step_envelope_volumes();
+            }
+        }
+
         if self.late_frame_edge_countdown > 0 {
             self.late_frame_edge_countdown -= 1;
             if self.late_frame_edge_countdown == 0 {
-                self.advance_frame_sequencer(speed_mode);
+                self.apply_div_apu_edge(self.late_frame_edge_rises, speed_mode);
             }
         }
 
         for edge in context.derived_edges() {
-            if matches!(edge, DerivedEdge::ApuFrameSequencerEdge) {
-                if speed_mode == CgbSpeedMode::Double && self.double_speed_frame_edge_late {
-                    self.late_frame_edge_countdown = LATE_FRAME_EDGE_T_CYCLES;
-                } else {
-                    self.advance_frame_sequencer(speed_mode);
-                }
+            let rises = match edge {
+                DerivedEdge::ApuFrameSequencerEdge => false,
+                DerivedEdge::ApuEnvelopeReloadEdge => true,
+                DerivedEdge::DividerTick | DerivedEdge::TimerInputFallingEdge => continue,
+            };
+            if speed_mode == CgbSpeedMode::Double && self.double_speed_frame_edge_late {
+                self.late_frame_edge_countdown = LATE_FRAME_EDGE_T_CYCLES;
+                self.late_frame_edge_rises = rises;
+            } else {
+                self.apply_div_apu_edge(rises, speed_mode);
             }
         }
 
@@ -693,6 +723,14 @@ impl Apu {
             .tick(&self.master, output_resolution.channel_output);
     }
 
+    fn apply_div_apu_edge(&mut self, rises: bool, speed_mode: CgbSpeedMode) {
+        if rises {
+            self.advance_envelope_reload();
+        } else {
+            self.advance_frame_sequencer(speed_mode);
+        }
+    }
+
     fn advance_frame_sequencer(&mut self, speed_mode: CgbSpeedMode) {
         if self.skip_next_frame_sequencer_edge {
             self.skip_next_frame_sequencer_edge = false;
@@ -713,15 +751,35 @@ impl Apu {
             self.channels
                 .clock_sweep_ch1(self.channel_1_context(speed_mode));
         }
-        if !clocks.length && self.console_model.is_cgb_family() {
-            self.channels
-                .clock_cgb_live_write_pending_even_envelope_all();
+        for envelope in self.channels.envelopes_mut() {
+            envelope.on_div_apu_falling_edge(clocks.envelope);
         }
-        if clocks.envelope {
-            self.channels.clock_envelope_all();
+        if speed_mode == CgbSpeedMode::Double
+            && !self.double_speed_frame_edge_late
+            && late_volume_steps_in_double_speed(self.revision)
+        {
+            self.late_volume_step_countdown = LATE_VOLUME_STEP_T_CYCLES;
+        } else {
+            self.step_envelope_volumes();
         }
 
         self.preview_output_path();
+    }
+
+    fn step_envelope_volumes(&mut self) {
+        for envelope in self.channels.envelopes_mut() {
+            envelope.drop_volume_clock();
+        }
+    }
+
+    fn advance_envelope_reload(&mut self) {
+        if !self.master.powered {
+            return;
+        }
+
+        for envelope in self.channels.envelopes_mut() {
+            envelope.on_div_apu_rising_edge();
+        }
     }
 }
 

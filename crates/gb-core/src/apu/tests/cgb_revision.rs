@@ -114,7 +114,7 @@ fn early_cgb_live_envelope_writes_pass_through_ff() {
     let expected = |steps: &[(u8, u8)]| {
         let mut volume = 8;
         for &(old, new) in steps {
-            apply_cgb_zombie_mode_write(&mut volume, new, old, false);
+            crate::apu::envelope::apply_cgb_zombie_mode_write(&mut volume, new, old, false);
         }
         volume
     };

@@ -5,6 +5,7 @@ use crate::speed::CgbSpeedMode;
 
 mod cgb_revision;
 mod cgb_sweep;
+mod envelope;
 mod frame;
 mod noise;
 mod output;
@@ -30,6 +31,18 @@ fn tick_apu_with_edges(apu: &mut Apu, t_cycle: u64, edges: &[DerivedEdge]) {
         context.push_derived_edge(edge);
     }
     apu.tick_t_cycle(&context);
+}
+
+/// The three `DIV-APU` edges that count an envelope step, reload the counter, and move the volume.
+fn run_envelope_step(apu: &mut Apu) {
+    apu.frame_sequencer.apply_startup_phase(6);
+    for edge in [
+        DerivedEdge::ApuFrameSequencerEdge,
+        DerivedEdge::ApuEnvelopeReloadEdge,
+        DerivedEdge::ApuFrameSequencerEdge,
+    ] {
+        tick_apu_with_edges(apu, 0, &[edge]);
+    }
 }
 
 fn tick_apu_for_speed(apu: &mut Apu, t_cycle: u64, speed_mode: CgbSpeedMode) {

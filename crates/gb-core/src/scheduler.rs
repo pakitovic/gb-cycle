@@ -112,7 +112,10 @@ pub enum ExternalEvent {
 pub enum DerivedEdge {
     DividerTick,
     TimerInputFallingEdge,
+    /// The `DIV-APU` signal falls.
     ApuFrameSequencerEdge,
+    /// The `DIV-APU` signal rises.
+    ApuEnvelopeReloadEdge,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

@@ -116,7 +116,7 @@ fn channel_4_trigger_reloads_envelope_lfsr_and_noise_timer() {
 
     assert!(apu.channels.channel_4.runtime.active);
     assert_eq!(apu.channels.channel_4.envelope.current_volume, 0x0F);
-    assert_eq!(apu.channels.channel_4.envelope.timer, 2);
+    assert_eq!(apu.channels.channel_4.envelope.counter, 2);
     assert_eq!(
         apu.channels.channel_4.noise.lfsr_state,
         NOISE_LFSR_INITIAL_STATE
@@ -132,7 +132,7 @@ fn channel_4_trigger_reloads_state_but_does_not_activate_while_the_dac_is_off() 
     apu.write_register(0xFF21, 0x00);
     apu.write_register(0xFF22, 0x15);
     apu.channels.channel_4.noise.period_timer = 77;
-    apu.channels.channel_4.envelope.timer = 4;
+    apu.channels.channel_4.envelope.counter = 4;
     apu.channels.channel_4.envelope.current_volume = 6;
     apu.channels.channel_4.noise.lfsr_state = 0x0123;
 
@@ -140,10 +140,7 @@ fn channel_4_trigger_reloads_state_but_does_not_activate_while_the_dac_is_off() 
 
     assert!(!apu.channels.channel_4.runtime.active);
     assert_eq!(apu.channels.channel_4.noise.period_timer, 160);
-    assert_eq!(
-        apu.channels.channel_4.envelope.timer,
-        envelope_timer_reload(0)
-    );
+    assert_eq!(apu.channels.channel_4.envelope.counter, 0);
     assert_eq!(apu.channels.channel_4.envelope.current_volume, 0);
     assert_eq!(
         apu.channels.channel_4.noise.lfsr_state,
@@ -773,44 +770,46 @@ fn channel_4_envelope_reaching_zero_does_not_disable_the_channel() {
     apu.write_register(0xFF21, 0x12);
     apu.write_register(0xFF22, 0x00);
     apu.write_register(0xFF23, 0x80);
-    apu.channels.channel_4.envelope.timer = 1;
+    apu.channels.channel_4.envelope.counter = 1;
 
     assert!(apu.channels.channel_4.runtime.active);
     assert_eq!(apu.channels.channel_4.envelope.current_volume, 1);
-    assert!(apu.channels.channel_4.envelope.automatic_updates_enabled);
+    assert!(!apu.channels.channel_4.envelope.clock.locked);
 
-    apu.channels.channel_4.clock_envelope();
-
-    assert_eq!(apu.channels.channel_4.envelope.current_volume, 0);
-    assert_eq!(apu.channels.channel_4.envelope.timer, 2);
-    assert!(apu.channels.channel_4.runtime.active);
-    assert!(apu.channels.channel_4.envelope.automatic_updates_enabled);
-
-    apu.channels.channel_4.clock_envelope();
+    run_envelope_step(&mut apu);
 
     assert_eq!(apu.channels.channel_4.envelope.current_volume, 0);
-    assert_eq!(apu.channels.channel_4.envelope.timer, 1);
+    assert_eq!(apu.channels.channel_4.envelope.counter, 2);
     assert!(apu.channels.channel_4.runtime.active);
-    assert!(apu.channels.channel_4.envelope.automatic_updates_enabled);
+    assert!(!apu.channels.channel_4.envelope.clock.locked);
 
-    apu.channels.channel_4.clock_envelope();
+    run_envelope_step(&mut apu);
 
     assert_eq!(apu.channels.channel_4.envelope.current_volume, 0);
-    assert_eq!(apu.channels.channel_4.envelope.timer, 2);
+    assert_eq!(apu.channels.channel_4.envelope.counter, 1);
     assert!(apu.channels.channel_4.runtime.active);
-    assert!(!apu.channels.channel_4.envelope.automatic_updates_enabled);
+    assert!(!apu.channels.channel_4.envelope.clock.locked);
 
-    apu.channels.channel_4.clock_envelope();
+    run_envelope_step(&mut apu);
 
     assert_eq!(apu.channels.channel_4.envelope.current_volume, 0);
-    assert_eq!(apu.channels.channel_4.envelope.timer, 2);
+    assert_eq!(apu.channels.channel_4.envelope.counter, 2);
+    assert!(apu.channels.channel_4.runtime.active);
+    assert!(apu.channels.channel_4.envelope.clock.locked);
+
+    run_envelope_step(&mut apu);
+
+    assert_eq!(apu.channels.channel_4.envelope.current_volume, 0);
+    assert_eq!(apu.channels.channel_4.envelope.counter, 1);
     assert!(apu.channels.channel_4.runtime.active);
 
+    // An aligned hidden counter makes the DMG trigger immediate.
+    apu.channels.channel_4.nr43_live_write.alignment = 0;
     apu.write_register(0xFF23, 0x80);
 
-    assert!(apu.channels.channel_4.envelope.automatic_updates_enabled);
+    assert!(!apu.channels.channel_4.envelope.clock.locked);
     assert_eq!(apu.channels.channel_4.envelope.current_volume, 1);
-    assert_eq!(apu.channels.channel_4.envelope.timer, 2);
+    assert_eq!(apu.channels.channel_4.envelope.counter, 2);
 }
 
 #[test]
@@ -821,12 +820,12 @@ fn channel_4_envelope_clock_advances_while_the_channel_is_inactive() {
     apu.write_register(0xFF23, 0x80);
 
     apu.channels.channel_4.runtime.active = false;
-    apu.channels.channel_4.envelope.timer = 1;
+    apu.channels.channel_4.envelope.counter = 1;
     apu.channels.channel_4.envelope.current_volume = 1;
 
-    apu.channels.channel_4.clock_envelope();
+    run_envelope_step(&mut apu);
 
-    assert_eq!(apu.channels.channel_4.envelope.timer, 1);
+    assert_eq!(apu.channels.channel_4.envelope.counter, 1);
     assert_eq!(apu.channels.channel_4.envelope.current_volume, 0);
     assert!(!apu.channels.channel_4.runtime.active);
     assert_eq!(apu.channels.channel_4.current_digital_output(), 0);
@@ -884,7 +883,7 @@ fn dmg_live_nr42_write_needs_a_retrigger_only_for_the_noise_initial_volume() {
     apu.write_register(0xFF26, 0x80);
     apu.write_register(0xFF21, 0x52);
     apu.write_register(0xFF23, 0x80);
-    apu.channels.channel_4.envelope.timer = 1;
+    apu.channels.channel_4.envelope.counter = 1;
 
     assert_eq!(apu.channels.channel_4.envelope.current_volume, 5);
 
@@ -892,15 +891,17 @@ fn dmg_live_nr42_write_needs_a_retrigger_only_for_the_noise_initial_volume() {
 
     assert_eq!(apu.channels.channel_4.envelope.current_volume, 5);
 
-    apu.channels.channel_4.clock_envelope();
+    run_envelope_step(&mut apu);
 
     assert_eq!(apu.channels.channel_4.envelope.current_volume, 6);
-    assert_eq!(apu.channels.channel_4.envelope.timer, 1);
+    assert_eq!(apu.channels.channel_4.envelope.counter, 1);
 
+    // An aligned hidden counter makes the DMG trigger immediate.
+    apu.channels.channel_4.nr43_live_write.alignment = 0;
     apu.write_register(0xFF23, 0x80);
 
     assert_eq!(apu.channels.channel_4.envelope.current_volume, 7);
-    assert_eq!(apu.channels.channel_4.envelope.timer, 1);
+    assert_eq!(apu.channels.channel_4.envelope.counter, 1);
 }
 
 #[test]

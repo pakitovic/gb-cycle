@@ -2,14 +2,15 @@ use crate::model::{ConsoleModel, HardwareRevision};
 use crate::speed::CgbSpeedMode;
 
 use super::super::common::{
-    ChannelRuntimeState, DAC_ENABLE_REGISTER_MASK, EnvelopeState, ExtraLengthClockingContext,
-    LENGTH_ENABLE_BIT, NOISE_CLOCK_SHIFT_MASK, NOISE_CLOCK_SHIFT_SHIFT, NOISE_COUNTER_MASK,
-    NOISE_DIVIDER_CODE_MASK, NOISE_LFSR_INITIAL_STATE, NOISE_LFSR_OUTPUT_BIT,
-    NOISE_SHORT_WIDTH_BIT, NR41_WRITE_ONLY_READ_VALUE, NR44_FORCED_HIGH_MASK, NR44_READ_MASK,
-    NR44_WRITABLE_MASK, PULSE_LENGTH_COUNTER_RELOAD, apply_extra_length_clocking_u8,
-    begin_nrx4_write, clock_length_counter_u8, noise_clocking_suppressed, noise_counter_bit,
+    ChannelRuntimeState, DAC_ENABLE_REGISTER_MASK, ExtraLengthClockingContext, LENGTH_ENABLE_BIT,
+    NOISE_CLOCK_SHIFT_MASK, NOISE_CLOCK_SHIFT_SHIFT, NOISE_COUNTER_MASK, NOISE_DIVIDER_CODE_MASK,
+    NOISE_LFSR_INITIAL_STATE, NOISE_LFSR_OUTPUT_BIT, NOISE_SHORT_WIDTH_BIT,
+    NR41_WRITE_ONLY_READ_VALUE, NR44_FORCED_HIGH_MASK, NR44_READ_MASK, NR44_WRITABLE_MASK,
+    PULSE_LENGTH_COUNTER_RELOAD, apply_extra_length_clocking_u8, begin_nrx4_write,
+    clock_length_counter_u8, noise_clocking_suppressed, noise_counter_bit,
     noise_counter_timer_reload, noise_timer_reload, pulse_length_counter_from_load,
 };
+use super::super::envelope::EnvelopeState;
 use super::super::frame_sequencer::FrameSequencerPhase;
 use super::super::registers::Channel4Register;
 use super::super::{ApuCh4DebugSnapshot, ApuCh4Nr43LiveWriteTrace};
@@ -65,7 +66,6 @@ pub(in crate::apu) struct Channel4State {
     nr43: u8,
     nr44: u8,
     dmg_delayed_start: u8,
-    pending_trigger_envelope_reload: bool,
     pub(in crate::apu) runtime: ChannelRuntimeState,
     pub(in crate::apu) length_counter: u8,
     length_enabled: bool,
@@ -203,11 +203,11 @@ impl Channel4State {
                 write_plan.observe_trigger_reloaded_zero_length(trigger_reloaded_zero_length);
                 write_plan.observe_length_enabled_after_trigger(self.length_enabled);
                 self.dmg_delayed_start = 6;
-                self.pending_trigger_envelope_reload = write_plan.context.next_step_clocks_envelope;
             } else {
-                write_plan.observe_trigger_reloaded_zero_length(
-                    self.trigger(trigger_timing, write_plan.context.next_step_clocks_envelope),
-                );
+                write_plan.observe_trigger_reloaded_zero_length(self.trigger(
+                    trigger_timing,
+                    write_plan.context.trigger_misses_envelope_count,
+                ));
                 write_plan.observe_length_enabled_after_trigger(self.length_enabled);
             }
         }
@@ -235,12 +235,11 @@ impl Channel4State {
         self.nr43 = nr43;
         self.nr44 = nr44 & NR44_WRITABLE_MASK;
         self.dmg_delayed_start = 0;
-        self.pending_trigger_envelope_reload = false;
         self.length_counter = pulse_length_counter_from_load(self.nr41);
         self.length_enabled = self.nr44 & LENGTH_ENABLE_BIT != 0;
         self.apply_envelope_write(self.nr42);
         self.decode_nr43(self.nr43);
-        self.envelope.reload(false);
+        self.envelope.trigger(false);
         self.nr43_live_write.alignment = 0;
         self.nr43_live_write.alignment_subphase = false;
         self.nr43_live_write.counter_timer = 0;
@@ -264,7 +263,6 @@ impl Channel4State {
         self.nr43 = 0;
         self.nr44 = 0;
         self.dmg_delayed_start = 0;
-        self.pending_trigger_envelope_reload = false;
         self.length_counter = 0;
         self.length_enabled = false;
         self.envelope = EnvelopeState::default();
@@ -304,7 +302,6 @@ impl Channel4State {
         self.nr43_live_write.alignment = 0;
         self.nr43_live_write.alignment_subphase = false;
         self.dmg_delayed_start = 0;
-        self.pending_trigger_envelope_reload = false;
     }
 
     fn derived_dac_enabled(&self) -> bool {
@@ -362,7 +359,7 @@ impl Channel4State {
         );
     }
 
-    fn trigger(&mut self, timing: Channel4TriggerTiming, next_step_clocks_envelope: bool) -> bool {
+    fn trigger(&mut self, timing: Channel4TriggerTiming, misses_envelope_count: bool) -> bool {
         let reloaded_zero_length = self.length_counter == 0;
         if self.length_counter == 0 {
             self.length_counter = PULSE_LENGTH_COUNTER_RELOAD;
@@ -372,7 +369,7 @@ impl Channel4State {
         self.apply_envelope_write(self.nr42);
         self.prepare_hidden_counter_start(timing);
         self.noise.period_timer = self.noise_timer_reload();
-        self.envelope.reload(next_step_clocks_envelope);
+        self.envelope.trigger(misses_envelope_count);
         self.runtime.trigger();
         reloaded_zero_length
     }
@@ -392,9 +389,7 @@ impl Channel4State {
         }
 
         if start_after_tick {
-            let next_step_clocks_envelope = self.pending_trigger_envelope_reload;
-            self.pending_trigger_envelope_reload = false;
-            self.trigger(Channel4TriggerTiming::Standard, next_step_clocks_envelope);
+            self.trigger(Channel4TriggerTiming::Standard, false);
         }
 
         if noise_clocking_suppressed(self.noise.clock_shift) {
@@ -593,12 +588,8 @@ impl Channel4State {
         );
     }
 
-    pub(in crate::apu) fn clock_envelope(&mut self) {
-        self.envelope.clock();
-    }
-
-    pub(in crate::apu) fn clock_cgb_live_write_pending_even_envelope_tick(&mut self) {
-        self.envelope.clock_cgb_live_write_pending_even_tick();
+    pub(in crate::apu) fn envelope_mut(&mut self) -> &mut EnvelopeState {
+        &mut self.envelope
     }
 
     pub(in crate::apu) fn current_digital_output(&self) -> u8 {
