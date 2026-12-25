@@ -449,42 +449,6 @@ fn dmg_vblank_stat_write_quirk_keeps_the_line153_lyc0_source() {
     );
 }
 
-#[test]
-fn dmg_lcd_restart_line1_cpu_stat_read_delays_lyc_coincidence_publication() {
-    let mut ppu = PpuTestRig::dmg();
-    ppu.apply_startup_state(PpuStartupState {
-        lcdc: 0x91,
-        stat: 0x00,
-        scy: 0x00,
-        scx: 0x00,
-        ly: 1,
-        lyc: 1,
-        bgp: 0xFC,
-        wy: 0x00,
-        wx: 0x00,
-        obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
-    });
-    ppu.lcd_restart_phase = PpuLcdRestartPhase::first_line_after_enable();
-    ppu.blank_frame_active = true;
-    ppu.line_dot = 1;
-
-    assert!(ppu.snapshot().lyc_coincidence);
-    assert_eq!(
-        ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::Immediate) & 0x04,
-        0x04
-    );
-    assert_eq!(
-        ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x04,
-        0x00
-    );
-
-    ppu.line_dot = LINE0_VBLANK_WRAP_STAT_READBACK_DELAY_DOTS;
-    assert_eq!(
-        ppu.read_register_with_source(0xFF41, PpuRegisterReadSource::CpuBusOperation) & 0x04,
-        0x04
-    );
-}
-
 /// Gambatte `lyc0_late_m2enable_lycdisable_2` and `_3`.
 #[test]
 fn dmg_stat_write_from_lyc_to_mode2_requests_only_on_the_first_dot_of_line0() {

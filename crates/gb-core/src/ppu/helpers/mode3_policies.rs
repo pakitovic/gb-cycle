@@ -166,7 +166,6 @@ pub(in crate::ppu) struct PpuMode3LineTimingContext {
     pub(in crate::ppu) obj_fetch_active: bool,
     pub(in crate::ppu) pending_obj_hit_owns_current_transfer_x: bool,
     pub(in crate::ppu) live_transfer_still_owned_by_mode3: bool,
-    pub(in crate::ppu) saturated_placeholder_tail_still_owned_by_mode3: bool,
 }
 
 impl PpuMode3LineTimingPolicy {
@@ -196,8 +195,7 @@ impl PpuMode3LineTimingPolicy {
         if self.mode3_started
             && (context.obj_fetch_active
                 || context.pending_obj_hit_owns_current_transfer_x
-                || context.live_transfer_still_owned_by_mode3
-                || context.saturated_placeholder_tail_still_owned_by_mode3)
+                || context.live_transfer_still_owned_by_mode3)
         {
             mode0_start_dot = mode0_start_dot.max(context.line_dot.saturating_add(1));
         }

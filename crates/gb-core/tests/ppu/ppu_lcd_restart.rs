@@ -615,3 +615,44 @@ fn lcd_off_releases_ppu_mode_restrictions_without_overriding_dma_hram_only_block
     assert_eq!(machine.read_bus(0xFE00), 0xFF);
     assert_eq!(machine.read_bus(0xFF80), initial_hram);
 }
+
+/// Returns the M-cycle, counted from a fixed point of line `143`, at which the CPU leaves for an interrupt handler, or `0xFF` if the handler is not the one at `handler`.
+fn run_line144_dispatch_counter(interrupt_enable: u8, handler: usize) -> u8 {
+    let mut program = vec![0x00, 0xC3, 0x50, 0x01]; // nop; jp $0150
+    program.resize(0x50, 0x00);
+    program.extend_from_slice(&[0xF3, 0xAF]); // di; xor a
+    program.extend_from_slice(&[0xE0, 0x40]); // ldh ($40),a ; LCDC = off
+    program.extend_from_slice(&[0x3E, 0x20, 0xE0, 0x41]); // STAT Mode 2 source
+    program.extend_from_slice(&[0x3E, interrupt_enable, 0xE0, 0xFF]); // IE
+    program.extend_from_slice(&[0x3E, 0x91, 0xE0, 0x40]); // LCDC = on
+    program.extend_from_slice(&[0xF0, 0x44, 0xFE, 143, 0x20, 0xFA]); // wait for line 143
+    program.extend(std::iter::repeat_n(0x00, 60));
+    program.extend_from_slice(&[0xAF, 0x47, 0xE0, 0x0F, 0xFB]); // b = 0; IF = 0; ei
+    program.extend(std::iter::repeat_n(0x04, 100)); // inc b
+    program.push(0x76); // halt
+
+    let expected = [0xAF, 0xE0, 0xFF, 0xE0, 0x0F, 0x76]; // clear IE/IF; halt
+    let unexpected = [0x06, 0xFF, 0xAF, 0xE0, 0xFF, 0xE0, 0x0F, 0x76]; // ld b,$FF; clear IE/IF; halt
+    let other = if handler == 0x40 { 0x48 } else { 0x40 };
+    let mut machine = Machine::new(
+        MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
+    );
+    machine
+        .load_cartridge(build_nom_bc_test_rom(
+            &program,
+            0x00,
+            &[(handler, &expected), (other, &unexpected)],
+        ))
+        .expect("probe ROM should load");
+    run_until_halted(&mut machine, 1_000_000)
+}
+
+#[test]
+fn dmg_line144_mode2_stat_starts_the_dispatch_that_vblank_wins() {
+    let stat_only = run_line144_dispatch_counter(0x02, 0x48);
+    let vblank_only = run_line144_dispatch_counter(0x01, 0x40);
+    let both = run_line144_dispatch_counter(0x03, 0x40);
+
+    assert_eq!(stat_only + 1, vblank_only);
+    assert_eq!(both, stat_only);
+}

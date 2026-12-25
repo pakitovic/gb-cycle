@@ -1851,7 +1851,6 @@ pub(super) struct BgPushState {
     pub(super) pending: bool,
     pub(super) disposition: BgPushDisposition,
     pub(super) entry_delay_remaining: u8,
-    pub(super) terminal_placeholder_tail_extra_hold_remaining: u8,
     pub(super) just_activated_window_tile: bool,
     pub(super) leading_pixel_skip: u8,
     pub(super) next_fetch_pixel: u16,
@@ -1866,7 +1865,6 @@ impl BgPushState {
     pub(super) fn queue_from_fetcher(&mut self, fetcher: BgFetcherState) {
         self.pending = true;
         self.disposition = BgPushDisposition::Ready;
-        self.terminal_placeholder_tail_extra_hold_remaining = 0;
         self.just_activated_window_tile = fetcher.first_window_tile_after_activation;
         self.leading_pixel_skip = if self.just_activated_window_tile {
             fetcher.first_window_tile_leading_pixel_skip
@@ -1885,7 +1883,6 @@ impl BgPushState {
     pub(super) fn queue_startup_alignment_seed_from_fetcher(&mut self, fetcher: BgFetcherState) {
         self.pending = true;
         self.disposition = BgPushDisposition::Ready;
-        self.terminal_placeholder_tail_extra_hold_remaining = 0;
         self.just_activated_window_tile = fetcher.first_window_tile_after_activation;
         self.leading_pixel_skip = if self.just_activated_window_tile {
             fetcher.first_window_tile_leading_pixel_skip

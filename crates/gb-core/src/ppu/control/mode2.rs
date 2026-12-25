@@ -83,7 +83,6 @@ impl Ppu {
         }
 
         let line_timing_policy = self.mode3_line_timing_policy();
-        let selected_sprite_count = self.runtime.mode2_scan_state.selected_sprite_count();
         let base_mode0_start_dot = self.runtime.bg_pipeline_state.mode0_start_dot;
         if self.line_dot.saturating_add(1) < base_mode0_start_dot {
             return base_mode0_start_dot;
@@ -105,57 +104,16 @@ impl Ppu {
             } else {
                 self.current_transfer().is_some()
             };
-        let saturated_placeholder_tail_still_owned_by_mode3 = if obj_fetch_active
-            || pending_obj_hit_owns_current_transfer_x
-            || live_transfer_still_owned_by_mode3
-        {
-            false
-        } else {
-            self.saturated_placeholder_backed_terminal_bg_tail_still_owned_by_mode3()
-        };
-        let _ = selected_sprite_count;
         line_timing_policy.current_mode0_start_dot(PpuMode3LineTimingContext {
             line_dot: self.line_dot,
             obj_fetch_active,
             pending_obj_hit_owns_current_transfer_x,
             live_transfer_still_owned_by_mode3,
-            saturated_placeholder_tail_still_owned_by_mode3,
         })
     }
 
     pub(in crate::ppu) fn baseline_mode0_start_dot(&self) -> u16 {
         self.mode3_line_timing_policy().baseline_mode0_start_dot()
-    }
-
-    pub(in crate::ppu) fn saturated_placeholder_backed_terminal_bg_tail_still_owned_by_mode3(
-        &self,
-    ) -> bool {
-        let terminal_bg_tail_has_unfinished_fetch_work =
-            matches!(
-                self.runtime.bg_pipeline_state.fetcher.stage,
-                PpuBgFetcherStage::TileDataLow | PpuBgFetcherStage::TileDataHigh
-            ) || (self.runtime.bg_pipeline_state.push.pending
-                && (self.runtime.bg_pipeline_state.push.entry_delay_remaining > 0
-                    || self
-                        .runtime
-                        .bg_pipeline_state
-                        .push
-                        .terminal_placeholder_tail_extra_hold_remaining
-                        > 0));
-        self.runtime.bg_pipeline_state.mode3_started
-            && self.runtime.bg_pipeline_state.visible_pixels_output as usize >= SCREEN_WIDTH
-            && self.runtime.bg_pipeline_state.current_transfer_x >= 168
-            && usize::from(self.runtime.mode2_scan_state.selected_sprite_count())
-                == MAX_SELECTED_SPRITES_PER_LINE
-            && self.runtime.bg_pipeline_state.startup_fifo_placeholders > 0
-            && self.runtime.obj_pipeline_state.fetch.stage == PpuObjFetcherStage::Idle
-            && self.runtime.obj_pipeline_state.pending_match_x.is_none()
-            && self
-                .runtime
-                .obj_pipeline_state
-                .pending_sprite_slots
-                .is_empty()
-            && terminal_bg_tail_has_unfinished_fetch_work
     }
 
     pub(crate) fn current_mode2_oam_row(&self) -> Option<u8> {
