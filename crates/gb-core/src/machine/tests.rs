@@ -662,42 +662,65 @@ fn cgb_speed_switch_with_a_pending_interrupt_takes_one_byte_and_does_not_pause()
     );
 }
 
+fn machine_in_stop(model: ConsoleModel) -> Machine {
+    let mut machine =
+        Machine::new(MachineConfig::new(model).with_startup_mode(StartupMode::SkipBoot));
+    machine
+        .load_cartridge(build_test_rom(&[
+            0x10, 0x00, // STOP + padding byte
+            0x18, 0xFE, // JR $0102 if STOP wakes unexpectedly
+        ]))
+        .expect("NoMBC STOP test ROM should load");
+    step_until_cpu_state(&mut machine, 128, "STOP state", |state| {
+        matches!(
+            state,
+            CpuExecutionState::Stopped | CpuExecutionState::ZombieStopped
+        )
+    });
+    machine
+}
+
 #[test]
-fn stop_forces_model_specific_visible_framebuffer_shade() {
-    for (model, expected_stop_shade) in [
-        (ConsoleModel::GameBoy, 0_u8),
-        (ConsoleModel::GameBoyColor, 3_u8),
-    ] {
-        let mut machine =
-            Machine::new(MachineConfig::new(model).with_startup_mode(StartupMode::SkipBoot));
-        machine
-            .load_cartridge(build_test_rom(&[
-                0x10, 0x00, // STOP + padding byte
-                0x18, 0xFE, // JR $0102 if STOP wakes unexpectedly
-            ]))
-            .expect("NoMBC STOP test ROM should load");
+fn stop_blanks_the_dmg_screen_and_freezes_its_ppu() {
+    let mut machine = machine_in_stop(ConsoleModel::GameBoy);
+    let stopped = machine.ppu().snapshot();
+    assert_eq!(stopped.visible_output, PpuVisibleOutputState::ForcedBlank);
+    assert!(machine.ppu().framebuffer().iter().all(|&shade| shade == 0));
 
-        step_until_cpu_state(&mut machine, 128, "STOP state", |state| {
-            matches!(
-                state,
-                CpuExecutionState::Stopped | CpuExecutionState::ZombieStopped
-            )
-        });
-
-        assert_eq!(
-            machine.ppu().snapshot().visible_output,
-            PpuVisibleOutputState::ForcedBlank,
-            "{model:?} STOP should force visible output off the normal pixel pipeline"
-        );
-        assert!(
-            machine
-                .ppu()
-                .framebuffer()
-                .iter()
-                .all(|&shade| shade == expected_stop_shade),
-            "{model:?} STOP framebuffer should be filled with panel shade {expected_stop_shade}"
-        );
+    for _ in 0..1_000 {
+        machine.step_t_cycle();
     }
+
+    let later = machine.ppu().snapshot();
+    assert_eq!((later.ly, later.line_dot), (stopped.ly, stopped.line_dot));
+}
+
+#[test]
+fn stop_keeps_the_cgb_ppu_running_and_drawing_black() {
+    const FRAME_T_CYCLES: u32 = 70_224;
+
+    let mut machine = machine_in_stop(ConsoleModel::GameBoyColor);
+    let stopped = machine.ppu().snapshot();
+    assert_ne!(stopped.mode, PpuAccessMode::Drawing);
+    assert_eq!(stopped.visible_output, PpuVisibleOutputState::Driving);
+
+    for _ in 0..456 {
+        machine.step_t_cycle();
+    }
+    let next_line = machine.ppu().snapshot();
+    assert_eq!(next_line.ly, stopped.ly + 1);
+    assert_eq!(next_line.line_dot, stopped.line_dot);
+
+    for _ in 456..FRAME_T_CYCLES {
+        machine.step_t_cycle();
+    }
+    assert!(machine.ppu().framebuffer().iter().all(|&shade| shade == 3));
+    assert_eq!(
+        machine.timer().system_counter(),
+        0,
+        "the divider stays held"
+    );
+    assert_eq!(machine.cpu().execution_state(), CpuExecutionState::Stopped);
 }
 
 #[test]

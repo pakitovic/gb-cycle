@@ -137,8 +137,9 @@ fn cgb_system_stop_in_mode3_preserves_visible_framebuffer() {
 }
 
 #[test]
-fn cgb_system_stop_outside_mode3_forces_black_framebuffer() {
-    let mut ppu = cgb_lcd_rig(0x91, 0x81, 0x90, 0x00, 0xFC);
+fn cgb_system_stop_outside_mode3_draws_black_rows_until_the_cpu_wakes() {
+    // LCDC.0 is clear, so the rows that the PPU can color are white.
+    let mut ppu = cgb_lcd_rig(0x90, 0x81, 0x90, 0x00, 0xFC);
     assert_eq!(ppu.snapshot().mode, PpuAccessMode::VBlank);
 
     ppu.framebuffer.fill(1);
@@ -146,9 +147,31 @@ fn cgb_system_stop_outside_mode3_forces_black_framebuffer() {
 
     assert_eq!(
         ppu.snapshot().visible_output,
-        PpuVisibleOutputState::ForcedBlank
+        PpuVisibleOutputState::Driving
     );
-    assert!(ppu.framebuffer.iter().all(|&shade| shade == 3));
+    assert!(
+        ppu.framebuffer.iter().all(|&shade| shade == 1),
+        "the panel keeps its rows until the PPU sends new ones"
+    );
+
+    // The rest of VBlank and the first eight rows.
+    ppu.tick_n((10 + 8) * 456);
+    let (black_rows, old_rows) = ppu.framebuffer.split_at(8 * SCREEN_WIDTH);
+    assert!(black_rows.iter().all(|&shade| shade == 3));
+    assert!(old_rows.iter().all(|&shade| shade == 1));
+    assert!(
+        ppu.framebuffer_rgb555[..8 * SCREEN_WIDTH]
+            .iter()
+            .all(|&color| color == 0x0000)
+    );
+
+    ppu.set_system_stop_active(false);
+    ppu.tick_n(456);
+    assert!(
+        ppu.framebuffer[8 * SCREEN_WIDTH..9 * SCREEN_WIDTH]
+            .iter()
+            .all(|&shade| shade != 3)
+    );
 }
 
 #[test]

@@ -818,7 +818,8 @@ fn step_until_next_frame(
             ) && matches!(
                 current_cpu_execution_state,
                 CpuExecutionState::Stopped | CpuExecutionState::ZombieStopped
-            );
+            ) && context.machine.ppu().snapshot().visible_output
+                == PpuVisibleOutputState::ForcedBlank;
             if tcycle_host_services.record_rewind {
                 record_desktop_rewind_point_active(context.machine, context.runtime);
             }

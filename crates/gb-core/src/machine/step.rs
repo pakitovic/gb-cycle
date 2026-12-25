@@ -592,6 +592,13 @@ impl MachinePhaseRunner<'_> {
                     self.commit_dma_writes(&dma_step);
                 });
             }
+        } else if self.config.console_model.is_cgb_family()
+            && self
+                .speed
+                .current_speed()
+                .lcd_tick_due_at_scheduler_t_cycle(context.t_cycle().get())
+        {
+            self.tick_ppu_while_stopped(context, observer);
         }
 
         tracer.emit_with(TraceSubsystem::Dma, TraceLevel::Trace, || {
@@ -606,6 +613,29 @@ impl MachinePhaseRunner<'_> {
         tracer.emit_with(TraceSubsystem::Serial, TraceLevel::Trace, || {
             self.serial.scheduler_trace_message(context)
         });
+    }
+
+    /// Advances the CGB PPU while `STOP` halts every other clock. An OAM DMA caught halfway keeps its bus and its OAM word.
+    #[inline(never)]
+    fn tick_ppu_while_stopped<O>(&mut self, context: &mut CycleContext, observer: &mut O)
+    where
+        O: MachineStepObserver,
+    {
+        let dma_oam_active =
+            self.dma.oam_bus_state().active_region() == Some(DmaMemoryRegionImpact::Oam);
+        let dma_oam_conflict = if dma_oam_active {
+            self.last_dma_oam_conflict()
+        } else {
+            None
+        };
+        self.tick_ppu_video_domain(
+            context,
+            self.dma.bus_state(),
+            dma_oam_active,
+            dma_oam_conflict,
+            observer,
+        );
+        self.ppu.finish_vram_bus_dot();
     }
 
     /// Advances both DMA units and reads the bytes that they move on this T-cycle.
@@ -1323,7 +1353,7 @@ impl MachinePhaseRunner<'_> {
         states
     }
 
-    /// `STOP` halts every clock, but the pause of a speed switch only halts the CPU.
+    /// `STOP` halts every clock except the one of the CGB PPU, but the pause of a speed switch only halts the CPU.
     fn clocks_stopped(&self) -> bool {
         matches!(
             self.cpu.execution_state(),
