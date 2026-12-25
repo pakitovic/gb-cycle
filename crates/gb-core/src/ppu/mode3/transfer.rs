@@ -107,6 +107,7 @@ impl Ppu {
         let bg_pixel = self
             .pop_visible_bg_fifo_pixel(vram)
             .expect("visible transfer plans must carry a BG pixel");
+        let bg_pixel = self.cancelled_window_pixel(bg_pixel, vram);
         let bg_enabled = self.pixel_transfer_bg_enabled();
         let visible_x = self.runtime.bg_pipeline_state.visible_pixels_output;
         let effective_bg_priority_pixel = if bg_enabled { bg_pixel.color } else { 0 };
@@ -155,9 +156,6 @@ impl Ppu {
         if self.uses_dmg_palette_live_write_model() {
             self.record_visible_pixel_line_dot(visible_x_index);
         }
-        if self.operating_mode.uses_dmg_software_contract() {
-            self.apply_dmg_late_window_enable_override_repaint_up_to(visible_x_index + 1, vram);
-        }
         self.runtime.bg_pipeline_state.current_transfer_x = self
             .runtime
             .bg_pipeline_state
@@ -176,19 +174,6 @@ impl Ppu {
     ) -> Option<BgOutputPixel> {
         let visible_x = self.runtime.bg_pipeline_state.visible_pixels_output as usize;
         let pixel = self.runtime.bg_pipeline_state.pop_visible_fifo_pixel()?;
-        if self
-            .runtime
-            .bg_pipeline_state
-            .dmg_window_restart
-            .previsible_wx_cancel_background_override_onset_x
-            .is_some_and(|onset_x| self.runtime.bg_pipeline_state.visible_pixels_output >= onset_x)
-        {
-            self.runtime.panel.current_scanline_bg_dot_contexts[visible_x] = None;
-            return Some(BgOutputPixel::new(
-                self.dmg_bg_color_for_panel_shade(0),
-                None,
-            ));
-        }
         let Some(cached) = pixel.cached else {
             self.runtime.panel.current_scanline_bg_dot_contexts[visible_x] = None;
             return Some(BgOutputPixel::new(pixel.color, pixel.cgb_bg_attrs()));

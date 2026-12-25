@@ -414,9 +414,54 @@ fn native_cgb_slices_read_attributes_from_the_live_tile_map() {
     assert_eq!(
         output_decoded_slice(&mut ppu, 92, background_slice(0), &vram),
         Some(BgDecodedSlice {
+            tile_index: 1,
             attributes: Some(CgbBgTileAttributes::new(attributes)),
             tile_low: 0x55,
             tile_high: 0xAA,
         })
     );
+}
+
+#[test]
+fn cgb_window_reads_that_start_on_a_wx_match_keep_the_previous_byte() {
+    // Mealybug `m3_wx_4_change`, `m3_wx_5_change` and `m3_wx_6_change` on CGB-D.
+    let vram = [
+        (0x1800, 0x01),
+        (0x10, 0x55),
+        (0x11, 0xAA),
+        (0x20, 0x0F),
+        (0x21, 0x3C),
+    ];
+    for (rematch_dots, expected) in [
+        (None, (0x01, 0x55, 0xAA)),
+        (Some(1), (0x02, 0x0F, 0x3C)),
+        (Some(2), (0x01, 0x55, 0xAA)),
+        (Some(3), (0x01, 0x99, 0xAA)),
+        (Some(4), (0x01, 0x55, 0xAA)),
+        (Some(5), (0x01, 0x55, 0x55)),
+    ] {
+        let mut ppu = native_cgb_timeline_ppu(UNSIGNED_BG_LCDC);
+        let timeline = &mut ppu.bg_pipeline_state.bg_fetch_timeline;
+        timeline.previous_tile = BgFetchLatches {
+            tile_index: 0x02,
+            attributes: None,
+            tile_high: 0x99,
+        };
+        timeline.first_window_slice = Some(BgFirstWindowSlice {
+            fetch_x: 0,
+            fetch_start_dot: 100,
+        });
+        timeline.window_rematch_dots = rematch_dots.map(|dots| 100 + dots).into_iter().collect();
+        // Any register write makes the slice decode from its read dots.
+        write_at(&mut ppu, 90, 0xFF42, 8);
+
+        let decoded = output_decoded_slice(&mut ppu, 107, window_slice(0), &vram)
+            .expect("a line with register writes must decode its slices");
+
+        assert_eq!(
+            (decoded.tile_index, decoded.tile_low, decoded.tile_high),
+            expected,
+            "rematch_dots={rematch_dots:?}"
+        );
+    }
 }

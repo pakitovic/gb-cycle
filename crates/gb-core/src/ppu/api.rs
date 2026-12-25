@@ -233,7 +233,7 @@ impl Ppu {
         };
         let previous_mmio_registers = self.current_mmio_visible_registers();
         self.write_ppu_register(register, value, source);
-        self.route_post_write_mode3_effects(register, value, previous_mmio_registers);
+        self.route_post_write_mode3_effects(register, previous_mmio_registers);
 
         if !self.is_lcd_enabled() {
             self.reload_mode3_register_latches_from_mmio();
@@ -243,10 +243,8 @@ impl Ppu {
     fn route_post_write_mode3_effects(
         &mut self,
         register: PpuRegister,
-        value: u8,
         previous_mmio_registers: PpuVisibleRegisters,
     ) {
-        self.route_live_wx_write(register, value, previous_mmio_registers);
         if register == PpuRegister::Lcdc {
             self.route_window_enable_write(previous_mmio_registers.lcdc);
         }
@@ -258,20 +256,6 @@ impl Ppu {
             self.apply_dmg_lcdc0_live_bg_enable_write(write_context);
             self.apply_dmg_lcdc1_live_obj_enable_write(write_context);
         }
-    }
-
-    fn route_live_wx_write(
-        &mut self,
-        register: PpuRegister,
-        value: u8,
-        previous_mmio_registers: PpuVisibleRegisters,
-    ) {
-        if register != PpuRegister::Wx || self.current_access_mode() != PpuAccessMode::Drawing {
-            return;
-        }
-
-        self.maybe_arm_dmg_previsible_wx_retarget(previous_mmio_registers.wx, value);
-        self.maybe_arm_dmg_live_wx_trigger_glitch(value);
     }
 
     fn read_ppu_register(&self, register: PpuRegister, source: PpuRegisterReadSource) -> u8 {
@@ -857,7 +841,6 @@ impl Ppu {
             obj_fetcher_tile_high_address,
             obj_fetcher_tile_low: self.obj_pipeline_state.fetch.tile_low,
             obj_fetcher_tile_high: self.obj_pipeline_state.fetch.tile_high,
-            obj_mode3_line_start_obj_height: self.obj_pipeline_state.mode3_line_start_obj_height,
             obj_pending_hit_match_x: self.obj_pipeline_state.pending_match_x,
             obj_pending_hit_len: self.obj_pipeline_state.pending_sprite_slots.len(),
             obj_pending_hit_front_sprite_slot: self
@@ -880,31 +863,6 @@ impl Ppu {
             window_wy_latch: self.bg_pipeline_state.window_wy_latch,
             window_started_this_line: self.bg_pipeline_state.window_started_this_line,
             window_line_counter: self.window_state.window_line_counter,
-            dmg_previsible_wx_retarget_trigger_x: self
-                .bg_pipeline_state
-                .dmg_window_restart
-                .previsible_wx_retarget
-                .and_then(|retarget| retarget.trigger_x),
-            dmg_previsible_wx_retarget_window_pixel_offset: self
-                .bg_pipeline_state
-                .dmg_window_restart
-                .previsible_wx_retarget
-                .map(|retarget| retarget.window_pixel_offset),
-            dmg_pending_previsible_wx_carry_next_trigger_x: self
-                .bg_pipeline_state
-                .dmg_window_restart
-                .pending_previsible_wx_carry
-                .map(|carry| carry.next_trigger_x),
-            dmg_pending_previsible_wx_carry_end_trigger_x: self
-                .bg_pipeline_state
-                .dmg_window_restart
-                .pending_previsible_wx_carry
-                .map(|carry| carry.end_trigger_x),
-            dmg_pending_previsible_wx_carry_next_window_pixel_offset: self
-                .bg_pipeline_state
-                .dmg_window_restart
-                .pending_previsible_wx_carry
-                .map(|carry| carry.next_window_pixel_offset),
             current_scanline_mixed_colors: self
                 .current_scanline_mixed_pixels
                 .iter()

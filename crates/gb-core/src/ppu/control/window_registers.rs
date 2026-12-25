@@ -148,6 +148,11 @@ impl Ppu {
         self.register_with_announced_write(PpuRegister::Wx, self.wx, |leads| leads.wx)
     }
 
+    /// `WX` as the VRAM reads of the CGB window fetcher see it on this dot. A write that commits on the same T-cycle already counts.
+    pub(in crate::ppu) fn window_fetcher_wx(&self) -> u8 {
+        self.register_with_announced_write(PpuRegister::Wx, self.wx, |_| 0)
+    }
+
     fn window_frame_latch_wy(&self) -> u8 {
         self.register_with_announced_write(PpuRegister::Wy, self.wy, |leads| leads.wy_frame_latch)
     }

@@ -102,11 +102,9 @@ fn obj_pipeline_state_queues_each_sprite_once_and_resets_its_fetch() {
 
     state.mark_fetched(2);
     assert!(state.has_fetched(2));
-    state.mode3_line_start_obj_height = 16;
     state.late_metadata_word = Some((0x11, 0x20));
     state.reset();
     assert!(!state.has_fetched(2));
     assert_eq!(state.pending_match_x, None);
-    assert_eq!(state.mode3_line_start_obj_height, 8);
     assert_eq!(state.late_metadata_word, None);
 }
