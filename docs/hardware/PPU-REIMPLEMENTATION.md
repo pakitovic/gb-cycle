@@ -23,7 +23,7 @@ This file is not a phase-progress ledger. The Phase `4` PPU work is considered c
 - Keep one internal LCD STAT line and request LCD STAT only on rising edges.
 - Keep published `STAT` / visible access-mode evaluation expressed as ordered named rule families rather than one large inline branch chain.
 - Keep the current split between bus/readback access mode and the DMG-family STAT IRQ mode source; LCD restart and SCX-dependent HBlank tests rely on those seams not being collapsed back into one raw `current_access_mode()` decision.
-- Keep the DMG-family visible-line `FF44` early-read seam explicit at dot `451` for ordinary visible HBlank; dot `450` still reads the current line and VBlank/line-`153` seams keep their own helpers.
+- Keep DMG-family `FF44` tied to the raster line, which advances at dot `0` on visible and VBlank lines; only line `153` keeps its own helper. Do not reintroduce an early-read dot in late HBlank.
 - Keep exact-boundary non-extended Mode `0` `STAT.mode` publication gated by the Mode `0` IRQ enable path; nonzero-`SCX` Mode `2`-only probes may still publish Drawing at the same internal HBlank start dot, while `SCX=0` keeps the Mooneye-compatible exact-boundary HBlank readback.
 - Keep one DMG-family Mode `0` STAT request edge for halted and running CPUs. The difference between them belongs to the CPU sampling point inside the M-cycle, not to PPU-side HALT gates or `SCX` tables.
 - Keep one CGB-family Mode `0` STAT request edge too, on the internal HBlank boundary, plus the delay to `IF` that all CGB VBlank and STAT interrupts share. Do not reintroduce a PPU-side HALT gate: the CGB wake cost belongs to the CPU, which samples at the end of the idle M-cycle.

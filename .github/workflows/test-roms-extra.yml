@@ -21,6 +21,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: age
+          # `test-roms` already has a required check named `ashiepaws`, so this lane needs its own name.
+          - name: ashiepaws-v7
+            report: ashiepaws
+            boot_roms: true
           - name: rtc3test
           # Temporarily disabled while the standalone SameSuite v7 report is imported and baselined.
           # - name: samesuite
@@ -65,7 +70,7 @@ jobs:
       - name: Run ${{ matrix.name }} ROM suite
         run: |
           if [[ "${{ matrix.boot_roms == true }}" == "true" ]]; then
-            cargo rom-suite "${{ matrix.name }}" --boot-rom-dir "$BOOT_ROM_DIR"
+            cargo rom-suite "${{ matrix.report || matrix.name }}" --boot-rom-dir "$BOOT_ROM_DIR"
           else
-            cargo rom-suite "${{ matrix.name }}"
+            cargo rom-suite "${{ matrix.report || matrix.name }}"
           fi
