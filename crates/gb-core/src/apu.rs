@@ -31,7 +31,8 @@ pub use self::output::{
     ApuStereoOutputSnapshot,
 };
 use self::output::{
-    MasterControlState, OutputPathState, nr50_left_volume_factor, nr50_right_volume_factor,
+    MasterControlState, OutputPathState, SettledMix, nr50_left_volume_factor,
+    nr50_right_volume_factor,
 };
 use self::pcm_read_glitch::PcmReadGlitchState;
 pub use self::sample_capture::{ApuSampleCapture, ApuSampleCaptureError};
@@ -278,6 +279,8 @@ pub struct Apu {
     late_volume_step_countdown: u8,
     #[serde(default)]
     pcm_read_glitch: PcmReadGlitchState,
+    #[serde(skip)]
+    settled_mix: SettledMix,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -372,6 +375,7 @@ impl Apu {
             late_frame_edge_rises: false,
             late_volume_step_countdown: 0,
             pcm_read_glitch: PcmReadGlitchState::default(),
+            settled_mix: SettledMix::default(),
         }
     }
 
@@ -417,6 +421,7 @@ impl Apu {
         self.late_frame_edge_rises = state.late_frame_edge_rises;
         self.late_volume_step_countdown = state.late_volume_step_countdown;
         self.pcm_read_glitch = state.pcm_read_glitch;
+        self.settled_mix.clear();
     }
 
     pub fn console_model(&self) -> ConsoleModel {
@@ -715,12 +720,16 @@ impl Apu {
         let output_resolution = self.resolve_output_state();
         self.output_path
             .preview(&self.master, output_resolution.channel_output);
+        self.settled_mix.clear();
     }
 
     fn tick_output_path(&mut self) {
         let output_resolution = self.resolve_output_state();
-        self.output_path
-            .tick(&self.master, output_resolution.channel_output);
+        self.output_path.tick(
+            &self.master,
+            output_resolution.channel_output,
+            &mut self.settled_mix,
+        );
     }
 
     fn apply_div_apu_edge(&mut self, rises: bool, speed_mode: CgbSpeedMode) {
