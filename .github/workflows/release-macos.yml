@@ -41,94 +41,19 @@ jobs:
         with:
           key: macos-min-${{ env.MACOSX_DEPLOYMENT_TARGET }}
 
-      - name: Build desktop release
-        run: ./scripts/build-desktop-pgo.sh --features "${MACOS_DESKTOP_FEATURES}"
-
-      - name: Package macOS app bundle
+      - name: Debug
         run: |
-          set -euo pipefail
-          shopt -s nullglob
-
-          package_name="${MACOS_PACKAGE_NAME}"
-          package_dir="dist/${package_name}"
-          app_root="${package_dir}/GB Cycle.app"
-          macos_dir="${app_root}/Contents/MacOS"
-          resources_dir="${app_root}/Contents/Resources"
-          zip_path="dist/${package_name}.zip"
-
-          rm -rf "${package_dir}" "${zip_path}"
-          mkdir -p "${macos_dir}" "${resources_dir}"
-          cp target/release-max/gb-desktop "${macos_dir}/gb-desktop"
-          cp crates/gb-desktop/macos/Info.plist "${app_root}/Contents/Info.plist"
-          printf 'APPL????' > "${app_root}/Contents/PkgInfo"
-          cp README.md LICENSE-MIT LICENSE-APACHE "${package_dir}/"
-
-          sdl_libs=()
-          sdl_lib_names=()
-          while IFS= read -r sdl_lib; do
-            sdl_name="$(basename "${sdl_lib}")"
-            sdl_seen=false
-            # macOS ships Bash 3.2, where expanding an empty array under `set -u`
-            # aborts with "unbound variable"; the `+` guard keeps it portable.
-            for existing_name in ${sdl_lib_names[@]+"${sdl_lib_names[@]}"}; do
-              if [[ "${existing_name}" == "${sdl_name}" ]]; then
-                sdl_seen=true
-                break
-              fi
-            done
-            if [[ "${sdl_seen}" == false ]]; then
-              sdl_lib_names+=("${sdl_name}")
-              sdl_libs+=("${sdl_lib}")
-            fi
-          done < <(
-            find target/release-max \( -type f -o -type l \) -name 'libSDL3*.dylib' -print |
-              sort -u
-          )
-          if ((${#sdl_libs[@]} > 0)); then
-            for dylib in "${sdl_libs[@]}"; do
-              dylib_name="$(basename "${dylib}")"
-              cp "${dylib}" "${macos_dir}/${dylib_name}"
-              chmod +w "${macos_dir}/${dylib_name}"
-              install_name_tool -id "@executable_path/${dylib_name}" "${macos_dir}/${dylib_name}"
-            done
-
-            bundled_sdl="$(basename "${sdl_libs[0]}")"
-            while IFS= read -r dependency; do
-              case "${dependency}" in
-                *libSDL3*.dylib*)
-                  install_name_tool -change "${dependency}" "@executable_path/${bundled_sdl}" "${macos_dir}/gb-desktop"
-                  ;;
-              esac
-            done < <(otool -L "${macos_dir}/gb-desktop" | tail -n +2 | awk '{print $1}')
-          elif otool -L "${macos_dir}/gb-desktop" | grep -q 'libSDL3'; then
-            otool -L "${macos_dir}/gb-desktop"
-            echo "gb-desktop dynamically links SDL3 but no bundled libSDL3 dylib was emitted" >&2
-            exit 1
-          fi
-
-          for binary in "${macos_dir}"/*; do
-            min_version="$(otool -l "${binary}" | awk '$1 == "minos" { print $2 }')"
-            if [[ "${min_version}" != "${MACOSX_DEPLOYMENT_TARGET}" ]]; then
-              echo "$(basename "${binary}") requires macOS ${min_version:-unknown}, expected ${MACOSX_DEPLOYMENT_TARGET}" >&2
-              exit 1
-            fi
+          set -x
+          clang --version; xcodebuild -version; xcrun llvm-profdata --version
+          S="$(rustc --print sysroot)"; P="$S/lib/rustlib/aarch64-apple-darwin/bin/llvm-profdata"; $P --version
+          ls "$S"/lib/rustlib/*/lib | grep -i profil
+          mkdir /tmp/h; cd /tmp/h; echo 'fn main(){ let v: Vec<String> = std::env::args().collect(); println!("{}", v.len()); }' > h.rs
+          for f in "" "-Clto=fat -Ccodegen-units=1" "-Clto=fat -Ccodegen-units=1 -Cpanic=abort -Cstrip=symbols"; do
+            rm -rf raw; rustc -O $f -Cprofile-generate=/tmp/h/raw --print link-args h.rs; ./h; xxd -l 32 raw/*; $P merge -o o.profdata raw || true
           done
-
-          chmod +x "${macos_dir}/gb-desktop"
-          codesign --force --deep --sign - "${app_root}"
-          "${macos_dir}/gb-desktop" --help
-
-          ditto -c -k --sequesterRsrc --keepParent "${package_dir}" "${zip_path}"
-
-      - name: Upload macOS package artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ env.MACOS_PACKAGE_NAME }}
-          path: dist/${{ env.MACOS_PACKAGE_NAME }}.zip
-
-      - name: Upload macOS package release asset
-        if: startsWith(github.ref, 'refs/tags/') || inputs.tag != ''
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ inputs.tag || github.ref_name }}
-          files: dist/${{ env.MACOS_PACKAGE_NAME }}.zip
+          cd "$GITHUB_WORKSPACE"
+          export RUSTFLAGS="-Cprofile-generate=/tmp/h/raw2 -Clink-arg=-Wl,-t"
+          cargo rustc --profile release-max -p gb-desktop --bin gb-desktop --features "${MACOS_DESKTOP_FEATURES}" -- --print link-args > /tmp/h/link.txt 2>&1 || tail -50 /tmp/h/link.txt
+          grep -o '[^ "]*clang_rt[^ "]*\|[^ "]*profiler[^ "]*' /tmp/h/link.txt | sort | uniq -c
+          grep -v Compiling /tmp/h/link.txt | tail -40 | cut -c1-6000
+          rm -rf /tmp/h/raw2; cargo run --profile release-max -p gb-desktop --features "${MACOS_DESKTOP_FEATURES}" -- --help > /dev/null 2>&1; for x in /tmp/h/raw2/*; do ls -la $x; xxd -l 32 $x; done
