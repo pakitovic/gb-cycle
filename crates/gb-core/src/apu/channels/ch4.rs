@@ -39,7 +39,36 @@ pub(in crate::apu) struct Channel4Nr43LiveWriteState {
     pub(in crate::apu) background_counting: bool,
     pub(in crate::apu) started_with_dac_disabled: bool,
     pub(in crate::apu) last_trace: Option<ApuCh4Nr43LiveWriteTrace>,
+    pub(in crate::apu) restart: Channel4RestartState,
+    /// The divider left `0` on CPU-CGB-D and later, so the next reload has to move from the `1` MHz clock to the `512` kHz one.
+    pub(in crate::apu) reload_leaves_divider_zero: bool,
 }
+
+/// Restart path that an `NR44` trigger goes through on CPU-CGB-D and later.
+///
+/// Triggers are sampled on a `1` MHz clock, so everything here counts in slots of two `2` MHz steps.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(in crate::apu) struct Channel4RestartState {
+    /// `1` MHz slots since the last trigger that the restart path accepted. Negative while a delayed trigger waits for its slot.
+    slots_since_trigger: i8,
+    /// `2` MHz steps until a retrigger stops and reloads the running counter. `0` means that none is pending.
+    reload_countdown: u8,
+    /// The channel started from silence with divider `1` on the late half of the `512` kHz clock and has not counted yet.
+    late_first_count: bool,
+}
+
+impl Default for Channel4RestartState {
+    fn default() -> Self {
+        Self {
+            slots_since_trigger: RESTART_IDLE_SLOTS,
+            reload_countdown: 0,
+            late_first_count: false,
+        }
+    }
+}
+
+/// A trigger this many `1` MHz slots after the previous one finds the restart path idle.
+const RESTART_IDLE_SLOTS: i8 = 3;
 
 /// Which set of `NR44` trigger offsets seeds the hidden CH4 counter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,11 +76,19 @@ enum Channel4TriggerTiming {
     Standard,
     /// CPU-CGB-0 through CPU-CGB-C in double speed.
     EarlyCgbDoubleSpeed,
+    /// CPU-CGB-D and later, where a retrigger goes through [`Channel4RestartState`].
+    LateCgb,
 }
 
 impl Channel4TriggerTiming {
-    const fn new(revision: HardwareRevision, speed_mode: CgbSpeedMode) -> Self {
-        if revision.is_cgb_c_or_older() && matches!(speed_mode, CgbSpeedMode::Double) {
+    fn new(
+        console_model: ConsoleModel,
+        revision: HardwareRevision,
+        speed_mode: CgbSpeedMode,
+    ) -> Self {
+        if console_model.is_cgb_family() && !revision.is_cgb_c_or_older() {
+            Self::LateCgb
+        } else if revision.is_cgb_c_or_older() && matches!(speed_mode, CgbSpeedMode::Double) {
             Self::EarlyCgbDoubleSpeed
         } else {
             Self::Standard
@@ -100,7 +137,7 @@ impl Channel4State {
             Channel4Register::Nr44 => self.write_nr44(
                 value,
                 console_model,
-                Channel4TriggerTiming::new(revision, speed_mode),
+                Channel4TriggerTiming::new(console_model, revision, speed_mode),
                 revision,
                 frame_sequencer_phase,
             ),
@@ -163,6 +200,12 @@ impl Channel4State {
             &mut self.nr43_live_write,
         );
         self.nr43_live_write.last_trace = Some(trace);
+        self.nr43_live_write.reload_leaves_divider_zero =
+            matches!(profile, Channel4Nr43LiveWriteProfile::CgbDirect)
+                && !self.nr43_live_write.countdown_reloaded
+                && value & NOISE_DIVIDER_CODE_MASK != 0
+                && (old_nr43 & NOISE_DIVIDER_CODE_MASK == 0
+                    || self.nr43_live_write.reload_leaves_divider_zero);
         self.nr43 = value;
         self.decode_nr43(value);
         self.nr43_live_write.counter_timer =
@@ -249,6 +292,8 @@ impl Channel4State {
         self.nr43_live_write.counter_active = active && self.derived_dac_enabled();
         self.nr43_live_write.background_counting = active;
         self.nr43_live_write.started_with_dac_disabled = false;
+        self.nr43_live_write.restart = Channel4RestartState::default();
+        self.nr43_live_write.reload_leaves_divider_zero = false;
         self.noise.period_timer = self.noise_timer_reload();
         self.noise.lfsr_state = NOISE_LFSR_INITIAL_STATE;
         self.nr43_live_write.last_trace = None;
@@ -278,6 +323,8 @@ impl Channel4State {
         self.nr43_live_write.counter_active = false;
         self.nr43_live_write.background_counting = false;
         self.nr43_live_write.started_with_dac_disabled = false;
+        self.nr43_live_write.restart = Channel4RestartState::default();
+        self.nr43_live_write.reload_leaves_divider_zero = false;
         self.noise.period_timer = 0;
         self.noise.lfsr_state = 0;
         self.nr43_live_write.last_trace = None;
@@ -367,7 +414,11 @@ impl Channel4State {
         }
 
         self.apply_envelope_write(self.nr42);
-        self.prepare_hidden_counter_start(timing);
+        if matches!(timing, Channel4TriggerTiming::LateCgb) && self.runtime.active {
+            self.request_restart();
+        } else {
+            self.prepare_hidden_counter_start(timing);
+        }
         self.noise.period_timer = self.noise_timer_reload();
         self.envelope.trigger(misses_envelope_count);
         self.runtime.trigger();
@@ -384,7 +435,7 @@ impl Channel4State {
             false
         };
 
-        if apu_2mhz_step {
+        if apu_2mhz_step && !self.tick_restart() {
             self.tick_noise_counter_phase();
         }
 
@@ -410,6 +461,10 @@ impl Channel4State {
         let apu_2mhz_step = self.nr43_live_write.alignment_subphase;
         if apu_2mhz_step {
             self.nr43_live_write.alignment = (self.nr43_live_write.alignment + 1) & 0x03;
+            if self.nr43_live_write.alignment & 1 != 0 {
+                let slots = &mut self.nr43_live_write.restart.slots_since_trigger;
+                *slots = (*slots + 1).min(RESTART_IDLE_SLOTS);
+            }
         }
         apu_2mhz_step
     }
@@ -432,15 +487,80 @@ impl Channel4State {
         }
 
         let old_bit = noise_counter_bit(self.nr43_live_write.noise_counter, self.noise.clock_shift);
-        self.nr43_live_write.counter_timer = divisor;
+        // Halfway between two `512` kHz edges, the new divider waits for the next edge.
+        let clock_change_delay = if self.nr43_live_write.reload_leaves_divider_zero
+            && self.nr43_live_write.alignment == 0
+        {
+            2
+        } else {
+            0
+        };
+        self.nr43_live_write.reload_leaves_divider_zero = false;
+        self.nr43_live_write.counter_timer = divisor + clock_change_delay;
         self.nr43_live_write.noise_counter =
             self.nr43_live_write.noise_counter.wrapping_add(1) & NOISE_COUNTER_MASK;
         self.nr43_live_write.did_step_counter = true;
         let new_bit = noise_counter_bit(self.nr43_live_write.noise_counter, self.noise.clock_shift);
-        if new_bit && !old_bit && self.runtime.active {
+        let restart = &mut self.nr43_live_write.restart;
+        restart.late_first_count = false;
+        // A pending restart already holds the LFSR in reset.
+        if new_bit && !old_bit && self.runtime.active && restart.reload_countdown == 0 {
             step_channel4_lfsr(&mut self.noise);
         }
         self.nr43_live_write.countdown_reloaded = true;
+    }
+
+    /// Takes a trigger that finds the channel active on CPU-CGB-D and later.
+    ///
+    /// The LFSR clears at once, but the counter keeps running until the restart reaches it. A trigger that arrives while the previous one is still in the restart path is either lost or waits one slot.
+    fn request_restart(&mut self) {
+        self.noise.lfsr_state = NOISE_LFSR_INITIAL_STATE;
+        let live = &mut self.nr43_live_write;
+        if live.restart.slots_since_trigger <= 1 {
+            return;
+        }
+
+        let to_slot_end = if live.alignment & 1 != 0 { 3 } else { 2 };
+        if live.restart.slots_since_trigger == 2 {
+            live.restart.reload_countdown = to_slot_end + 2;
+            live.restart.slots_since_trigger = -1;
+        } else {
+            live.restart.reload_countdown = to_slot_end;
+            live.restart.slots_since_trigger = 0;
+        }
+    }
+
+    /// Advances a pending restart and returns whether it reloaded the counter in this `2` MHz step.
+    fn tick_restart(&mut self) -> bool {
+        let live = &mut self.nr43_live_write;
+        if live.restart.reload_countdown == 0 {
+            return false;
+        }
+        live.restart.reload_countdown -= 1;
+        if live.restart.reload_countdown != 0 {
+            return false;
+        }
+
+        self.noise.lfsr_state = NOISE_LFSR_INITIAL_STATE;
+        // The reload wins over a count that is due in the same step, except over a late first count.
+        if live.restart.late_first_count && live.counter_timer == 1 {
+            self.tick_noise_counter_phase();
+        }
+
+        // Dividers `1` to `7` count on the `512` kHz clock and divider `0` on the `1` MHz one. The restart lands on a `512` kHz edge or halfway between two.
+        let on_512khz_edge = self.nr43_live_write.alignment == 2;
+        let divisor = self.hidden_counter_divisor_code();
+        self.nr43_live_write.counter_timer = match (divisor, on_512khz_edge) {
+            (0, false) => 4,
+            // The divider misses its reload and wraps through eight `512` kHz periods.
+            (0, true) => 32,
+            (_, false) => divisor * 4 + 2,
+            (_, true) => divisor * 4,
+        };
+        self.nr43_live_write.countdown_reloaded = false;
+        self.nr43_live_write.reload_leaves_divider_zero = false;
+        self.nr43_live_write.restart.late_first_count = false;
+        true
     }
 
     fn hidden_counter_running(&self) -> bool {
@@ -458,6 +578,7 @@ impl Channel4State {
 
     fn prepare_hidden_counter_start(&mut self, timing: Channel4TriggerTiming) {
         let early_cgb_double = matches!(timing, Channel4TriggerTiming::EarlyCgbDoubleSpeed);
+        let late_cgb = matches!(timing, Channel4TriggerTiming::LateCgb);
         let was_started_with_dac_disabled = self.nr43_live_write.started_with_dac_disabled;
         self.nr43_live_write.counter_active = self.derived_dac_enabled();
         self.nr43_live_write.started_with_dac_disabled = !self.nr43_live_write.counter_active;
@@ -505,7 +626,12 @@ impl Channel4State {
 
         if alignment & 1 != 0 {
             if divisor == 0 {
-                counter_timer += 1;
+                if late_cgb && was_background_counting {
+                    // The background counter still counts once before the start reaches it.
+                    counter_timer -= 1;
+                } else {
+                    counter_timer += 1;
+                }
             } else if alignment & 2 != 0 {
                 if divisor == 1 && !self.runtime.active {
                     counter_timer += 1;
@@ -564,6 +690,12 @@ impl Channel4State {
         self.nr43_live_write.counter_timer = counter_timer.max(0) as u32;
         self.nr43_live_write.countdown_reloaded = false;
         self.nr43_live_write.did_step_counter = alignment == 2;
+        self.nr43_live_write.reload_leaves_divider_zero = false;
+        self.nr43_live_write.restart = Channel4RestartState {
+            slots_since_trigger: 0,
+            reload_countdown: 0,
+            late_first_count: late_cgb && divisor == 1 && matches!(alignment, 0 | 3),
+        };
 
         if instant_step {
             step_channel4_lfsr(&mut self.noise);
@@ -863,6 +995,110 @@ mod tests {
         assert_eq!(divisor_one_background.nr43_live_write.counter_timer, 6);
     }
 
+    /// Triggers CH4 on the given `2` MHz steps after power-on and returns the step on which its output rises.
+    fn first_output_step(
+        revision: HardwareRevision,
+        nr43_writes: &[(u32, u8)],
+        triggers: &[u32],
+    ) -> u32 {
+        let mut channel = Channel4State::default();
+        let write = |channel: &mut Channel4State, register, value| {
+            channel.write_register(
+                register,
+                value,
+                ConsoleModel::GameBoyColor,
+                revision,
+                CgbSpeedMode::Double,
+                FrameSequencerPhase {
+                    next_step: 0,
+                    apu_clocks_to_edge: 0x1000,
+                },
+            );
+        };
+        write(&mut channel, Channel4Register::Nr42, 0xF0);
+
+        // The APU leaves reset two steps after the `NR52` write that DocBoy counts from.
+        for step in 3..60_000 {
+            channel.tick_fast_timer();
+            channel.tick_fast_timer();
+            if channel.current_digital_output() != 0 {
+                return step;
+            }
+            for &(at, value) in nr43_writes {
+                if at == step {
+                    write(&mut channel, Channel4Register::Nr43, value);
+                }
+            }
+            if triggers.contains(&step) {
+                write(&mut channel, Channel4Register::Nr44, 0x80);
+            }
+        }
+        panic!("CH4 output never rose");
+    }
+
+    #[test]
+    fn late_cgb_retriggers_match_the_docboy_captures() {
+        // `NR43`, trigger steps, and the step where DocBoy first reads the volume in `PCM34`.
+        let captures: &[(u8, &[u32], u32)] = &[
+            // One trigger.
+            (0x23, &[27], 1424),
+            // The second trigger is lost, delayed, or taken as it comes.
+            (0x13, &[29, 31], 728),
+            (0x13, &[29, 33], 736),
+            (0x13, &[28, 33], 732),
+            (0x13, &[30, 39, 43], 744),
+            (0x67, &[30, 49], 52020),
+            // Divider `1`, with and without a late first count.
+            (0x01, &[27, 46], 168),
+            (0x11, &[27, 34], 268),
+            (0x11, &[29, 37], 268),
+            (0x11, &[29, 33, 39], 276),
+            // Divider `0`, with and without the wrapped divider.
+            (0x10, &[29, 31], 150),
+            (0x10, &[27, 35], 160),
+            (0x10, &[28, 31, 37], 158),
+            (0x40, &[28, 47], 964),
+            (0x10, &[28, 31], 180),
+            (0x10, &[29, 37], 190),
+            (0x10, &[30, 33, 39], 194),
+        ];
+
+        for &(nr43, triggers, expected) in captures {
+            assert_eq!(
+                first_output_step(HardwareRevision::CpuCgbD, &[(22, nr43)], triggers),
+                expected,
+                "NR43={nr43:#04X} triggers={triggers:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn leaving_divider_zero_waits_for_the_slower_clock_on_late_cgb() {
+        for (write_step, expected) in [(32, 720), (34, 720), (35, 708), (37, 700), (41, 680)] {
+            assert_eq!(
+                first_output_step(
+                    HardwareRevision::CpuCgbD,
+                    &[(22, 0x10), (write_step, 0x13)],
+                    &[27]
+                ),
+                expected,
+                "NR43 write on step {write_step}"
+            );
+        }
+    }
+
+    #[test]
+    fn late_cgb_background_counter_shortens_a_start_from_silence() {
+        let mut channel = Channel4State::default();
+        channel.write_nr42(0xF0, ConsoleModel::GameBoyColor, HardwareRevision::CpuCgbE);
+        channel.nr43_live_write.alignment = 1;
+        channel.nr43_live_write.background_counting = true;
+
+        channel.prepare_hidden_counter_start(Channel4TriggerTiming::LateCgb);
+
+        assert_eq!(channel.nr43_live_write.counter_timer, 5);
+    }
+
     #[test]
     fn debug_snapshot_reports_hidden_counter_state() {
         let mut channel = Channel4State {
@@ -888,7 +1124,7 @@ mod tests {
                 counter_active: true,
                 background_counting: true,
                 started_with_dac_disabled: false,
-                last_trace: None,
+                ..Channel4Nr43LiveWriteState::default()
             },
             ..Channel4State::default()
         };
