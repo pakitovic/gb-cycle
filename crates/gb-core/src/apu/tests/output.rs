@@ -753,3 +753,54 @@ fn early_cgb_clocks_length_on_nrx4_writes_that_leave_length_disabled() {
         }
     }
 }
+
+#[test]
+fn settled_mix_never_changes_the_output_path() {
+    let writes: &[(u64, u16, u8)] = &[
+        (0, 0xFF26, 0x80),
+        (1, 0xFF25, 0xFF),
+        (2, 0xFF24, 0x77),
+        (3, 0xFF12, 0xF3),
+        (4, 0xFF13, 0xF0),
+        (5, 0xFF14, 0x87),
+        (300, 0xFF17, 0xA0),
+        (301, 0xFF18, 0xFF),
+        (302, 0xFF19, 0x87),
+        (900, 0xFF25, 0x12),
+        (1500, 0xFF24, 0x30),
+        (2000, 0xFF12, 0x00),
+        (2100, 0xFF12, 0x08),
+        (2200, 0xFF12, 0x00),
+        (4000, 0xFF17, 0x00),
+        (6000, 0xFF26, 0x00),
+        (6100, 0xFF26, 0x80),
+        (6101, 0xFF25, 0xFF),
+        (6102, 0xFF21, 0xF0),
+        (6103, 0xFF23, 0x80),
+    ];
+
+    for model in [ConsoleModel::GameBoy, ConsoleModel::GameBoyColor] {
+        let mut apu = Apu::new(model);
+        let mut always_mixed = apu.clone();
+        let mut settled_ticks = 0;
+        for t_cycle in 0..8000 {
+            for &(_, address, value) in writes.iter().filter(|write| write.0 == t_cycle) {
+                apu.write_register(address, value);
+                always_mixed.write_register(address, value);
+            }
+            let edges: &[DerivedEdge] = match t_cycle % 1024 {
+                0 => &[DerivedEdge::ApuFrameSequencerEdge],
+                512 => &[DerivedEdge::ApuEnvelopeReloadEdge],
+                _ => &[],
+            };
+
+            always_mixed.settled_mix.clear();
+            tick_apu_with_edges(&mut apu, t_cycle, edges);
+            tick_apu_with_edges(&mut always_mixed, t_cycle, edges);
+
+            settled_ticks += u32::from(apu.settled_mix.is_settled());
+            assert_eq!(apu.capture_save_state(), always_mixed.capture_save_state());
+        }
+        assert!(settled_ticks > 0);
+    }
+}
