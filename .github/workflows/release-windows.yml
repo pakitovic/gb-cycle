@@ -29,7 +29,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build desktop release
-        run: cargo build --profile release-max -p gb-desktop --features gb-desktop/sdl3-build-from-source
+        shell: bash
+        run: ./scripts/build-desktop-pgo.sh --features gb-desktop/sdl3-build-from-source
 
       - name: Package Windows binary
         shell: pwsh

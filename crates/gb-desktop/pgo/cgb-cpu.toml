@@ -1,0 +1,13 @@
+# PGO training case: The same in double speed.
+version = 1
+id = "cgb-cpu"
+rom = "../../../test/blargg/cpu_instrs/cpu_instrs.gb"
+model = "CGB"
+startup = "skip-boot"
+mode = "permissive"
+screenshot = false
+stats = true
+
+[[run]]
+id = "training"
+duration_seconds = 6

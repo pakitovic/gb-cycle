@@ -56,7 +56,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build desktop release
-        run: cargo build --profile release-max -p gb-desktop --features "${LINUX_DESKTOP_FEATURES}"
+        run: ./scripts/build-desktop-pgo.sh --features "${LINUX_DESKTOP_FEATURES}"
 
       - name: Package Linux binary
         run: |

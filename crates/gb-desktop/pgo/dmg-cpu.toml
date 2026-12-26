@@ -1,0 +1,13 @@
+# PGO training case: CPU, timers, and a mostly static background.
+version = 1
+id = "dmg-cpu"
+rom = "../../../test/blargg/cpu_instrs/cpu_instrs.gb"
+model = "DMG"
+startup = "skip-boot"
+mode = "permissive"
+screenshot = false
+stats = true
+
+[[run]]
+id = "training"
+duration_seconds = 6

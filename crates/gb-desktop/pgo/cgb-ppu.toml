@@ -1,0 +1,13 @@
+# PGO training case: CGB background, window, objects, and attributes.
+version = 1
+id = "cgb-ppu"
+rom = "../../../test/acid/cgb-acid2/cgb-acid2.gbc"
+model = "CGB"
+startup = "skip-boot"
+mode = "permissive"
+screenshot = false
+stats = true
+
+[[run]]
+id = "training"
+duration_seconds = 4

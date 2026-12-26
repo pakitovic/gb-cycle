@@ -1,0 +1,13 @@
+# PGO training case: CGB APU.
+version = 1
+id = "cgb-sound"
+rom = "../../../test/blargg/cgb_sound/cgb_sound.gb"
+model = "CGB"
+startup = "skip-boot"
+mode = "permissive"
+screenshot = false
+stats = true
+
+[[run]]
+id = "training"
+duration_seconds = 6

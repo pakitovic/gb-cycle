@@ -1,0 +1,13 @@
+# PGO training case: DMG background, window, objects, and mid-line writes.
+version = 1
+id = "dmg-ppu"
+rom = "../../../test/acid/dmg-acid2/dmg-acid2.gb"
+model = "DMG"
+startup = "skip-boot"
+mode = "permissive"
+screenshot = false
+stats = true
+
+[[run]]
+id = "training"
+duration_seconds = 4
