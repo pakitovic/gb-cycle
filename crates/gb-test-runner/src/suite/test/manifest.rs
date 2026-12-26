@@ -2421,7 +2421,7 @@ fn real_docboy_suite_manifests_load_memory_framebuffer_and_stimuli() {
     );
     let manifests = [
         ("docboy-dmg", "docboy-dmg", "dmg", 2329, 1),
-        ("docboy-cgb", "docboy-cgb", "cgb", 6172, 642),
+        ("docboy-cgb", "docboy-cgb", "cgb", 6808, 6),
         ("docboy-cgb-dmg", "docboy-cgb-dmg", "cgb-dmg", 467, 0),
         (
             "docboy-cgb-dmg-ext",
