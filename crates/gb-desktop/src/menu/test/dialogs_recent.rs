@@ -126,7 +126,7 @@ fn cancel_on_the_root_screen_stays_in_the_launcher_until_a_rom_is_loaded() {
 }
 
 #[test]
-fn root_title_reports_no_rom_when_the_menu_is_acting_as_a_launcher() {
+fn root_title_only_reports_no_rom_when_the_menu_is_acting_as_a_launcher() {
     let launcher_presentation = MenuPresentation {
         rom_loaded: false,
         ..test_presentation()
@@ -136,8 +136,11 @@ fn root_title_reports_no_rom_when_the_menu_is_acting_as_a_launcher() {
         ..launcher_presentation
     };
 
-    assert_eq!(MenuScreen::Root.title(launcher_presentation), "NO ROM");
-    assert_eq!(MenuScreen::Root.title(loaded_presentation), "MENU");
+    assert_eq!(
+        MenuScreen::Root.title(launcher_presentation),
+        Some("NO ROM")
+    );
+    assert_eq!(MenuScreen::Root.title(loaded_presentation), None);
 }
 
 #[test]

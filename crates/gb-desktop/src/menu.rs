@@ -16,22 +16,22 @@ use std::time::{Duration, Instant};
 const GLYPH_WIDTH: usize = 5;
 const GLYPH_HEIGHT: usize = 7;
 const GLYPH_SPACING: usize = 1;
-const MENU_PANEL_WIDTH: usize = 120;
-const MENU_PANEL_HEIGHT: usize = 112;
-const MENU_ITEM_HEIGHT: usize = 14;
-const MENU_ITEM_AREA_TOP_OFFSET: usize = 30;
-const MENU_ITEM_AREA_BOTTOM_PADDING: usize = 12;
+const MENU_PANEL_WIDTH: usize = 144;
+const MENU_PANEL_HEIGHT: usize = 132;
+const MENU_ITEM_HEIGHT: usize = 13;
+const MENU_TITLE_OFFSET_Y: usize = 6;
+const MENU_ITEM_AREA_TOP_OFFSET: usize = 12;
+// A title takes the place of exactly one item row.
+const MENU_TITLED_ITEM_AREA_TOP_OFFSET: usize = MENU_ITEM_AREA_TOP_OFFSET + MENU_ITEM_HEIGHT;
+const MENU_ITEM_AREA_BOTTOM_PADDING: usize = 3;
 const MENU_ITEM_CURSOR_OFFSET_X: usize = 10;
 const MENU_ITEM_TEXT_OFFSET_X: usize = 18;
 const MENU_ITEM_TEXT_AREA_WIDTH: usize = MENU_PANEL_WIDTH - MENU_ITEM_TEXT_OFFSET_X - 8;
 const MENU_ITEM_TEXT_CAPACITY: usize =
     (MENU_ITEM_TEXT_AREA_WIDTH + GLYPH_SPACING) / (GLYPH_WIDTH + GLYPH_SPACING);
-const MENU_VISIBLE_ITEM_CAPACITY: usize =
-    (MENU_PANEL_HEIGHT - MENU_ITEM_AREA_TOP_OFFSET - MENU_ITEM_AREA_BOTTOM_PADDING)
-        / MENU_ITEM_HEIGHT;
 const MENU_SCROLL_INDICATOR_OFFSET_RIGHT: usize = 11;
-const MENU_SCROLL_INDICATOR_TOP_OFFSET_Y: usize = 9;
-const MENU_SCROLL_INDICATOR_BOTTOM_EXTRA_Y: usize = 1;
+const MENU_SCROLL_INDICATOR_TOP_OFFSET_Y: usize = 6;
+const MENU_SCROLL_INDICATOR_BOTTOM_OFFSET_Y: usize = 4;
 const HUD_PANEL_X: usize = 4;
 const HUD_PANEL_Y: usize = 4;
 const HUD_PANEL_WIDTH: usize = 82;
@@ -1536,14 +1536,13 @@ enum MenuScreen {
 }
 
 impl MenuScreen {
-    fn title(self, presentation: MenuPresentation) -> &'static str {
-        match self {
+    fn title(self, presentation: MenuPresentation) -> Option<&'static str> {
+        let title = match self {
             Self::Root => {
                 if presentation.rom_loaded {
-                    "MENU"
-                } else {
-                    "NO ROM"
+                    return None;
                 }
+                "NO ROM"
             }
             Self::Recent => "RECENT",
             Self::Config => "CONFIG",
@@ -1564,7 +1563,8 @@ impl MenuScreen {
             Self::Save => "SAVE",
             Self::Rewind => "REWIND",
             Self::FastForward => "F-FORWARD",
-        }
+        };
+        Some(title)
     }
 }
 
@@ -1753,26 +1753,36 @@ struct MenuPanelLayout {
     item_cursor_x: usize,
     item_text_x: usize,
     item_text_y: usize,
+    visible_item_capacity: usize,
     scroll_indicator_x: usize,
     scroll_indicator_top_y: usize,
     scroll_indicator_bottom_y: usize,
 }
 
 impl MenuPanelLayout {
-    fn centered(frame_width: usize, frame_height: usize) -> Self {
+    fn centered(frame_width: usize, frame_height: usize, has_title: bool) -> Self {
         let panel_x = frame_width.saturating_sub(MENU_PANEL_WIDTH) / 2;
         let panel_y = frame_height.saturating_sub(MENU_PANEL_HEIGHT) / 2;
-        let item_text_y = panel_y + MENU_ITEM_AREA_TOP_OFFSET;
+        let item_area_top_offset = if has_title {
+            MENU_TITLED_ITEM_AREA_TOP_OFFSET
+        } else {
+            MENU_ITEM_AREA_TOP_OFFSET
+        };
+        let item_text_y = panel_y + item_area_top_offset;
+        let visible_item_capacity =
+            (MENU_PANEL_HEIGHT - item_area_top_offset - MENU_ITEM_AREA_BOTTOM_PADDING)
+                / MENU_ITEM_HEIGHT;
         Self {
             panel_x,
             panel_y,
             item_cursor_x: panel_x + MENU_ITEM_CURSOR_OFFSET_X,
             item_text_x: panel_x + MENU_ITEM_TEXT_OFFSET_X,
             item_text_y,
+            visible_item_capacity,
             scroll_indicator_x: panel_x + MENU_PANEL_WIDTH - MENU_SCROLL_INDICATOR_OFFSET_RIGHT,
             scroll_indicator_top_y: item_text_y - MENU_SCROLL_INDICATOR_TOP_OFFSET_Y,
-            scroll_indicator_bottom_y: panel_y + MENU_PANEL_HEIGHT - MENU_ITEM_AREA_BOTTOM_PADDING
-                + MENU_SCROLL_INDICATOR_BOTTOM_EXTRA_Y,
+            scroll_indicator_bottom_y: item_text_y + visible_item_capacity * MENU_ITEM_HEIGHT
+                - MENU_SCROLL_INDICATOR_BOTTOM_OFFSET_Y,
         }
     }
 }
@@ -2221,7 +2231,18 @@ impl OverlayMenuState {
         let selection_elapsed = self.selection_elapsed();
         let item_count = visible_item_count(screen, presentation);
 
-        let layout = MenuPanelLayout::centered(frame_width, frame_height);
+        let title = if self.pending_keyboard_binding_target().is_some()
+            || self.pending_keyboard_menu_binding_target().is_some()
+        {
+            Some("PRESS KEY")
+        } else if self.pending_gamepad_binding_target().is_some()
+            || self.pending_gamepad_menu_binding_target().is_some()
+        {
+            Some("PRESS BTN")
+        } else {
+            screen.title(presentation)
+        };
+        let layout = MenuPanelLayout::centered(frame_width, frame_height, title.is_some());
         let mut canvas = OverlayCanvas::new(rgb_frame, frame_width, frame_height);
         canvas.dim_frame();
         canvas.fill_rect(
@@ -2246,28 +2267,20 @@ impl OverlayMenuState {
             PANEL_INNER_BORDER_COLOR,
         );
 
-        let title = if self.pending_keyboard_binding_target().is_some()
-            || self.pending_keyboard_menu_binding_target().is_some()
-        {
-            "PRESS KEY"
-        } else if self.pending_gamepad_binding_target().is_some()
-            || self.pending_gamepad_menu_binding_target().is_some()
-        {
-            "PRESS BTN"
-        } else {
-            screen.title(presentation)
-        };
-        canvas.draw_text_centered(
-            layout.panel_x,
-            MENU_PANEL_WIDTH,
-            layout.panel_y + 10,
-            title,
-            TITLE_COLOR,
-            2,
-        );
+        if let Some(title) = title {
+            canvas.draw_text_centered(
+                layout.panel_x,
+                MENU_PANEL_WIDTH,
+                layout.panel_y + MENU_TITLE_OFFSET_Y,
+                title,
+                TITLE_COLOR,
+                2,
+            );
+        }
 
-        let viewport_start = viewport_start_index(selected_index, item_count);
-        let viewport_end = (viewport_start + MENU_VISIBLE_ITEM_CAPACITY).min(item_count);
+        let viewport_start =
+            viewport_start_index(selected_index, item_count, layout.visible_item_capacity);
+        let viewport_end = (viewport_start + layout.visible_item_capacity).min(item_count);
         if viewport_start > 0 {
             canvas.draw_scroll_indicator(
                 layout.scroll_indicator_x,
@@ -3440,10 +3453,14 @@ fn normalized_selected_index(
     }
 }
 
-fn viewport_start_index(selected_index: usize, item_count: usize) -> usize {
-    let max_start = item_count.saturating_sub(MENU_VISIBLE_ITEM_CAPACITY);
+fn viewport_start_index(
+    selected_index: usize,
+    item_count: usize,
+    visible_capacity: usize,
+) -> usize {
+    let max_start = item_count.saturating_sub(visible_capacity);
     selected_index
-        .saturating_sub(MENU_VISIBLE_ITEM_CAPACITY.saturating_sub(1))
+        .saturating_sub(visible_capacity.saturating_sub(1))
         .min(max_start)
 }
 

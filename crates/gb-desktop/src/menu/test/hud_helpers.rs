@@ -2,14 +2,15 @@ use super::*;
 
 #[test]
 fn viewport_scrolls_to_keep_the_last_visible_items_in_view() {
-    assert_eq!(MENU_VISIBLE_ITEM_CAPACITY, 5);
-    assert_eq!(viewport_start_index(0, 6), 0);
-    assert_eq!(viewport_start_index(4, 6), 0);
-    assert_eq!(viewport_start_index(5, 6), 1);
-    assert_eq!(viewport_start_index(0, 7), 0);
-    assert_eq!(viewport_start_index(4, 7), 0);
-    assert_eq!(viewport_start_index(5, 7), 1);
-    assert_eq!(viewport_start_index(6, 7), 2);
+    for has_title in [false, true] {
+        let capacity = MenuPanelLayout::centered(160, 144, has_title).visible_item_capacity;
+        let last = capacity - 1;
+        assert_eq!(viewport_start_index(0, capacity, capacity), 0);
+        assert_eq!(viewport_start_index(last, capacity, capacity), 0);
+        assert_eq!(viewport_start_index(last, capacity + 2, capacity), 0);
+        assert_eq!(viewport_start_index(last + 1, capacity + 2, capacity), 1);
+        assert_eq!(viewport_start_index(last + 2, capacity + 2, capacity), 2);
+    }
 }
 
 #[test]
