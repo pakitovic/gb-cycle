@@ -4,6 +4,7 @@
   { "name": "age" },
   { "name": "ashiepaws", "boot_roms": true },
   { "name": "blargg" },
+  { "name": "docboy" },
   { "name": "gambatte" },
   { "name": "gbmicrotest", "boot_roms": true },
   { "name": "little-things-gb" },

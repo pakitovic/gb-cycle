@@ -85,6 +85,38 @@ pub(super) struct OutputPathState {
     pub(super) current_output: ApuStereoOutputSnapshot,
 }
 
+/// Inputs of the last mix, kept while mixing them again would change nothing.
+///
+/// The channels hold their level for many T-cycles, so most ticks only advance the HPF. A DAC that still fades moves on every T-cycle and never settles. This is derived data: it stays out of save states and comparisons.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct SettledMix(Option<SettledMixInputs>);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SettledMixInputs {
+    master: MasterControlState,
+    dac_mask: u8,
+    digital_outputs: [u8; CHANNEL_COUNT],
+}
+
+impl SettledMix {
+    pub(super) fn clear(&mut self) {
+        self.0 = None;
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_settled(&self) -> bool {
+        self.0.is_some()
+    }
+}
+
+impl PartialEq for SettledMix {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for SettledMix {}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct DacOffFadeModel {
     duration_t_cycles: u16,
@@ -281,8 +313,26 @@ impl OutputPathState {
         );
     }
 
-    pub(super) fn tick(&mut self, master: &MasterControlState, channel_output: ChannelOutputState) {
-        let any_channel_output_connected = self.resolve_mix_state(master, channel_output, true);
+    pub(super) fn tick(
+        &mut self,
+        master: &MasterControlState,
+        channel_output: ChannelOutputState,
+        settled_mix: &mut SettledMix,
+    ) {
+        let inputs = SettledMixInputs {
+            master: *master,
+            dac_mask: channel_output.dac_mask,
+            digital_outputs: channel_output.digital_outputs,
+        };
+        let any_channel_output_connected = if settled_mix.0 == Some(inputs) {
+            self.any_channel_output_connected()
+        } else {
+            let connected = self.resolve_mix_state(master, channel_output, true);
+            settled_mix.0 = self
+                .dac_fades_settled(channel_output.dac_mask)
+                .then_some(inputs);
+            connected
+        };
         if !any_channel_output_connected {
             self.current_output = ApuStereoOutputSnapshot::default();
             return;
@@ -328,7 +378,7 @@ impl OutputPathState {
             };
         }
 
-        let any_channel_output_connected = self.channel_dac_outputs.iter().any(|&value| value != 0);
+        let any_channel_output_connected = self.any_channel_output_connected();
 
         self.vin_analog_output = vin_analog_output(master);
         self.mixer_output = mixer_output(
@@ -340,6 +390,20 @@ impl OutputPathState {
             master_output(master.nr50, self.mixer_output, any_channel_output_connected);
 
         any_channel_output_connected
+    }
+
+    fn any_channel_output_connected(&self) -> bool {
+        self.channel_dac_outputs.iter().any(|&value| value != 0)
+    }
+
+    fn dac_fades_settled(&self, dac_mask: u8) -> bool {
+        CHANNEL_MASKS
+            .iter()
+            .zip(&self.channel_dac_states)
+            .all(|(channel_mask, dac)| {
+                dac_mask & channel_mask != 0
+                    || (dac.current_output == 0 && dac.discharge_remaining_t_cycles == 0)
+            })
     }
 
     fn reset_analog_path(&mut self) {
