@@ -124,16 +124,11 @@ impl Dmg07Adapter {
         }
     }
 
-    pub(crate) fn prepare_phase<S: TraceSink>(
+    pub(crate) fn prepare_t_cycle<S: TraceSink>(
         &mut self,
-        phase: SchedulerPhase,
         t_cycle: TCycle,
         machines: &mut [Machine<S>],
     ) {
-        if phase != SchedulerPhase::ExternalEventIngress {
-            return;
-        }
-
         if !self.byte_engine.should_queue_bit(t_cycle) {
             return;
         }
@@ -153,6 +148,11 @@ impl Dmg07Adapter {
         }
 
         self.byte_engine.record_queued_bit(t_cycle);
+    }
+
+    /// Whether the current T-cycle shifts the last bit of a byte, which `finish_phase` then collects in the middle of the T-cycle.
+    pub(crate) const fn byte_completion_pending(&self) -> bool {
+        self.byte_engine.byte_completion_pending
     }
 
     pub(crate) fn finish_phase<S: TraceSink>(

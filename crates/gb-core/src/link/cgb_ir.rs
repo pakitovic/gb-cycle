@@ -1,6 +1,5 @@
 use crate::debugger::TraceSink;
 use crate::machine::Machine;
-use crate::scheduler::SchedulerPhase;
 
 // Provisional CGB-to-CGB optical edge delay. Shonumi's GBE+ research found that
 // Super Mario Bros. DX-style IR protocols fail when the peer sees emitter changes immediately;
@@ -43,15 +42,7 @@ impl CgbInfraredPair {
         }
     }
 
-    pub(crate) fn prepare_phase<S: TraceSink>(
-        &mut self,
-        phase: SchedulerPhase,
-        machines: &mut [Machine<S>],
-    ) {
-        if phase != SchedulerPhase::ExternalEventIngress {
-            return;
-        }
-
+    pub(crate) fn prepare_t_cycle<S: TraceSink>(&mut self, machines: &mut [Machine<S>]) {
         let (left, right) =
             indexed_pair_mut(machines, self.left_machine_index, self.right_machine_index);
         let left_emitter_on = left.cgb_infrared_emitter_on();
