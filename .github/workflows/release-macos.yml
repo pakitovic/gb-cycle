@@ -42,7 +42,7 @@ jobs:
           key: macos-min-${{ env.MACOSX_DEPLOYMENT_TARGET }}
 
       - name: Build desktop release
-        run: cargo build --profile release-max -p gb-desktop --features "${MACOS_DESKTOP_FEATURES}"
+        run: ./scripts/build-desktop-pgo.sh --features "${MACOS_DESKTOP_FEATURES}"
 
       - name: Package macOS app bundle
         run: |

@@ -1,0 +1,13 @@
+# PGO training case: DMG APU.
+version = 1
+id = "dmg-sound"
+rom = "../../../test/blargg/dmg_sound/dmg_sound.gb"
+model = "DMG"
+startup = "skip-boot"
+mode = "permissive"
+screenshot = false
+stats = true
+
+[[run]]
+id = "training"
+duration_seconds = 6

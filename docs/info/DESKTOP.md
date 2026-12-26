@@ -151,7 +151,9 @@ Audio channel masks and automatic `RECORD` state are intentionally not persisted
 
 ## Release packages
 
-Desktop release workflows package only the SDL3 frontend. Each platform workflow builds `gb-desktop` with `cargo build --profile release-max -p gb-desktop --features gb-desktop/sdl3-build-from-source` and validates the packaged runtime layout by running `gb-desktop --help` before upload.
+Desktop release workflows package only the SDL3 frontend. Each platform workflow builds `gb-desktop` with `scripts/build-desktop-pgo.sh --features gb-desktop/sdl3-build-from-source` and validates the packaged runtime layout by running `gb-desktop --help` before upload.
+
+The script applies profile-guided optimization (PGO) to the `release-max` profile. It builds an instrumented `gb-desktop`, runs the training cases in `crates/gb-desktop/pgo/` without a window or an audio device, and builds again with the recorded profile into `target/release-max/`. The cases are ordinary benchmark TOML files over Blargg and acid2 ROMs that `cargo rom-fetch` downloads, so the script needs network access. No training ROM is shipped. PGO changes code layout and inlining, not emulation behavior. Use the same script for a local package build; a plain `cargo build --profile release-max` still works and is slower at run time. The script needs the `llvm-tools` component from `rust-toolchain.toml`, Bash 3.2 or later, and Git Bash on Windows.
 
 | Workflow | Package | Contents |
 | --- | --- | --- |
