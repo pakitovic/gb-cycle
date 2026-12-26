@@ -3,16 +3,16 @@ use super::*;
 #[test]
 fn recent_rom_titles_scroll_when_selected_for_long_enough() {
     assert_eq!(
-        rendered_recent_rom_item_label("ABCDEFGHIJKLMNOP", false, Duration::from_millis(2_000)),
-        "ABCDEFGHIJKLMNO"
+        rendered_recent_rom_item_label("ABCDEFGHIJKLMNOPQRST", false, Duration::from_millis(2_000)),
+        "ABCDEFGHIJKLMNOPQRS"
     );
     assert_eq!(
-        rendered_recent_rom_item_label("ABCDEFGHIJKLMNOP", true, Duration::from_millis(900)),
-        "ABCDEFGHIJKLMNO"
+        rendered_recent_rom_item_label("ABCDEFGHIJKLMNOPQRST", true, Duration::from_millis(900)),
+        "ABCDEFGHIJKLMNOPQRS"
     );
     assert_eq!(
-        rendered_recent_rom_item_label("ABCDEFGHIJKLMNOP", true, Duration::from_millis(1_050)),
-        "BCDEFGHIJKLMNOP"
+        rendered_recent_rom_item_label("ABCDEFGHIJKLMNOPQRST", true, Duration::from_millis(1_050)),
+        "BCDEFGHIJKLMNOPQRST"
     );
 }
 
@@ -37,7 +37,7 @@ fn pokemon_pikachu_color_gift_labels_cover_documented_rewards() {
 }
 
 #[test]
-fn pokemon_pikachu_color_gift_label_scrolls_when_too_long() {
+fn pokemon_pikachu_color_gift_label_fits_without_scrolling() {
     let mut presentation = test_presentation();
     presentation.console_model = DesktopConsoleModel::GameBoyColor;
     presentation.pokemon_pikachu_color_gift = PokemonPikachuColorGift::Watts200;
@@ -49,7 +49,7 @@ fn pokemon_pikachu_color_gift_label_scrolls_when_too_long() {
             presentation,
             Duration::from_millis(2_000)
         ),
-        "200W BITTER BER"
+        "200W BITTER BERRY"
     );
     assert_eq!(
         rendered_item_label(
@@ -58,12 +58,12 @@ fn pokemon_pikachu_color_gift_label_scrolls_when_too_long() {
             presentation,
             Duration::from_millis(1_050)
         ),
-        "00W BITTER BERR"
+        "200W BITTER BERRY"
     );
 }
 
 #[test]
-fn pokemon_mystery_gift_labels_use_names_without_codes_and_scroll() {
+fn pokemon_mystery_gift_labels_use_names_without_codes() {
     let mut presentation = test_presentation();
     presentation.console_model = DesktopConsoleModel::GameBoyColor;
     presentation.pokemon_mystery_gift_active = true;
@@ -85,7 +85,7 @@ fn pokemon_mystery_gift_labels_use_names_without_codes_and_scroll() {
             presentation,
             Duration::from_millis(2_000)
         ),
-        "SURF PIKACHU DO"
+        "SURF PIKACHU DOLL"
     );
     assert_eq!(
         rendered_item_label(
@@ -94,7 +94,7 @@ fn pokemon_mystery_gift_labels_use_names_without_codes_and_scroll() {
             presentation,
             Duration::from_millis(1_050)
         ),
-        "URF PIKACHU DOL"
+        "SURF PIKACHU DOLL"
     );
 }
 
