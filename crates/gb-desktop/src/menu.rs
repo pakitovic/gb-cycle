@@ -1536,14 +1536,9 @@ enum MenuScreen {
 }
 
 impl MenuScreen {
-    fn title(self, presentation: MenuPresentation) -> Option<&'static str> {
+    fn title(self) -> Option<&'static str> {
         let title = match self {
-            Self::Root => {
-                if presentation.rom_loaded {
-                    return None;
-                }
-                "NO ROM"
-            }
+            Self::Root => return None,
             Self::Recent => "RECENT",
             Self::Config => "CONFIG",
             Self::Video => "VIDEO",
@@ -2240,7 +2235,7 @@ impl OverlayMenuState {
         {
             Some("PRESS BTN")
         } else {
-            screen.title(presentation)
+            screen.title()
         };
         let layout = MenuPanelLayout::centered(frame_width, frame_height, title.is_some());
         let mut canvas = OverlayCanvas::new(rgb_frame, frame_width, frame_height);

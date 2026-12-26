@@ -13,45 +13,26 @@ fn overlay_actions_cover_binding_capture_targets_and_screen_titles() {
     };
     presentation.recent_rom_labels[0] = CompactRecentRomLabel::from_text("TETRIS");
 
-    assert_eq!(MenuScreen::Root.title(test_presentation()), None);
-    assert_eq!(
-        MenuScreen::Root.title(MenuPresentation {
-            rom_loaded: false,
-            ..test_presentation()
-        }),
-        Some("NO ROM")
-    );
-    assert_eq!(MenuScreen::Recent.title(presentation), Some("RECENT"));
-    assert_eq!(MenuScreen::Config.title(presentation), Some("CONFIG"));
-    assert_eq!(MenuScreen::Video.title(presentation), Some("VIDEO"));
-    assert_eq!(MenuScreen::Audio.title(presentation), Some("AUDIO"));
-    assert_eq!(MenuScreen::Input.title(presentation), Some("INPUT"));
-    assert_eq!(MenuScreen::ExtPort.title(presentation), Some("EXT PORT"));
-    assert_eq!(MenuScreen::GameLink.title(presentation), Some("GAME LINK"));
-    assert_eq!(
-        MenuScreen::FourPlayerAdapter.title(presentation),
-        Some("4P ADAPTER")
-    );
-    assert_eq!(MenuScreen::CgbInfrared.title(presentation), Some("GBC IR"));
-    assert_eq!(MenuScreen::Gamepad.title(presentation), Some("GAMEPAD"));
-    assert_eq!(
-        MenuScreen::GamepadMenuControls.title(presentation),
-        Some("PAD MENU")
-    );
-    assert_eq!(MenuScreen::Keyboard.title(presentation), Some("KEYBOARD"));
-    assert_eq!(
-        MenuScreen::KeyboardMenuControls.title(presentation),
-        Some("KB MENU")
-    );
-    assert_eq!(MenuScreen::Hotkeys.title(presentation), Some("HOTKEYS"));
-    assert_eq!(MenuScreen::System.title(presentation), Some("SYSTEM"));
-    assert_eq!(MenuScreen::BootRom.title(presentation), Some("BOOT ROM"));
-    assert_eq!(MenuScreen::Save.title(presentation), Some("SAVE"));
-    assert_eq!(MenuScreen::Rewind.title(presentation), Some("REWIND"));
-    assert_eq!(
-        MenuScreen::FastForward.title(presentation),
-        Some("F-FORWARD")
-    );
+    assert_eq!(MenuScreen::Root.title(), None);
+    assert_eq!(MenuScreen::Recent.title(), Some("RECENT"));
+    assert_eq!(MenuScreen::Config.title(), Some("CONFIG"));
+    assert_eq!(MenuScreen::Video.title(), Some("VIDEO"));
+    assert_eq!(MenuScreen::Audio.title(), Some("AUDIO"));
+    assert_eq!(MenuScreen::Input.title(), Some("INPUT"));
+    assert_eq!(MenuScreen::ExtPort.title(), Some("EXT PORT"));
+    assert_eq!(MenuScreen::GameLink.title(), Some("GAME LINK"));
+    assert_eq!(MenuScreen::FourPlayerAdapter.title(), Some("4P ADAPTER"));
+    assert_eq!(MenuScreen::CgbInfrared.title(), Some("GBC IR"));
+    assert_eq!(MenuScreen::Gamepad.title(), Some("GAMEPAD"));
+    assert_eq!(MenuScreen::GamepadMenuControls.title(), Some("PAD MENU"));
+    assert_eq!(MenuScreen::Keyboard.title(), Some("KEYBOARD"));
+    assert_eq!(MenuScreen::KeyboardMenuControls.title(), Some("KB MENU"));
+    assert_eq!(MenuScreen::Hotkeys.title(), Some("HOTKEYS"));
+    assert_eq!(MenuScreen::System.title(), Some("SYSTEM"));
+    assert_eq!(MenuScreen::BootRom.title(), Some("BOOT ROM"));
+    assert_eq!(MenuScreen::Save.title(), Some("SAVE"));
+    assert_eq!(MenuScreen::Rewind.title(), Some("REWIND"));
+    assert_eq!(MenuScreen::FastForward.title(), Some("F-FORWARD"));
 
     let mut menu = OverlayMenuState::default();
     menu.open(presentation);
