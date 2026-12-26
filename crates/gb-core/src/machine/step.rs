@@ -201,10 +201,12 @@ fn finalize_cpu_micro_operation(
     timer: &mut Timer,
     speed: &mut SpeedController,
     dma: &mut DmaController,
-    arbitration_state: &BusArbitrationState,
+    boot: &BootController,
+    bus_states: &mut BusStateCache,
 ) {
     if let Some(event) = cpu.last_address_event() {
-        bus.route_cpu_address_event(event, arbitration_state, ppu);
+        let arbitration_states = bus_states.cpu_arbitration_states(ppu, dma, boot);
+        bus.route_cpu_address_event(event, &arbitration_states.pre_cpu, ppu);
     }
 
     apu.complete_wave_fetch_from_cpu_bus(cpu.registers().pc);
@@ -351,8 +353,7 @@ struct MachinePhaseRunner<'a> {
     cartridge: &'a mut CartridgeSlot,
     pending_external_events: &'a mut PendingExternalEvents,
     pending_ppu_mmio_write: &'a mut Option<PendingPpuMmioWrite>,
-    cached_ppu_bus_state_snapshot: Option<PpuBusStateSnapshot>,
-    cached_cpu_bus_arbitration_states: Option<CpuBusArbitrationStates>,
+    bus_states: BusStateCache,
 }
 
 /// What DMA does on one T-cycle. The writes land after the PPU ticks.
@@ -371,6 +372,37 @@ struct CpuBusArbitrationStates {
     pre_cpu: BusArbitrationState,
     cpu_read: BusArbitrationState,
     cpu_write: BusArbitrationState,
+}
+
+/// Bus states of the current T-cycle, worked out on first use.
+///
+/// The CPU leaves the bus alone on most T-cycles, so nothing resolves its arbitration before an access or an address event needs it. The first use must come before anything in the CPU phase changes the PPU, the DMA units, or the boot-ROM mapping.
+#[derive(Default)]
+struct BusStateCache {
+    ppu: Option<PpuBusStateSnapshot>,
+    cpu: Option<CpuBusArbitrationStates>,
+}
+
+impl BusStateCache {
+    fn cpu_arbitration_states(
+        &mut self,
+        ppu: &Ppu,
+        dma: &DmaController,
+        boot: &BootController,
+    ) -> CpuBusArbitrationStates {
+        *self.cpu.get_or_insert_with(|| {
+            let ppu_bus_states = *self.ppu.get_or_insert_with(|| ppu.bus_state_snapshot());
+            let pre_cpu = BusArbitrationState::default()
+                .with_boot_rom(boot.bus_state())
+                .with_ppu(ppu_bus_states.owner)
+                .with_dma(dma.bus_state());
+            CpuBusArbitrationStates {
+                pre_cpu,
+                cpu_read: pre_cpu.with_ppu(ppu_bus_states.cpu_read),
+                cpu_write: pre_cpu.with_ppu(ppu_bus_states.cpu_write),
+            }
+        })
+    }
 }
 
 impl MachinePhaseRunner<'_> {
@@ -988,14 +1020,14 @@ impl MachinePhaseRunner<'_> {
         S: TraceSink,
         O: MachineStepObserver,
     {
-        let arbitration_states = self.cpu_bus_arbitration_states();
         let stop_active_before = self.cpu_stop_active();
         observe_machine_step_region(observer, MachineStepRegion::Cpu, || {
-            if self.dma.vram_dma_engaged()
-                && self.step_vram_dma_request(context, arbitration_states)
-            {
-                self.cpu.tick_dma_stall_t_cycle();
-                return;
+            if self.dma.vram_dma_engaged() {
+                let arbitration_states = self.cpu_bus_arbitration_states();
+                if self.step_vram_dma_request(context, arbitration_states) {
+                    self.cpu.tick_dma_stall_t_cycle();
+                    return;
+                }
             }
 
             let cpu = &mut self.cpu;
@@ -1013,6 +1045,7 @@ impl MachinePhaseRunner<'_> {
             let joypad = &mut self.joypad;
             let cartridge = &mut self.cartridge;
             let pending_ppu_mmio_write = &mut *self.pending_ppu_mmio_write;
+            let bus_states = &mut self.bus_states;
 
             if !context.interrupt_requests().is_empty() {
                 interrupts.drop_held_requests(context);
@@ -1024,6 +1057,7 @@ impl MachinePhaseRunner<'_> {
 
             cpu.tick_t_cycle(|operation| match operation {
                 CpuExternalOperation::Bus(CpuBusOperation::Read { address }) => {
+                    let arbitration_states = bus_states.cpu_arbitration_states(ppu, dma, boot);
                     let read_arbitration_state =
                         cpu_read_arbitration_state(address, arbitration_states, ppu);
                     let interrupt_flag_pending_mask =
@@ -1070,6 +1104,7 @@ impl MachinePhaseRunner<'_> {
                         });
                         context.queue_side_effect(SchedulerSideEffect::CommitMmioWrite);
                     } else {
+                        let arbitration_states = bus_states.cpu_arbitration_states(ppu, dma, boot);
                         let write_arbitration_state =
                             cpu_write_arbitration_state(address, arbitration_states, ppu);
                         let mut boot_rom_newly_unmapped = false;
@@ -1138,16 +1173,7 @@ impl MachinePhaseRunner<'_> {
                 }
             });
 
-            finalize_cpu_micro_operation(
-                cpu,
-                bus,
-                apu,
-                ppu,
-                timer,
-                speed,
-                dma,
-                &arbitration_states.pre_cpu,
-            );
+            finalize_cpu_micro_operation(cpu, bus, apu, ppu, timer, speed, dma, boot, bus_states);
             self.start_held_vram_dma_on_wake();
         });
 
@@ -1307,16 +1333,6 @@ impl MachinePhaseRunner<'_> {
         });
     }
 
-    fn ppu_bus_state_snapshot(&mut self) -> PpuBusStateSnapshot {
-        if let Some(snapshot) = self.cached_ppu_bus_state_snapshot {
-            return snapshot;
-        }
-
-        let snapshot = self.ppu.bus_state_snapshot();
-        self.cached_ppu_bus_state_snapshot = Some(snapshot);
-        snapshot
-    }
-
     fn ppu_bus_state_snapshot_with_observer<O>(
         &mut self,
         observer: &mut O,
@@ -1325,34 +1341,20 @@ impl MachinePhaseRunner<'_> {
     where
         O: MachineStepObserver,
     {
-        if let Some(snapshot) = self.cached_ppu_bus_state_snapshot {
+        if let Some(snapshot) = self.bus_states.ppu {
             return snapshot;
         }
 
         let snapshot = self
             .ppu
             .bus_state_snapshot_with_observer(observer, records_ppu_regions);
-        self.cached_ppu_bus_state_snapshot = Some(snapshot);
+        self.bus_states.ppu = Some(snapshot);
         snapshot
     }
 
     fn cpu_bus_arbitration_states(&mut self) -> CpuBusArbitrationStates {
-        if let Some(states) = self.cached_cpu_bus_arbitration_states {
-            return states;
-        }
-
-        let ppu_bus_states = self.ppu_bus_state_snapshot();
-        let pre_cpu = BusArbitrationState::default()
-            .with_boot_rom(self.boot.bus_state())
-            .with_ppu(ppu_bus_states.owner)
-            .with_dma(self.dma.bus_state());
-        let states = CpuBusArbitrationStates {
-            pre_cpu,
-            cpu_read: pre_cpu.with_ppu(ppu_bus_states.cpu_read),
-            cpu_write: pre_cpu.with_ppu(ppu_bus_states.cpu_write),
-        };
-        self.cached_cpu_bus_arbitration_states = Some(states);
-        states
+        self.bus_states
+            .cpu_arbitration_states(self.ppu, self.dma, self.boot)
     }
 
     /// `STOP` halts every clock except the one of the CGB PPU, but the pause of a speed switch only halts the CPU.
@@ -1404,8 +1406,7 @@ impl<S: TraceSink> Machine<S> {
             cartridge: &mut self.cartridge,
             pending_external_events: &mut self.pending_external_events,
             pending_ppu_mmio_write: &mut self.pending_ppu_mmio_write,
-            cached_ppu_bus_state_snapshot: None,
-            cached_cpu_bus_arbitration_states: None,
+            bus_states: BusStateCache::default(),
         };
 
         runner.step_phase(context, tracer, observer);
@@ -1443,8 +1444,7 @@ impl<S: TraceSink> Machine<S> {
             cartridge: &mut self.cartridge,
             pending_external_events: &mut self.pending_external_events,
             pending_ppu_mmio_write: &mut self.pending_ppu_mmio_write,
-            cached_ppu_bus_state_snapshot: None,
-            cached_cpu_bus_arbitration_states: None,
+            bus_states: BusStateCache::default(),
         };
 
         scheduler.step(|context| {
