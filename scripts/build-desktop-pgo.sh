@@ -43,14 +43,24 @@ rm -rf "$raw_dir" "$run_dir"
 mkdir -p "$raw_dir" "$run_dir"
 
 # `cargo run` adds the SDL3 library directory to the search path. No case needs a window or an audio device.
-for training_case in "$root"/crates/gb-desktop/pgo/*.toml; do
+train() {
     (
         cd "$run_dir"
         SDL_VIDEO_DRIVER=dummy SDL_AUDIO_DRIVER=dummy \
             GB_CYCLE_DESKTOP_SETTINGS_PATH="$run_dir/settings.toml" \
-            cargo run --quiet --manifest-path "$root/Cargo.toml" "${build_flags[@]}" -- \
-            --test-runner --benchmark "$training_case"
+            cargo run --quiet --manifest-path "$root/Cargo.toml" "${build_flags[@]}" -- --test-runner "$@"
     )
+}
+
+for training_case in "$root"/crates/gb-desktop/pgo/*.toml; do
+    train --benchmark "$training_case"
+done
+
+# Linked consoles run through their own loop, which stays cold in the profile without these.
+# A benchmark case holds a single console, so they use the command line.
+link_rom="$root/test/blargg/cpu_instrs/cpu_instrs.gb"
+for model in DMG CGB; do
+    train --model "$model" --no-saves --exit-after-frames 180 "$link_rom" --link-rom "$link_rom"
 done
 
 "$profdata_tool" merge -o "$pgo_dir/merged.profdata" "$raw_dir"
