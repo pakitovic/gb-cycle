@@ -271,53 +271,61 @@ impl<S: TraceSink> LinkedMachines<S> {
     }
 
     pub fn advance_t_cycle_with_observer<O: MachineStepObserver>(&mut self, observer: &mut O) {
-        let t_cycle = self.scheduler.next_t_cycle();
         debug_assert_eq!(self.contexts.len(), self.machines.len());
+
+        self.prepare_t_cycle();
+        if self.topology.acts_between_phases() {
+            self.step_machines_phase_by_phase(observer);
+        } else {
+            self.step_machines_one_by_one(observer);
+        }
+        self.finish_t_cycle();
+    }
+
+    /// Lets the topology exchange signals between the machines, before any of them starts the T-cycle.
+    fn prepare_t_cycle(&mut self) {
+        let t_cycle = self.scheduler.next_t_cycle();
+        match &mut self.topology {
+            LinkTopology::None => {}
+            LinkTopology::Dmg04(cable) => cable.prepare_t_cycle(&mut self.machines),
+            LinkTopology::CgbInfrared(pair) => pair.prepare_t_cycle(&mut self.machines),
+            LinkTopology::Dmg07(adapter) => {
+                adapter.prepare_t_cycle(t_cycle, &mut self.machines);
+            }
+        }
+    }
+
+    /// Runs the whole T-cycle of each machine before the next one. The machines only see each other through the topology, so the order does not matter.
+    fn step_machines_one_by_one<O: MachineStepObserver>(&mut self, observer: &mut O) {
+        for (machine, context) in self.machines.iter_mut().zip(self.contexts.iter_mut()) {
+            *context = machine.step_t_cycle_with_observer(observer);
+        }
+    }
+
+    /// Keeps every machine at the same phase, for a topology that acts in the middle of the T-cycle.
+    fn step_machines_phase_by_phase<O: MachineStepObserver>(&mut self, observer: &mut O) {
+        let t_cycle = self.scheduler.next_t_cycle();
         for context in &mut self.contexts {
             context.reset_for_cycle(t_cycle);
         }
 
         for &phase in SchedulerPhase::all() {
-            for context in &mut self.contexts {
-                context.enter_phase(phase);
-            }
-
-            self.prepare_phase(phase);
-
             for (machine, context) in self.machines.iter_mut().zip(self.contexts.iter_mut()) {
+                context.enter_phase(phase);
                 machine.step_phase_with_context(context, observer);
             }
 
-            self.finish_phase(phase);
+            if let LinkTopology::Dmg07(adapter) = &mut self.topology {
+                adapter.finish_phase(phase, t_cycle, &mut self.machines);
+            }
         }
+    }
 
-        let next_t_cycle = t_cycle.next();
+    fn finish_t_cycle(&mut self) {
+        let next_t_cycle = self.scheduler.next_t_cycle().next();
         self.scheduler.set_next_t_cycle(next_t_cycle);
         for machine in &mut self.machines {
             machine.sync_scheduler_next_t_cycle(next_t_cycle);
-        }
-    }
-
-    fn prepare_phase(&mut self, phase: SchedulerPhase) {
-        let t_cycle = self.scheduler.next_t_cycle();
-        match &mut self.topology {
-            LinkTopology::None => {}
-            LinkTopology::Dmg04(cable) => cable.prepare_phase(phase, &mut self.machines),
-            LinkTopology::CgbInfrared(pair) => pair.prepare_phase(phase, &mut self.machines),
-            LinkTopology::Dmg07(adapter) => {
-                adapter.prepare_phase(phase, t_cycle, &mut self.machines);
-            }
-        }
-    }
-
-    fn finish_phase(&mut self, phase: SchedulerPhase) {
-        let t_cycle = self.scheduler.next_t_cycle();
-        match &mut self.topology {
-            LinkTopology::None | LinkTopology::Dmg04(_) => {}
-            LinkTopology::CgbInfrared(_) => {}
-            LinkTopology::Dmg07(adapter) => {
-                adapter.finish_phase(phase, t_cycle, &mut self.machines);
-            }
         }
     }
 
@@ -355,6 +363,13 @@ impl<S: TraceSink> LinkedMachines<S> {
 }
 
 impl LinkTopology {
+    const fn acts_between_phases(&self) -> bool {
+        match self {
+            Self::None | Self::Dmg04(_) | Self::CgbInfrared(_) => false,
+            Self::Dmg07(adapter) => adapter.byte_completion_pending(),
+        }
+    }
+
     const fn kind(&self) -> LinkedTopologyKind {
         match self {
             Self::None => LinkedTopologyKind::None,
@@ -534,6 +549,93 @@ mod tests {
             linked.machine(1).expect("right machine").snapshot(),
             independent_right.snapshot()
         );
+    }
+
+    /// A console that keeps transferring `DIV` over the link port with the given `SC` value and toggles its IR LED.
+    fn transferring_machine(model: ConsoleModel, sc: u8) -> Machine {
+        let mut rom = build_cgb_test_rom(0x80);
+        rom[0x0100..0x0104].copy_from_slice(&[0x00, 0xC3, 0x50, 0x01]);
+        #[rustfmt::skip]
+        let program = [
+            0xF0, 0x04,       // ldh a, (DIV)
+            0xE0, 0x01,       // ldh (SB), a
+            0xF6, 0xC0,       // or $C0
+            0xE0, 0x56,       // ldh (RP), a
+            0x3E, sc,         // ld a, sc
+            0xE0, 0x02,       // ldh (SC), a
+            0x06, 0xC0,       // ld b, $C0
+            0x05,             // wait: dec b
+            0x28, 0xEF,       // jr z, start
+            0xF0, 0x02,       // ldh a, (SC)
+            0x17,             // rla
+            0x38, 0xF8,       // jr c, wait
+            0x18, 0xE8,       // jr start
+        ];
+        rom.resize(32 * 1024, 0xFF);
+        rom[0x0150..0x0150 + program.len()].copy_from_slice(&program);
+
+        let mut machine =
+            Machine::new(MachineConfig::new(model).with_startup_mode(StartupMode::SkipBoot));
+        machine
+            .load_cartridge(rom)
+            .expect("transfer test ROM should load");
+        machine
+    }
+
+    #[test]
+    fn whole_t_cycles_match_phase_by_phase_stepping_on_every_topology() {
+        const T_CYCLES: usize = 20_000;
+
+        let dmg = |sc| transferring_machine(ConsoleModel::GameBoy, sc);
+        let cgb = |sc| transferring_machine(ConsoleModel::GameBoyColor, sc);
+
+        let mut dmg04 = LinkedMachines::new(vec![dmg(0x81), dmg(0x80)]).expect("DMG pair");
+        dmg04.attach_dmg04_cable().expect("DMG-04 cable");
+        let mut cgb_dmg04 = LinkedMachines::new(vec![cgb(0x80), cgb(0x83)]).expect("CGB pair");
+        cgb_dmg04.attach_dmg04_cable().expect("DMG-04 cable");
+        let mut dmg07 =
+            LinkedMachines::new(vec![dmg(0x80), dmg(0x80), dmg(0x80), dmg(0x81)]).expect("DMG x4");
+        let participants: Vec<_> = Dmg07Port::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(machine_index, port)| Dmg07Participant::new(machine_index, port))
+            .collect();
+        dmg07
+            .attach_dmg07_adapter(&participants)
+            .expect("DMG-07 adapter");
+        let mut infrared = LinkedMachines::new(vec![cgb(0x80), cgb(0x80)]).expect("CGB pair");
+        infrared.attach_cgb_infrared_pair().expect("IR pair");
+
+        for mut linked in [dmg04, cgb_dmg04, dmg07, infrared] {
+            let kind = linked.topology_kind();
+            let mut reference = linked.clone();
+            let mut phase_by_phase_t_cycles = 0;
+
+            for _ in 0..T_CYCLES {
+                linked.advance_t_cycle();
+                reference.prepare_t_cycle();
+                phase_by_phase_t_cycles += usize::from(reference.topology.acts_between_phases());
+                reference.step_machines_phase_by_phase(&mut NoopMachineStepObserver);
+                reference.finish_t_cycle();
+
+                assert_eq!(linked.contexts, reference.contexts, "{kind:?}");
+                assert_eq!(linked.topology, reference.topology, "{kind:?}");
+            }
+
+            for (machine, expected) in linked.machines.iter().zip(&reference.machines) {
+                assert_eq!(machine.snapshot(), expected.snapshot(), "{kind:?}");
+            }
+            if kind != LinkedTopologyKind::CgbInfrared {
+                assert!(
+                    linked.machines[0].take_serial_output_bytes().len() > 1,
+                    "{kind:?} should have completed transfers"
+                );
+            }
+            assert_eq!(
+                phase_by_phase_t_cycles > 0,
+                kind == LinkedTopologyKind::Dmg07
+            );
+        }
     }
 
     #[test]

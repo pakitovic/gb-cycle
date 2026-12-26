@@ -1,7 +1,6 @@
 use crate::debugger::TraceSink;
 use crate::external_port::ExternalPortAttachmentKind;
 use crate::machine::{Dmg04EndpointState, Machine};
-use crate::scheduler::SchedulerPhase;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Dmg04Cable {
@@ -17,18 +16,10 @@ impl Dmg04Cable {
         }
     }
 
-    /// Presents both ends of the cable to each console before its serial port advances.
+    /// Presents both ends of the cable to each console before its T-cycle starts.
     ///
     /// The clock levels are the ones that the masters reach on this T-cycle, so both consoles shift together. The data levels were latched when the clock fell, at least four T-cycles before the shift. A master that writes `SC` in the low half releases the clock after this point, and the other console sees that edge on the next T-cycle.
-    pub(crate) fn prepare_phase<S: TraceSink>(
-        &self,
-        phase: SchedulerPhase,
-        machines: &mut [Machine<S>],
-    ) {
-        if phase != SchedulerPhase::ExternalEventIngress {
-            return;
-        }
-
+    pub(crate) fn prepare_t_cycle<S: TraceSink>(&self, machines: &mut [Machine<S>]) {
         let (left, right) =
             indexed_pair_mut(machines, self.left_machine_index, self.right_machine_index);
         let left_state = left.dmg04_endpoint_state();
