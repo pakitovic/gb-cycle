@@ -1,3 +1,4 @@
+use crate::frontend::AUDIO_QUEUE_TARGET_MS;
 use gb_core::{
     APU_HOST_MAX_ABS_SAMPLE, Apu, ApuHostHpf, ApuHostSample, ApuRecordedChannelMask,
     ApuSampleCapture, ApuSampleCaptureError, ConsoleModel,
@@ -64,6 +65,8 @@ pub struct DesktopAudioOutput {
     console_model: ConsoleModel,
     channel_mask: ApuRecordedChannelMask,
     masked_mix_hpf: Option<ApuHostHpf>,
+    /// The queue starts empty, so the next submit puts silence first. Without it the first late frame would already cut the sound.
+    needs_priming: Cell<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -231,6 +234,7 @@ impl DesktopAudioOutput {
             console_model,
             channel_mask: ApuRecordedChannelMask::ALL,
             masked_mix_hpf: None,
+            needs_priming: Cell::new(true),
         };
         output.telemetry.log_event(
             "init",
@@ -350,6 +354,15 @@ impl DesktopAudioOutput {
                 .push(normalize_sample(sample.right) * sample_scale);
         }
 
+        if self.needs_priming.replace(false) {
+            let silent_frames =
+                AUDIO_QUEUE_TARGET_MS * f64::from(self.output_sample_rate_hz) / 1_000.0;
+            let silence = vec![0.0; silent_frames as usize * AUDIO_CHANNEL_COUNT as usize];
+            map_audio_result(
+                self.stream.put_data_f32(&silence),
+                "failed to queue SDL3 audio silence",
+            )?;
+        }
         map_audio_result(
             self.stream.put_data_f32(&self.interleaved_buffer),
             "failed to queue SDL3 audio samples",
@@ -558,6 +571,7 @@ impl DesktopAudioOutput {
             self.stream.clear(),
             "failed to clear queued SDL3 audio bytes",
         )?;
+        self.needs_priming.set(true);
         self.telemetry.log_event(
             "stream-clear",
             format!(

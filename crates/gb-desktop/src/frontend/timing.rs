@@ -243,12 +243,19 @@ impl FramePacer {
         self.reset_host_pacing();
     }
 
-    fn wait_until_next_frame(&mut self, audio_queue_ms: Option<f64>) -> FramePacingSample {
+    /// Waits until the host has spent as much time as the console did. `frame_share` is the emulated time in Game Boy frames.
+    fn wait_until_next_frame(
+        &mut self,
+        frame_share: f64,
+        audio_queue_ms: Option<f64>,
+    ) -> FramePacingSample {
         let audio_correction = audio_queue_pacing_correction_with_policy(
             audio_queue_ms,
             self.audio_queue_pacing_correction_enabled,
         );
-        self.next_frame_start += self.frame_duration + audio_correction;
+        self.next_frame_start +=
+            (self.frame_duration.mul_f64(frame_share) + audio_correction.delay)
+                .saturating_sub(audio_correction.advance);
         let now = Instant::now();
         if now < self.next_frame_start {
             let sleep_target_duration = self.next_frame_start - now;
@@ -258,7 +265,7 @@ impl FramePacer {
             FramePacingSample {
                 pacing_duration: sleep_target_duration,
                 sleep_target_duration,
-                audio_correction_duration: audio_correction,
+                audio_correction_duration: audio_correction.delay,
                 late_duration: Duration::ZERO,
                 oversleep_duration,
             }
@@ -268,7 +275,7 @@ impl FramePacer {
             FramePacingSample {
                 pacing_duration: Duration::ZERO,
                 sleep_target_duration: Duration::ZERO,
-                audio_correction_duration: audio_correction,
+                audio_correction_duration: audio_correction.delay,
                 late_duration,
                 oversleep_duration: Duration::ZERO,
             }
@@ -284,25 +291,56 @@ impl FramePacer {
     }
 }
 
+/// The most emulated time that one host frame can hold: a rest of a frame with the LCD off, and the whole frame after it.
+const MAX_FRAME_SHARE: f64 = 2.0;
+
+/// Emulated time between two T-cycles, in Game Boy frames.
+///
+/// A frame that spans an LCD-off period lasts longer than usual, and its audio does too. A session swap or a restored state can move the T-cycle counter anywhere, so the result is limited.
+fn emulated_frame_share(start_t_cycle: u64, end_t_cycle: u64, speed_mode: CgbSpeedMode) -> f64 {
+    let Some(t_cycles) = end_t_cycle.checked_sub(start_t_cycle) else {
+        return 1.0;
+    };
+    (t_cycles as f64 / scheduler_t_cycles_per_frame(speed_mode) as f64).min(MAX_FRAME_SHARE)
+}
+
+fn scheduler_t_cycles_per_frame(speed_mode: CgbSpeedMode) -> u64 {
+    match speed_mode {
+        CgbSpeedMode::Normal => DMG_T_CYCLES_PER_FRAME,
+        CgbSpeedMode::Double => DMG_T_CYCLES_PER_FRAME * 2,
+    }
+}
+
+/// How much longer or shorter a host frame has to be to bring the audio queue back to its target.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct AudioPacingCorrection {
+    delay: Duration,
+    advance: Duration,
+}
+
 fn audio_queue_pacing_correction_with_policy(
     audio_queue_ms: Option<f64>,
     correction_enabled: bool,
-) -> Duration {
-    if !correction_enabled {
-        return Duration::ZERO;
-    }
-
-    let Some(audio_queue_ms) = audio_queue_ms else {
-        return Duration::ZERO;
+) -> AudioPacingCorrection {
+    let Some(audio_queue_ms) = audio_queue_ms.filter(|_| correction_enabled) else {
+        return AudioPacingCorrection::default();
     };
 
-    let excess_ms = audio_queue_ms - (AUDIO_QUEUE_TARGET_MS + AUDIO_QUEUE_DEADBAND_MS);
-    if excess_ms <= 0.0 {
-        return Duration::ZERO;
+    let correction = |distance_ms: f64, max_ms: f64| {
+        let correction_ms =
+            ((distance_ms - AUDIO_QUEUE_DEADBAND_MS) * AUDIO_QUEUE_PACING_GAIN).clamp(0.0, max_ms);
+        Duration::from_secs_f64(correction_ms / 1_000.0)
+    };
+    AudioPacingCorrection {
+        delay: correction(
+            audio_queue_ms - AUDIO_QUEUE_TARGET_MS,
+            AUDIO_QUEUE_MAX_DELAY_MS,
+        ),
+        advance: correction(
+            AUDIO_QUEUE_TARGET_MS - audio_queue_ms,
+            AUDIO_QUEUE_MAX_ADVANCE_MS,
+        ),
     }
-
-    let correction_ms = (excess_ms * AUDIO_QUEUE_PACING_GAIN).min(AUDIO_QUEUE_MAX_CORRECTION_MS);
-    Duration::from_secs_f64(correction_ms / 1_000.0)
 }
 
 fn host_audio_capture_due_for_t_cycle(

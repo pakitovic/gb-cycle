@@ -111,10 +111,14 @@ pub(crate) const SGB_HOST_FRAMEBUFFER_WIDTH: u32 = SGB_FRAME_WIDTH as u32;
 pub(crate) const SGB_HOST_FRAMEBUFFER_HEIGHT: u32 = SGB_FRAME_HEIGHT as u32;
 #[cfg(test)]
 const FRAMEBUFFER_PITCH_BYTES: usize = FRAMEBUFFER_WIDTH as usize * 3;
-const AUDIO_QUEUE_TARGET_MS: f64 = 96.0;
-const AUDIO_QUEUE_DEADBAND_MS: f64 = 24.0;
+/// Queued playback audio that the frame pacer aims for: enough to survive a few late frames, and short enough to go unnoticed.
+pub(crate) const AUDIO_QUEUE_TARGET_MS: f64 = 64.0;
+/// The host device takes audio in chunks, so the queue moves by about this much on its own.
+const AUDIO_QUEUE_DEADBAND_MS: f64 = 12.0;
 const AUDIO_QUEUE_PACING_GAIN: f64 = 0.10;
-const AUDIO_QUEUE_MAX_CORRECTION_MS: f64 = 4.0;
+const AUDIO_QUEUE_MAX_DELAY_MS: f64 = 4.0;
+/// Refilling runs the game slightly fast, so it is limited to about 3 %.
+const AUDIO_QUEUE_MAX_ADVANCE_MS: f64 = 0.5;
 const PERFORMANCE_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 const EXPECTED_SCANLINE_T_CYCLES: usize = 456;
 const INPUT_POLL_SLICE_T_CYCLES: usize = 256;
@@ -1699,6 +1703,7 @@ fn run_desktop_prepared(
         let mut rewound_this_frame = false;
         let mut fast_forwarded_this_frame = false;
         let mut emulated_frames = 1;
+        let frame_start_t_cycle = machine.next_t_cycle().get();
         let step_result =
             if rewind_hold_active(&runtime) && rewind_actions_available(&session, &machine) {
                 let rewind_steps =
@@ -1931,7 +1936,12 @@ fn run_desktop_prepared(
             frame_pacer.reset_host_pacing();
             FramePacingSample::default()
         } else {
-            frame_pacer.wait_until_next_frame(audio_queue_ms_before_pacing)
+            let frame_share = emulated_frame_share(
+                frame_start_t_cycle,
+                machine.next_t_cycle().get(),
+                machine.speed().current_speed(),
+            );
+            frame_pacer.wait_until_next_frame(frame_share, audio_queue_ms_before_pacing)
         };
         let audio_queue_ms_after_pacing = runtime
             .audio_output

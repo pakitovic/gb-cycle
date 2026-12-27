@@ -7,7 +7,7 @@ fn frame_pacer_and_performance_counter_cover_idle_paths() {
         super::super::frame_duration_for_config(&DesktopConfig::default()),
     );
     frame_pacer.next_frame_start = Instant::now() - Duration::from_secs(1);
-    let pacing = frame_pacer.wait_until_next_frame(None);
+    let pacing = frame_pacer.wait_until_next_frame(1.0, None);
     assert_eq!(pacing.pacing_duration, Duration::ZERO);
     assert_eq!(pacing.sleep_target_duration, Duration::ZERO);
     assert!(pacing.late_duration > Duration::ZERO);
@@ -399,4 +399,31 @@ fn rtc_resync_preserves_clock_source() {
     let mut host = HostRtcSync::new(UNIX_EPOCH);
     host.resync_to_host_clock();
     assert_eq!(host.clock_source, CartridgeRtcClockSource::HostWallClock);
+}
+
+#[test]
+fn frame_pacer_waits_for_the_emulated_time_of_a_frame() {
+    let frame_duration = super::super::frame_duration_for_config(&DesktopConfig::default());
+    let mut frame_pacer = super::super::FramePacer::new(true, frame_duration);
+    let start = Instant::now() - Duration::from_secs(10);
+
+    for (frame_share, expected) in [(1.0, frame_duration), (1.5, frame_duration.mul_f64(1.5))] {
+        frame_pacer.next_frame_start = start;
+        let pacing = frame_pacer.wait_until_next_frame(frame_share, None);
+        let deadline = frame_pacer.next_frame_start - pacing.late_duration;
+        assert_eq!(deadline - start, expected);
+    }
+}
+
+#[test]
+fn emulated_frame_share_follows_the_console_clock() {
+    let frame = super::super::DMG_T_CYCLES_PER_FRAME;
+    let share = super::super::emulated_frame_share;
+
+    assert_eq!(share(100, 100 + frame, CgbSpeedMode::Normal), 1.0);
+    assert_eq!(share(100, 100 + 2 * frame, CgbSpeedMode::Double), 1.0);
+    assert_eq!(share(100, 100 + frame / 2, CgbSpeedMode::Normal), 0.5);
+    // A restored state can move the counter in both directions.
+    assert_eq!(share(100, 0, CgbSpeedMode::Normal), 1.0);
+    assert_eq!(share(0, 1_000 * frame, CgbSpeedMode::Normal), 2.0);
 }

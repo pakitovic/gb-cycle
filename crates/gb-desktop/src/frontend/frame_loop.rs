@@ -647,6 +647,15 @@ fn stop_forced_blank_started(
     ) && machine.ppu().snapshot().visible_output == PpuVisibleOutputState::ForcedBlank
 }
 
+fn lcd_off_for_a_whole_frame(machine: &DesktopEmulationSession, frame_start_t_cycle: u64) -> bool {
+    !machine.ppu().lcd_state().is_enabled()
+        && emulated_frame_share(
+            frame_start_t_cycle,
+            machine.next_t_cycle().get(),
+            machine.speed().current_speed(),
+        ) >= 1.0
+}
+
 fn submit_frame_audio(runtime: &mut FrontendRuntime) -> Result<(), String> {
     if let Some(audio_output) = &mut runtime.audio_output {
         audio_output.submit_captured_samples()?;
@@ -856,6 +865,7 @@ fn step_until_next_frame(
     let mut ly_0_lcd_disabled_t_cycles = 0usize;
     let mut ly_0_stall_lcd_disabled_t_cycles = 0usize;
     let mut previous_lcd_enabled = context.machine.ppu().lcd_state().is_enabled();
+    let frame_start_t_cycle = context.machine.next_t_cycle().get();
 
     loop {
         if !context.session.test_runner {
@@ -882,6 +892,25 @@ fn step_until_next_frame(
             }
         }
         if emulation_paused(context.machine, context.runtime) {
+            return Ok(StepUntilNextFrameResult {
+                signal: LoopSignal::Continue,
+                emulation_profile_request: None,
+                frame_loop_telemetry: FrameLoopTelemetry::default(),
+                stop_forced_blank: false,
+            });
+        }
+        // The PPU reaches no frame boundary while the LCD is off, which can last for many frames. Ending the host frame here keeps the pacing, the audio queue and the picture in step with the console. Automated runs count PPU frames, so they keep waiting for the boundary.
+        if !context.session.test_runner
+            && context.session.benchmark.is_none()
+            && !collect_frame_telemetry
+            && lcd_off_for_a_whole_frame(context.machine, frame_start_t_cycle)
+        {
+            submit_frame_audio(context.runtime)?;
+            maybe_flush_runtime_save_sessions_at_frame_boundary(
+                context.runtime,
+                context.machine,
+                Instant::now(),
+            )?;
             return Ok(StepUntilNextFrameResult {
                 signal: LoopSignal::Continue,
                 emulation_profile_request: None,
