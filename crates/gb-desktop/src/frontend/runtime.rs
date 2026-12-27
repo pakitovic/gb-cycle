@@ -23,7 +23,7 @@ use gb_core::{
     CpuExecutionState, CpuRegisters, CpuSnapshot,
     DEFAULT_CGB_IR_OPTICAL_PROPAGATION_DELAY_T_CYCLES, DMG_T_CYCLES_PER_FRAME,
     DMG_T_CYCLES_PER_SECOND, DebugWramAddressSample, ExecutionMode, HardwareRevision,
-    InterruptControllerSnapshot, JoypadButton, JoypadSnapshot,
+    InterruptControllerSnapshot, JoypadButton, JoypadSnapshot, LinkedMachines,
     MAX_CGB_IR_OPTICAL_PROPAGATION_DELAY_T_CYCLES, MIN_CGB_IR_OPTICAL_PROPAGATION_DELAY_T_CYCLES,
     Machine, MachineConfig, MachineRewindBuffer, MachineRewindFrameBoundaryTracker,
     MachineStepObserver, MachineStepRegion, PersistentCartState, PocketCameraFrame,
@@ -56,6 +56,7 @@ use crate::input::{
     gamepad_button_binding_from_sdl_button, gamepad_trigger_axis_is_pressed,
     gamepad_trigger_axis_next_pressed,
 };
+use crate::link_workers::LinkWorkers;
 use crate::linked_session::DesktopEmulationSession;
 use crate::menu::{
     CgbInfraredHudSnapshot, CgbInfraredParticipantHudSnapshot, CompactMenuLabel,
@@ -492,6 +493,8 @@ struct FrontendRuntime {
     ch4_startup_trace: DesktopCh4StartupTraceCapture,
     cpu_window_trace: DesktopCpuWindowTraceCapture,
     printer_output: PrinterOutputState,
+    /// Started by the first `DMG-07` session, and kept for the next ones.
+    link_workers: Option<LinkWorkers>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1371,6 +1374,8 @@ fn run_desktop_prepared(
     let startup_external_port_selection =
         if startup_links_peer && options.config.launch.console_model.allows_ext_port_menu() {
             DesktopExternalPortSelection::GameLink
+        } else if options.dmg07_player_count.is_some() {
+            DesktopExternalPortSelection::FourPlayerAdapter
         } else {
             DesktopExternalPortSelection::None
         };
@@ -1386,7 +1391,7 @@ fn run_desktop_prepared(
         current_dir,
         loaded_rom,
         linked_secondary_rom,
-        dmg07_player_count: None,
+        dmg07_player_count: options.dmg07_player_count,
         cgb_infrared_link_active: false,
         pokemon_pikachu_color_active: false,
         pokemon_pikachu_color_gift: PokemonPikachuColorGift::default(),
@@ -1552,6 +1557,7 @@ fn run_desktop_prepared(
         ch4_startup_trace: DesktopCh4StartupTraceCapture::from_env()?,
         cpu_window_trace: DesktopCpuWindowTraceCapture::from_env(),
         printer_output: PrinterOutputState::default(),
+        link_workers: None,
     };
     apply_canvas_video_options_for_dimensions(
         &mut canvas,

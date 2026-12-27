@@ -63,6 +63,7 @@ fn run_desktop_supports_headless_startup_with_and_without_an_initial_rom() {
         DesktopRunOptions {
             rom_path: None,
             linked_peer_rom_path: None,
+            dmg07_player_count: None,
             benchmark_path: None,
             exit_after_frames: None,
             config: launcher_config,
@@ -87,6 +88,7 @@ fn run_desktop_supports_headless_startup_with_and_without_an_initial_rom() {
         DesktopRunOptions {
             rom_path: Some(rom_path),
             linked_peer_rom_path: None,
+            dmg07_player_count: None,
             benchmark_path: None,
             exit_after_frames: None,
             config: rom_config,
@@ -121,6 +123,7 @@ fn run_desktop_test_runner_exits_after_frames_without_settings_writes() {
         DesktopRunOptions {
             rom_path: Some(rom_path),
             linked_peer_rom_path: None,
+            dmg07_player_count: None,
             benchmark_path: None,
             exit_after_frames: Some(2),
             config,
@@ -158,6 +161,7 @@ fn run_desktop_writes_audio_recordings_and_stems() {
         DesktopRunOptions {
             rom_path: Some(rom_path),
             linked_peer_rom_path: None,
+            dmg07_player_count: None,
             benchmark_path: None,
             exit_after_frames: None,
             config,
@@ -381,6 +385,7 @@ fn run_desktop_persists_skip_boot_after_missing_boot_rom_startup_fallback() {
         DesktopRunOptions {
             rom_path: None,
             linked_peer_rom_path: None,
+            dmg07_player_count: None,
             benchmark_path: None,
             exit_after_frames: None,
             config,
@@ -434,6 +439,7 @@ fn run_desktop_processes_hotkeys_plus_video_and_audio_menu_actions() {
         DesktopRunOptions {
             rom_path: Some(rom_path.clone()),
             linked_peer_rom_path: None,
+            dmg07_player_count: None,
             benchmark_path: None,
             exit_after_frames: None,
             config,
@@ -500,6 +506,7 @@ fn run_desktop_processes_input_and_system_menu_actions() {
         DesktopRunOptions {
             rom_path: Some(rom_path.clone()),
             linked_peer_rom_path: None,
+            dmg07_player_count: None,
             benchmark_path: None,
             exit_after_frames: None,
             config,

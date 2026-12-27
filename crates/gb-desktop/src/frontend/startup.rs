@@ -53,6 +53,24 @@ fn load_initial_emulation_session(
             diagnostics.extend(secondary_loaded.diagnostics);
             Ok((machine, diagnostics))
         }
+        (Some(rom_bytes), None, false, DesktopExternalPortSelection::FourPlayerAdapter)
+            if let Some(player_count) = session.dmg07_player_count =>
+        {
+            let loaded = load_dmg07_machines_for_rom(
+                &session.config,
+                &session.current_dir,
+                rom_bytes,
+                player_count,
+                "DMG-07 desktop startup",
+            )?;
+            for warning in &loaded.boot_rom_fallback_warnings {
+                log_boot_rom_fallback_warning(Some(warning));
+            }
+            session.config = loaded.effective_config;
+            let mut machine = loaded.machine;
+            apply_session_pocket_camera_frame_to_desktop_session(session, &mut machine)?;
+            Ok((machine, loaded.diagnostics))
+        }
         (Some(rom_bytes), _, _, _) => {
             let loaded = load_machine_for_rom(&session.config, &session.current_dir, rom_bytes)?;
             log_boot_rom_fallback_warning(loaded.boot_rom_fallback_warning.as_deref());

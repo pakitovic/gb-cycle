@@ -75,6 +75,8 @@ Own passive and active external-port topologies that span more than one console,
 - `bus` / CGB infrared state owns `RP`, the emitter latch, read-enable latches, sensor counter, and effective-signal readback.
 - `link` owns topology, cable routing, CGB IR peer optical routing, single-accessory IR protocol sessions, and shared T-cycle timing.
 - Linked sessions expose public attach / detach operations for session-owned topologies such as `DMG-04` or `DMG-07`; callers should not need to mutate individual member machines' `external_port` attachments just to disconnect or reconnect a session-owned cable or adapter.
+- `LinkedMachines` tells its caller for how many T-cycles no console can see another one (`independent_t_cycles`). Only the `DMG-07` knows this in advance: the adapter clocks every bit and has already scheduled the next one, so nothing that a console does before then reaches the others. Within such a stretch a frontend may step the consoles in any order or on several host threads (`advance_independent_t_cycles`), and the emulated result is the same. A `DMG-04` cable or a CGB IR pair has no such stretch, because any console can change its line on the next T-cycle.
+- The core never starts threads. A frontend that wants them owns them.
 - Frontends and harnesses own player-slot UX, windows, audio muting, and host transport.
 
 ## Dependencies

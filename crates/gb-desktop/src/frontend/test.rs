@@ -734,6 +734,7 @@ impl FrontendHarness {
                 finished: false,
             },
             printer_output: super::PrinterOutputState::default(),
+            link_workers: None,
         };
 
         Self {

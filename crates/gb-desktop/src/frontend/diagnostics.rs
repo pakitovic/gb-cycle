@@ -1433,6 +1433,14 @@ impl DesktopTraceServiceFlags {
 }
 
 impl DesktopTcycleHostServices {
+    /// Whether the services read nothing but the first console, and none of them has to interrupt it.
+    const fn only_need_the_first_console(&self) -> bool {
+        !self.sync_gamepad_rumble
+            && !self.record_rewind
+            && !self.drain_printer
+            && !self.traces.any()
+    }
+
     fn from_runtime_state(
         session: &DesktopSession,
         machine: &DesktopEmulationSession,

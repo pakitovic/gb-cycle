@@ -127,7 +127,7 @@ impl Dmg07Adapter {
     pub(crate) fn prepare_t_cycle<S: TraceSink>(
         &mut self,
         t_cycle: TCycle,
-        machines: &mut [Machine<S>],
+        machines: &mut [Box<Machine<S>>],
     ) {
         if !self.byte_engine.should_queue_bit(t_cycle) {
             return;
@@ -155,11 +155,22 @@ impl Dmg07Adapter {
         self.byte_engine.byte_completion_pending
     }
 
+    /// How many T-cycles from `t_cycle` on the adapter leaves the consoles alone: it neither clocks a bit nor collects a byte.
+    pub(crate) fn idle_t_cycles(&self, t_cycle: TCycle) -> u64 {
+        if self.byte_completion_pending() {
+            return 0;
+        }
+        self.byte_engine
+            .next_bit_t_cycle
+            .get()
+            .saturating_sub(t_cycle.get())
+    }
+
     pub(crate) fn finish_phase<S: TraceSink>(
         &mut self,
         phase: SchedulerPhase,
         t_cycle: TCycle,
-        machines: &mut [Machine<S>],
+        machines: &mut [Box<Machine<S>>],
     ) {
         if phase != SchedulerPhase::AutonomousPeripheralTicks
             || !self.byte_engine.take_byte_completion_pending()
@@ -187,7 +198,7 @@ impl Dmg07Adapter {
         self.byte_engine.schedule_next_byte(t_cycle, delay);
     }
 
-    pub(crate) fn detach<S: TraceSink>(&self, machines: &mut [Machine<S>]) {
+    pub(crate) fn detach<S: TraceSink>(&self, machines: &mut [Box<Machine<S>>]) {
         for machine_index in self.machine_by_port.iter().copied().flatten() {
             machines[machine_index].set_external_port_attachment(ExternalPortAttachmentKind::None);
         }

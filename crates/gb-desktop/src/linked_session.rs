@@ -538,6 +538,13 @@ impl DesktopEmulationSession {
         *self = Self::new_single(linked_session.into_primary_machine());
     }
 
+    pub fn linked_dmg07_mut(&mut self) -> Option<&mut LinkedMachines<TraceSummaryBuffer>> {
+        match self {
+            Self::LinkedDmg07 { linked, .. } => Some(linked),
+            _ => None,
+        }
+    }
+
     pub fn step_t_cycle(&mut self) {
         match self {
             Self::Transitioning => {

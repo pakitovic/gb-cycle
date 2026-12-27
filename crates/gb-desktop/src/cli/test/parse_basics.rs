@@ -9,6 +9,7 @@ fn parse_defaults_to_the_expected_dmg_desktop_baseline() {
     };
     assert_eq!(options.rom_path, Some(PathBuf::from("roms/tetris.gb")));
     assert_eq!(options.linked_peer_rom_path, None);
+    assert_eq!(options.dmg07_player_count, None);
     assert_eq!(options.exit_after_frames, None);
     assert_eq!(options.audio_recording, None);
     assert!(!options.test_runner);
@@ -181,4 +182,28 @@ fn parse_supports_gamepad_overrides() {
         options.config.input.gamepad.bindings.b,
         GamepadButtonBinding::East
     );
+}
+
+#[test]
+fn parse_dmg07_players_needs_a_rom_and_a_free_link_port() {
+    let CliAction::Run(options) =
+        parse_cli_arguments(["race.gb", "--dmg07-players", "4"]).expect("4 players should parse")
+    else {
+        panic!("expected run action");
+    };
+    assert_eq!(
+        options.dmg07_player_count,
+        Some(crate::player_slots::DesktopDmg07PlayerCount::Four)
+    );
+
+    for arguments in [
+        &["race.gb", "--dmg07-players"][..],
+        &["race.gb", "--dmg07-players", "5"],
+        &["--dmg07-players", "4"],
+        &["race.gb", "--dmg07-players", "2", "--link-rom", "race.gb"],
+        &["race.gb", "--dmg07-players", "2", "--model", "SGB"],
+    ] {
+        let error = parse_cli_arguments(arguments).expect_err("should be rejected");
+        assert!(error.contains("--dmg07-players"), "{error}");
+    }
 }

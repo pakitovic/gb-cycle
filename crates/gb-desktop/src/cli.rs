@@ -1,6 +1,7 @@
 use crate::audio_recording::{
     DEFAULT_AUDIO_RECORDING_SAMPLE_RATE_HZ, DesktopAudioRecordingOptions,
 };
+use crate::player_slots::DesktopDmg07PlayerCount;
 use gb_core::{ApuRecordedChannel, ExecutionMode, HardwareRevision, SgbVideoStandard, StartupMode};
 use gb_desktop::{
     AudioOptions, BootRomVerificationMode, DesktopConfig, DesktopConsoleModel,
@@ -21,6 +22,7 @@ pub enum CliAction {
 pub struct DesktopRunOptions {
     pub rom_path: Option<PathBuf>,
     pub linked_peer_rom_path: Option<PathBuf>,
+    pub dmg07_player_count: Option<DesktopDmg07PlayerCount>,
     pub benchmark_path: Option<PathBuf>,
     pub exit_after_frames: Option<u64>,
     pub config: DesktopConfig,
@@ -60,6 +62,7 @@ where
     let mut arguments = arguments.into_iter();
     let mut rom_path = None;
     let mut linked_peer_rom_path = None;
+    let mut dmg07_player_count = None;
     let mut benchmark_path = None;
     let mut exit_after_frames = None;
     let mut audio_recording_path = None;
@@ -226,6 +229,12 @@ where
                 };
                 linked_peer_rom_path = Some(PathBuf::from(value.as_ref()));
             }
+            "--dmg07-players" => {
+                let Some(value) = arguments.next() else {
+                    return Err("--dmg07-players requires a value".to_string());
+                };
+                dmg07_player_count = Some(parse_dmg07_player_count(value.as_ref())?);
+            }
             "--exit-after-frames" => {
                 let Some(value) = arguments.next() else {
                     return Err("--exit-after-frames requires a value".to_string());
@@ -307,6 +316,17 @@ where
     if linked_peer_rom_path.is_some() && rom_path.is_none() {
         return Err("--link-rom requires a primary ROM positional argument".to_string());
     }
+    if dmg07_player_count.is_some() {
+        if rom_path.is_none() {
+            return Err("--dmg07-players requires a ROM positional argument".to_string());
+        }
+        if linked_peer_rom_path.is_some() {
+            return Err("--dmg07-players cannot be combined with --link-rom".to_string());
+        }
+        if !config.launch.console_model.allows_ext_port_menu() {
+            return Err("--dmg07-players requires a --model with a link port".to_string());
+        }
+    }
     if benchmark_path.is_some() && rom_path.is_some() {
         return Err(
             "--benchmark supplies the ROM path from the case TOML; omit the positional ROM path"
@@ -351,6 +371,7 @@ where
     Ok(CliAction::Run(Box::new(DesktopRunOptions {
         rom_path,
         linked_peer_rom_path,
+        dmg07_player_count,
         benchmark_path,
         exit_after_frames,
         config,
@@ -450,6 +471,7 @@ pub fn help_text() -> &'static str {
         "  --audio-record-stems <all|ch1,ch2,ch3,ch4>\n",
         "                                         Record isolated channel sidecars with solo DC-blocking after NR51/NR50\n",
         "  --link-rom <path>                      Start a local linked DMG-04 session with this secondary ROM\n",
+        "  --dmg07-players <2|3|4>                Start a local DMG-07 4-Player Adapter session with that many consoles\n",
         "  --exit-after-frames <n>                Exit automatically after presenting n emulated frames\n",
         "  --no-gamepad                           Disable SDL gamepad input\n",
         "  --gamepad-direction <dpad-only|left-stick|both>\n",
@@ -482,6 +504,17 @@ pub fn help_text() -> &'static str {
         "\n",
         "If no ROM is provided, gb-desktop opens without a cartridge and starts in the in-window menu.\n",
     )
+}
+
+fn parse_dmg07_player_count(value: &str) -> Result<DesktopDmg07PlayerCount, String> {
+    match value {
+        "2" => Ok(DesktopDmg07PlayerCount::Two),
+        "3" => Ok(DesktopDmg07PlayerCount::Three),
+        "4" => Ok(DesktopDmg07PlayerCount::Four),
+        _ => Err(format!(
+            "unsupported --dmg07-players value {value:?}; expected one of: 2, 3, 4"
+        )),
+    }
 }
 
 fn parse_console_model(value: &str) -> Result<DesktopConsoleModel, String> {

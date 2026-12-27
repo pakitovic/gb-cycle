@@ -4,6 +4,7 @@ mod bootrom;
 mod cli;
 mod frontend;
 mod input;
+mod link_workers;
 mod linked_session;
 mod menu;
 mod player_slots;

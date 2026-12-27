@@ -42,7 +42,7 @@ impl CgbInfraredPair {
         }
     }
 
-    pub(crate) fn prepare_t_cycle<S: TraceSink>(&mut self, machines: &mut [Machine<S>]) {
+    pub(crate) fn prepare_t_cycle<S: TraceSink>(&mut self, machines: &mut [Box<Machine<S>>]) {
         let (left, right) =
             indexed_pair_mut(machines, self.left_machine_index, self.right_machine_index);
         let left_emitter_on = left.cgb_infrared_emitter_on();
@@ -58,7 +58,7 @@ impl CgbInfraredPair {
         right.set_cgb_infrared_external_input(delayed_left_emitter);
     }
 
-    pub(crate) fn detach<S: TraceSink>(&self, machines: &mut [Machine<S>]) {
+    pub(crate) fn detach<S: TraceSink>(&self, machines: &mut [Box<Machine<S>>]) {
         let (left, right) =
             indexed_pair_mut(machines, self.left_machine_index, self.right_machine_index);
         left.set_cgb_infrared_external_input(false);
