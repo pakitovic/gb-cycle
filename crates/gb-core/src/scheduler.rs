@@ -342,10 +342,26 @@ impl GlobalScheduler {
     {
         let mut context = self.prepare_cycle_context();
 
-        for &phase in SchedulerPhase::all() {
-            context.enter_phase(phase);
-            visit_phase(&mut context);
+        // Each phase gets its own copy of `visit_phase`, so the compiler resolves the phase once instead of on every T-cycle. A loop over `SchedulerPhase::all` is slower in a PGO build.
+        macro_rules! visit {
+            ($($phase:ident),+ $(,)?) => {
+                $(
+                    context.enter_phase(SchedulerPhase::$phase);
+                    visit_phase(&mut context);
+                )+
+            };
         }
+        visit!(
+            ExternalEventIngress,
+            MasterClockTick,
+            DerivedEdgeResolution,
+            AutonomousPeripheralTicks,
+            BusArbitration,
+            CpuMicroOperation,
+            MmioSideEffectCommit,
+            InterruptAggregation,
+            CpuWakeInterruptEvaluation,
+        );
 
         self.next_t_cycle = self.next_t_cycle.next();
         context
