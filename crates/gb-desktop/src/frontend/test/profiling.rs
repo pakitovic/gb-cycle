@@ -21,34 +21,33 @@ fn performance_window_title_formats_the_runtime_metrics() {
 }
 
 #[test]
-fn audio_queue_pacing_correction_ignores_nominal_latency_and_caps_large_backlogs() {
-    assert_eq!(
-        super::super::audio_queue_pacing_correction_with_policy(None, true),
-        Duration::ZERO
-    );
-    assert_eq!(
-        super::super::audio_queue_pacing_correction_with_policy(
-            Some(super::super::AUDIO_QUEUE_TARGET_MS + super::super::AUDIO_QUEUE_DEADBAND_MS,),
-            true,
-        ),
-        Duration::ZERO
-    );
+fn audio_queue_pacing_correction_keeps_the_queue_near_its_target() {
+    let correction = |queue_ms, enabled| {
+        let correction = super::super::audio_queue_pacing_correction_with_policy(queue_ms, enabled);
+        (correction.delay, correction.advance)
+    };
+    let target = super::super::AUDIO_QUEUE_TARGET_MS;
+    let deadband = super::super::AUDIO_QUEUE_DEADBAND_MS;
+    let none = (Duration::ZERO, Duration::ZERO);
+    let ms = |value: f64| Duration::from_secs_f64(value / 1_000.0);
 
-    let modest_correction = super::super::audio_queue_pacing_correction_with_policy(
-        Some(super::super::AUDIO_QUEUE_TARGET_MS + super::super::AUDIO_QUEUE_DEADBAND_MS + 20.0),
-        true,
-    );
-    assert!(modest_correction > Duration::ZERO);
-    assert_eq!(modest_correction, Duration::from_millis(2));
-
+    assert_eq!(correction(None, true), none);
+    assert_eq!(correction(Some(target + deadband), true), none);
+    assert_eq!(correction(Some(target - deadband), true), none);
     assert_eq!(
-        super::super::audio_queue_pacing_correction_with_policy(Some(2_000.0), true),
-        Duration::from_secs_f64(super::super::AUDIO_QUEUE_MAX_CORRECTION_MS / 1_000.0)
+        correction(Some(target + deadband + 20.0), true),
+        (ms(2.0), Duration::ZERO)
     );
     assert_eq!(
-        super::super::audio_queue_pacing_correction_with_policy(Some(2_000.0), false),
-        Duration::ZERO
+        correction(Some(2_000.0), true),
+        (ms(super::super::AUDIO_QUEUE_MAX_DELAY_MS), Duration::ZERO)
     );
+    assert_eq!(
+        correction(Some(0.0), true),
+        (Duration::ZERO, ms(super::super::AUDIO_QUEUE_MAX_ADVANCE_MS))
+    );
+    assert_eq!(correction(Some(2_000.0), false), none);
+    assert_eq!(correction(Some(0.0), false), none);
 }
 
 #[test]

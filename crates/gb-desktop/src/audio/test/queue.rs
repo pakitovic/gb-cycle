@@ -226,3 +226,26 @@ fn desktop_audio_output_controls_pause_volume_and_buffer_reset() {
 
     output.flush().expect("flush");
 }
+
+#[test]
+fn an_empty_queue_starts_with_the_target_latency() {
+    let _guard = crate::lock_sdl_test();
+    let audio = init_audio_subsystem();
+    let mut output = DesktopAudioOutput::new(&audio, &test_audio_options(), ConsoleModel::GameBoy)
+        .expect("audio output");
+    output.pause().expect("pause");
+    let sample = ApuHostSample { left: 0, right: 0 };
+    let submit = |output: &mut DesktopAudioOutput| {
+        push_captured_sample(output, sample);
+        output.submit_captured_samples().expect("submit");
+        let telemetry = output.take_last_submit_telemetry().expect("telemetry");
+        telemetry.queued_ms_after.expect("queued duration")
+            - telemetry.queued_ms_before.expect("queued duration")
+            - telemetry.enqueued_ms.expect("enqueued duration")
+    };
+
+    assert!((submit(&mut output) - crate::frontend::AUDIO_QUEUE_TARGET_MS).abs() < 0.1);
+    assert!(submit(&mut output).abs() < 0.1);
+    output.clear_buffer().expect("clear");
+    assert!((submit(&mut output) - crate::frontend::AUDIO_QUEUE_TARGET_MS).abs() < 0.1);
+}

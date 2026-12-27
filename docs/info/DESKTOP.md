@@ -89,6 +89,8 @@ Desktop frame pacing and the performance HUD speed percentage use the effective 
 
 Desktop playback consumes the typed post-HPF `ApuHostSample` boundary from `gb-core`; the frontend only performs final host-side normalization, SDL3 queueing, and optional recording. In CGB double-speed, desktop captures that host boundary only on the undoubled APU/LCD-domain tick, so a double-speed video frame enqueues roughly one frame of host audio rather than two.
 
+The host spends as much time on each frame as the console did, so audio is produced at the rate it is played. The PPU reaches no frame boundary while the LCD is off, so `gb-desktop` ends a host frame after one frame period of LCD-off time and paces it like any other; `--test-runner` and `--benchmark` runs count PPU frames and keep waiting for the boundary. Playback aims for about 64 ms of queued audio: an empty queue starts with that much silence, and the pacer then makes frames slightly longer or shorter to stay near it.
+
 `--audio-record <path.wav|path.aifc>` writes direct digital stereo output before frontend mute/volume controls. `--audio-record-rate <hz>` defaults to `96000`. `--audio-record-stems <all|ch1,ch2,ch3,ch4>` writes isolated sidecars next to the main recording path for channel investigation.
 
 `CONFIG -> AUDIO -> RECORD` starts/stops automatic `WAV` capture under an `audios/` directory next to the loaded ROM and uses the current desktop channel selection. `CONFIG -> AUDIO -> CH1/CH2/CH3/CH4` are host diagnostic masks: they do not rewrite `NR51`, `NR50`, or any APU register. Full-mix playback/recording uses the typed post-HPF stream; selected submixes ask `gb-core` for the chosen pre-HPF routed mix and then run a dedicated host-side T-cycle HPF before playback/encoding.

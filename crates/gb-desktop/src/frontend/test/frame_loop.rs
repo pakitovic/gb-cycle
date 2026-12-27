@@ -362,3 +362,30 @@ fn step_until_next_frame_returns_profile_requests_for_sampled_frames() {
     assert!(request.breakdown.host_event_poll_duration <= Duration::from_millis(50));
     assert!(request.breakdown.host_audio_submit_duration <= Duration::from_millis(50));
 }
+
+/// Steps one host frame with the LCD off and returns how many T-cycles it took.
+fn lcd_off_frame_t_cycles(harness: &mut FrontendHarness) -> u64 {
+    harness.machine.write_bus(0xFF40, 0x00);
+    let start = harness.machine.next_t_cycle().get();
+    harness
+        .step_until_next_frame()
+        .expect("LCD-off frame should step");
+    harness.machine.next_t_cycle().get() - start
+}
+
+#[test]
+fn step_until_next_frame_ends_while_the_lcd_stays_off() {
+    let _guard = crate::lock_sdl_test();
+    let frame = super::super::DMG_T_CYCLES_PER_FRAME;
+    let slice = super::super::INPUT_POLL_SLICE_T_CYCLES as u64;
+
+    let mut harness = FrontendHarness::new("lcd-off-frame", true, false, false);
+    let single = lcd_off_frame_t_cycles(&mut harness);
+    assert!((frame..frame + slice).contains(&single), "{single}");
+
+    harness
+        .execute_action(super::super::MenuAction::SetGameLinkSameGame)
+        .expect("GAME LINK action should build a fresh DMG-04 session");
+    let linked = lcd_off_frame_t_cycles(&mut harness);
+    assert!((frame..frame + slice).contains(&linked), "{linked}");
+}
