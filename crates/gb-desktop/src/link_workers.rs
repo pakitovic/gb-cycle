@@ -180,7 +180,21 @@ impl Drop for PanicNotice<'_> {
     }
 }
 
+/// Asks macOS to run this thread ahead of background work. A frame waits for its slowest console, so on a loaded host one worker without a core slows the whole session down.
+///
+/// Other hosts keep the default priority, because the effect is only measured on macOS.
+#[cfg(target_os = "macos")]
+fn raise_priority() {
+    use sdl3::sys::thread::{SDL_SetCurrentThreadPriority, SDL_ThreadPriority};
+
+    // SAFETY: the call takes no pointers and only changes the calling thread.
+    // Without the higher priority the session is only slower, so a failure is not an error.
+    let _ = unsafe { SDL_SetCurrentThreadPriority(SDL_ThreadPriority::HIGH) };
+}
+
 fn run_worker(slot: &Slot) {
+    #[cfg(target_os = "macos")]
+    raise_priority();
     let _notice = PanicNotice(slot);
     while slot.wait_for_job() {
         if let Some((peer, t_cycles)) = slot.job.lock().expect("link worker job").as_mut() {
