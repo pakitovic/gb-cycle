@@ -1578,22 +1578,74 @@ fn four_player_adapter_action_clones_the_primary_rom_without_opening_a_dialog() 
     );
 }
 
+/// Gives the harness a program that sends `DIV` over the serial port again and again.
+fn load_serial_transfer_loop(harness: &mut FrontendHarness, sc: u8) {
+    let rom = harness.session.loaded_rom.as_mut().expect("harness ROM");
+    #[rustfmt::skip]
+    let program = [
+        0xF0, 0x04, // loop: ldh a, (DIV)
+        0xE0, 0x01, //       ldh (SB), a
+        0x3E, sc,   //       ld a, sc
+        0xE0, 0x02, //       ldh (SC), a
+        0x18, 0xF6, //       jr loop
+    ];
+    rom.bytes[0x0100..0x0103].copy_from_slice(&[0xC3, 0x50, 0x01]);
+    rom.bytes[0x0150..0x0150 + program.len()].copy_from_slice(&program);
+}
+
+/// Runs three frames through the frontend loop and compares every console with one that steps T-cycle by T-cycle.
+fn assert_frames_match_stepping_every_t_cycle(harness: &mut FrontendHarness, case: &str) {
+    let mut reference = harness.machine.clone();
+
+    for _ in 0..3 {
+        let signal = harness
+            .step_until_next_frame()
+            .expect("linked frame should step");
+        assert_eq!(signal, super::super::LoopSignal::Continue);
+        // A frame still ends at its exact T-cycle.
+        assert_eq!(harness.machine.ppu().ly(), 0);
+        assert_eq!(harness.machine.ppu().line_dot(), 0);
+    }
+
+    while reference.next_t_cycle() < harness.machine.next_t_cycle() {
+        reference.step_t_cycle();
+    }
+    for slot in super::super::PlayerSlot::ALL {
+        assert_eq!(
+            harness
+                .machine
+                .machine_for_player_slot(slot)
+                .map(|machine| machine.snapshot()),
+            reference
+                .machine_for_player_slot(slot)
+                .map(|machine| machine.snapshot()),
+            "{case}, {slot:?}"
+        );
+    }
+}
+
+#[test]
+fn dmg04_frames_match_stepping_every_t_cycle() {
+    let _guard = crate::lock_sdl_test();
+    let mut harness = FrontendHarness::new("dmg04-frames", true, false, false);
+    load_serial_transfer_loop(&mut harness, 0x81);
+    harness
+        .execute_action(super::super::MenuAction::SetGameLinkSameGame)
+        .expect("GAME LINK action should build a fresh DMG-04 session");
+    assert_eq!(
+        harness.machine.linked_topology_kind(),
+        LinkedTopologyKind::Dmg04
+    );
+
+    assert_frames_match_stepping_every_t_cycle(&mut harness, "cable");
+}
+
 #[test]
 fn dmg07_frames_on_worker_threads_match_stepping_every_t_cycle() {
     let _guard = crate::lock_sdl_test();
     for workers_available in [true, false] {
         let mut harness = FrontendHarness::new("dmg07-workers", true, false, false);
-        let rom = harness.session.loaded_rom.as_mut().expect("harness ROM");
-        #[rustfmt::skip]
-        let program = [
-            0xF0, 0x04, // loop: ldh a, (DIV)
-            0xE0, 0x01, //       ldh (SB), a
-            0x3E, 0x80, //       ld a, $80
-            0xE0, 0x02, //       ldh (SC), a
-            0x18, 0xF6, //       jr loop
-        ];
-        rom.bytes[0x0100..0x0103].copy_from_slice(&[0xC3, 0x50, 0x01]);
-        rom.bytes[0x0150..0x0150 + program.len()].copy_from_slice(&program);
+        load_serial_transfer_loop(&mut harness, 0x80);
         harness
             .execute_action(super::super::MenuAction::SetFourPlayerAdapter(
                 super::super::DesktopDmg07PlayerCount::Four,
@@ -1604,35 +1656,11 @@ fn dmg07_frames_on_worker_threads_match_stepping_every_t_cycle() {
         } else {
             crate::link_workers::LinkWorkers::none(3)
         });
-        let mut reference = harness.machine.clone();
 
-        for _ in 0..3 {
-            let signal = harness
-                .step_until_next_frame()
-                .expect("DMG-07 frame should step");
-            assert_eq!(signal, super::super::LoopSignal::Continue);
-            // A frame still ends at its exact T-cycle.
-            assert_eq!(harness.machine.ppu().ly(), 0);
-            assert_eq!(harness.machine.ppu().line_dot(), 0);
-        }
-
-        while reference.next_t_cycle() < harness.machine.next_t_cycle() {
-            reference.step_t_cycle();
-        }
-        for slot in super::super::PlayerSlot::ALL {
-            assert_eq!(
-                harness
-                    .machine
-                    .machine_for_player_slot(slot)
-                    .expect("active slot")
-                    .snapshot(),
-                reference
-                    .machine_for_player_slot(slot)
-                    .expect("active slot")
-                    .snapshot(),
-                "{slot:?} with workers: {workers_available}"
-            );
-        }
+        assert_frames_match_stepping_every_t_cycle(
+            &mut harness,
+            &format!("workers: {workers_available}"),
+        );
     }
 }
 

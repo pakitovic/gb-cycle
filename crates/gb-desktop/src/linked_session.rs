@@ -538,9 +538,10 @@ impl DesktopEmulationSession {
         *self = Self::new_single(linked_session.into_primary_machine());
     }
 
-    pub fn linked_dmg07_mut(&mut self) -> Option<&mut LinkedMachines<TraceSummaryBuffer>> {
+    /// The machines of a session that a cable or an adapter links, without any host logic between two T-cycles.
+    pub fn linked_cable_mut(&mut self) -> Option<&mut LinkedMachines<TraceSummaryBuffer>> {
         match self {
-            Self::LinkedDmg07 { linked, .. } => Some(linked),
+            Self::LinkedDmg04TwoPlayer(linked) | Self::LinkedDmg07 { linked, .. } => Some(linked),
             _ => None,
         }
     }

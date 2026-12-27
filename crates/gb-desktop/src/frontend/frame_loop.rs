@@ -660,6 +660,7 @@ fn submit_frame_audio(runtime: &mut FrontendRuntime) -> Result<(), String> {
 /// Steps a `DMG-07` session for one input-poll slice, with the peers on worker threads whenever the adapter leaves the consoles alone.
 ///
 /// Every console ends the slice at the same T-cycle. The slice stops at the end of the scanline, where a frame can end. A frame that ends early, because the game turns the LCD off or executes `STOP`, is presented at the end of the stretch.
+#[inline(never)]
 fn step_dmg07_slice(
     linked: &mut LinkedMachines<TraceSummaryBuffer>,
     runtime: &mut FrontendRuntime,
@@ -684,23 +685,15 @@ fn step_dmg07_slice(
 
     let mut after_first_console_t_cycle =
         |first: &mut Machine<TraceSummaryBuffer>, t_cycle: u64| {
-            rtc_sync.tick_mbc3_for_emulated_t_cycle(first);
-            if capture_audio
-                && host_audio_capture_due_for_t_cycle(
-                    first.speed().current_speed(),
-                    t_cycle,
-                    first.cpu().execution_state(),
-                )
-            {
-                if let Some(audio_output) = audio_output {
-                    audio_output.capture_t_cycle(first.apu());
-                }
-                if let Some(audio_recorder) = audio_recorder {
-                    audio_recorder.capture_t_cycle(first.apu());
-                }
-            }
-            frame_end.observe(first);
-            frame_end.reached.is_some()
+            serve_first_console_t_cycle(
+                first,
+                t_cycle,
+                rtc_sync,
+                audio_output,
+                audio_recorder,
+                capture_audio,
+                frame_end,
+            )
         };
 
     let line_dot = linked.machine(0).map_or(0, |first| first.ppu().line_dot());
@@ -730,6 +723,71 @@ fn step_dmg07_slice(
                 }
                 left -= 1;
             }
+        }
+    }
+}
+
+/// Does the host work that follows each T-cycle of the first console, and returns whether its frame has ended.
+#[inline(always)]
+fn serve_first_console_t_cycle(
+    first: &mut Machine<TraceSummaryBuffer>,
+    t_cycle: u64,
+    rtc_sync: &mut HostRtcSync,
+    audio_output: &mut Option<DesktopAudioOutput>,
+    audio_recorder: &mut Option<DesktopAudioRecorder>,
+    capture_audio: bool,
+    frame_end: &mut FrameEndWatch,
+) -> bool {
+    rtc_sync.tick_mbc3_for_emulated_t_cycle(first);
+    if capture_audio
+        && host_audio_capture_due_for_t_cycle(
+            first.speed().current_speed(),
+            t_cycle,
+            first.cpu().execution_state(),
+        )
+    {
+        if let Some(audio_output) = audio_output {
+            audio_output.capture_t_cycle(first.apu());
+        }
+        if let Some(audio_recorder) = audio_recorder {
+            audio_recorder.capture_t_cycle(first.apu());
+        }
+    }
+    frame_end.observe(first);
+    frame_end.reached.is_some()
+}
+
+/// Steps a 2-player cable session for one input-poll slice, or until the first console ends its frame.
+///
+/// It stays out of `step_until_next_frame`, where it would slow down the loop of a single console.
+#[inline(never)]
+fn step_dmg04_slice(
+    linked: &mut LinkedMachines<TraceSummaryBuffer>,
+    runtime: &mut FrontendRuntime,
+    capture_audio: bool,
+    frame_end: &mut FrameEndWatch,
+) {
+    let FrontendRuntime {
+        rtc_sync,
+        audio_output,
+        audio_recorder,
+        ..
+    } = runtime;
+    for _ in 0..INPUT_POLL_SLICE_T_CYCLES {
+        let t_cycle = linked.next_t_cycle().get();
+        linked.advance_t_cycle();
+        if let Some(first) = linked.machine_mut(0)
+            && serve_first_console_t_cycle(
+                first,
+                t_cycle,
+                rtc_sync,
+                audio_output,
+                audio_recorder,
+                capture_audio,
+                frame_end,
+            )
+        {
+            return;
         }
     }
 }
@@ -857,14 +915,18 @@ fn step_until_next_frame(
             && !profile_this_frame
             && context.session.benchmark.is_none()
             && tcycle_host_services.only_need_the_first_console()
-            && let Some(linked) = context.machine.linked_dmg07_mut()
+            && let Some(linked) = context.machine.linked_cable_mut()
         {
             let mut frame_end = FrameEndWatch {
                 at_frame_origin,
                 previous_cpu_execution_state,
                 reached: None,
             };
-            step_dmg07_slice(
+            let step_slice = match linked.topology_kind() {
+                LinkedTopologyKind::Dmg07 => step_dmg07_slice,
+                _ => step_dmg04_slice,
+            };
+            step_slice(
                 linked,
                 context.runtime,
                 tcycle_host_services.capture_audio,
