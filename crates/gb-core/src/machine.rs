@@ -171,7 +171,6 @@ impl Default for PendingExternalEvents {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub(crate) struct Dmg04EndpointState {
     pub attached: bool,
-    pub output_line: bool,
     pub drives_clock_low: bool,
     pub waiting_for_external_clock: bool,
     pub external_clock_low: bool,
@@ -841,27 +840,35 @@ impl<S: TraceSink> Machine<S> {
     }
 
     pub(crate) fn dmg04_endpoint_state(&self) -> Dmg04EndpointState {
-        // STOP freezes the divider, so the serial clock holds its level.
-        let next_divider = if self.cpu_stop_active() {
-            self.timer.system_counter()
-        } else {
-            self.timer.next_system_counter()
-        };
-
         Dmg04EndpointState {
             attached: self.external_port.attachment_kind()
                 == ExternalPortAttachmentKind::GameLinkDmg04,
-            output_line: self.serial.output_line(),
-            drives_clock_low: self.serial.drives_clock_low(next_divider),
+            drives_clock_low: self.serial.has_internal_transfer()
+                && self.serial.drives_clock_low(self.next_serial_divider()),
             waiting_for_external_clock: self.serial.waits_for_external_clock()
                 && !self.cpu_stop_active(),
             external_clock_low: self.serial.external_clock_low(),
         }
     }
 
+    /// The divider that the serial clock sees on the next T-cycle. `STOP` freezes it, so the serial clock then holds its level.
+    fn next_serial_divider(&self) -> u16 {
+        if self.cpu_stop_active() {
+            self.timer.system_counter()
+        } else {
+            self.timer.next_system_counter()
+        }
+    }
+
+    pub(crate) fn serial_output_line(&self) -> bool {
+        self.serial.output_line()
+    }
+
+    /// Every other change of the attachment refreshes the serial peer by itself, so an unchanged line leaves nothing to do.
     pub(crate) fn set_dmg04_incoming_line(&mut self, incoming_line: Option<bool>) {
-        self.external_port.set_dmg04_incoming_line(incoming_line);
-        self.sync_serial_peer_from_external_port();
+        if self.external_port.set_dmg04_incoming_line(incoming_line) {
+            self.sync_serial_peer_from_external_port();
+        }
     }
 
     pub(crate) fn pull_external_serial_clock_low(&mut self) {

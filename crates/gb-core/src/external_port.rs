@@ -204,10 +204,14 @@ impl ExternalPort {
         }
     }
 
-    pub(crate) fn set_dmg04_incoming_line(&mut self, incoming_line: Option<bool>) {
-        if let ExternalPortAttachment::GameLinkDmg04(endpoint) = &mut self.attachment {
-            endpoint.incoming_line = incoming_line;
-        }
+    /// Returns whether the level changed.
+    pub(crate) fn set_dmg04_incoming_line(&mut self, incoming_line: Option<bool>) -> bool {
+        let ExternalPortAttachment::GameLinkDmg04(endpoint) = &mut self.attachment else {
+            return false;
+        };
+        let changed = endpoint.incoming_line != incoming_line;
+        endpoint.incoming_line = incoming_line;
+        changed
     }
 
     pub(crate) fn set_dmg07_attachment(&mut self, port: Dmg07Port) {

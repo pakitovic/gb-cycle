@@ -29,8 +29,8 @@ impl Dmg04Cable {
         drive_clock(right, right_state, connected && left_state.drives_clock_low);
 
         // A falling clock has just put a new bit on the line of the console that receives it.
-        let left_line = left.dmg04_endpoint_state().output_line;
-        let right_line = right.dmg04_endpoint_state().output_line;
+        let left_line = left.serial_output_line();
+        let right_line = right.serial_output_line();
         left.set_dmg04_incoming_line(connected.then_some(right_line));
         right.set_dmg04_incoming_line(connected.then_some(left_line));
     }

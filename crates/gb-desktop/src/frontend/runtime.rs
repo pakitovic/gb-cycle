@@ -23,7 +23,7 @@ use gb_core::{
     CpuExecutionState, CpuRegisters, CpuSnapshot,
     DEFAULT_CGB_IR_OPTICAL_PROPAGATION_DELAY_T_CYCLES, DMG_T_CYCLES_PER_FRAME,
     DMG_T_CYCLES_PER_SECOND, DebugWramAddressSample, ExecutionMode, HardwareRevision,
-    InterruptControllerSnapshot, JoypadButton, JoypadSnapshot, LinkedMachines,
+    InterruptControllerSnapshot, JoypadButton, JoypadSnapshot, LinkedMachines, LinkedTopologyKind,
     MAX_CGB_IR_OPTICAL_PROPAGATION_DELAY_T_CYCLES, MIN_CGB_IR_OPTICAL_PROPAGATION_DELAY_T_CYCLES,
     Machine, MachineConfig, MachineRewindBuffer, MachineRewindFrameBoundaryTracker,
     MachineStepObserver, MachineStepRegion, PersistentCartState, PocketCameraFrame,

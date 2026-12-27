@@ -388,12 +388,15 @@ impl Serial {
 
     /// Whether this console holds `SCK` low once the divider reaches `next_divider`. Only an internally clocked transfer drives the line low.
     pub(crate) fn drives_clock_low(&self, next_divider: u16) -> bool {
+        self.has_internal_transfer() && self.internal_clock != self.divider_edge(next_divider)
+    }
+
+    pub(crate) fn has_internal_transfer(&self) -> bool {
         self.clock_mode == SerialClockMode::Internal
             && matches!(
                 self.transfer_state,
                 SerialTransferState::TransferRequested { .. }
             )
-            && self.internal_clock != self.divider_edge(next_divider)
     }
 
     pub(crate) fn external_clock_low(&self) -> bool {
