@@ -1692,6 +1692,7 @@ fn run_desktop_prepared(
         let emulation_started_at = Instant::now();
         let mut rewound_this_frame = false;
         let mut fast_forwarded_this_frame = false;
+        let mut emulated_frames = 1;
         let step_result =
             if rewind_hold_active(&runtime) && rewind_actions_available(&session, &machine) {
                 let rewind_steps =
@@ -1755,6 +1756,7 @@ fn run_desktop_prepared(
                 let (step_result, fast_forwarded_frames) =
                     step_fast_forward_frames(&mut event_pump, &mut canvas, &mut context)?;
                 fast_forwarded_this_frame = fast_forwarded_frames > 0;
+                emulated_frames = u32::try_from(fast_forwarded_frames.max(1)).unwrap_or(u32::MAX);
                 step_result
             } else {
                 sync_fast_forward_audio_state(&mut runtime, false)?;
@@ -1945,6 +1947,7 @@ fn run_desktop_prepared(
                 canvas.window_mut(),
                 FramePerformanceSample {
                     session_kind: emulation_profile_session_kind(&machine),
+                    emulated_frames,
                     emulation_duration,
                     emulation_profile_request: step_result.emulation_profile_request,
                     render_duration,
