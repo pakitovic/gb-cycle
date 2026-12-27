@@ -817,6 +817,7 @@ fn frontend_harness_covers_event_loop_frame_and_render_helpers() {
         &DesktopRunOptions {
             rom_path: Some(relative_rom.clone()),
             linked_peer_rom_path: None,
+            dmg07_player_count: None,
             benchmark_path: None,
             exit_after_frames: None,
             config: DesktopConfig::default(),
@@ -833,6 +834,7 @@ fn frontend_harness_covers_event_loop_frame_and_render_helpers() {
             &DesktopRunOptions {
                 rom_path: None,
                 linked_peer_rom_path: None,
+                dmg07_player_count: None,
                 benchmark_path: None,
                 exit_after_frames: None,
                 config: DesktopConfig::default(),
@@ -848,6 +850,7 @@ fn frontend_harness_covers_event_loop_frame_and_render_helpers() {
         &DesktopRunOptions {
             rom_path: Some(relative_rom.clone()),
             linked_peer_rom_path: Some(relative_rom.clone()),
+            dmg07_player_count: None,
             benchmark_path: None,
             exit_after_frames: Some(8),
             config: DesktopConfig::default(),

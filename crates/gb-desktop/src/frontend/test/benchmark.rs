@@ -10,6 +10,7 @@ fn benchmark_helpers_apply_cases_and_write_artifacts() {
     let mut options = DesktopRunOptions {
         rom_path: None,
         linked_peer_rom_path: None,
+        dmg07_player_count: None,
         benchmark_path: None,
         exit_after_frames: None,
         config: DesktopConfig::default(),

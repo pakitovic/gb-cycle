@@ -62,6 +62,7 @@ link_rom="$root/test/blargg/cpu_instrs/cpu_instrs.gb"
 for model in DMG CGB; do
     train --model "$model" --no-saves --exit-after-frames 180 "$link_rom" --link-rom "$link_rom"
 done
+train --model DMG --no-saves --exit-after-frames 180 "$link_rom" --dmg07-players 4
 
 "$profdata_tool" merge -o "$pgo_dir/merged.profdata" "$raw_dir"
 

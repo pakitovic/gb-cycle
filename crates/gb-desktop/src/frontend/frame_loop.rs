@@ -603,6 +603,137 @@ fn should_skip_host_frame_pacing(
     test_runner || fast_forward_active || fast_forwarded_this_frame
 }
 
+/// Stretches shorter than this cost more to hand over to the workers than they save.
+const MIN_PARALLEL_T_CYCLES: u64 = 32;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FrameEnd {
+    Boundary,
+    StopForcedBlank,
+}
+
+/// Looks for the end of the first console's frame after each of its T-cycles.
+struct FrameEndWatch {
+    at_frame_origin: bool,
+    previous_cpu_execution_state: CpuExecutionState,
+    reached: Option<FrameEnd>,
+}
+
+impl FrameEndWatch {
+    fn observe(&mut self, machine: &Machine<TraceSummaryBuffer>) {
+        let now_at_frame_origin = machine.ppu().ly() == 0 && machine.ppu().line_dot() == 0;
+        if self.reached.is_none() {
+            if now_at_frame_origin && !self.at_frame_origin {
+                self.reached = Some(FrameEnd::Boundary);
+            } else if stop_forced_blank_started(self.previous_cpu_execution_state, machine) {
+                self.reached = Some(FrameEnd::StopForcedBlank);
+            }
+        }
+        self.at_frame_origin = now_at_frame_origin;
+        self.previous_cpu_execution_state = machine.cpu().execution_state();
+    }
+}
+
+fn stop_forced_blank_started(
+    previous_cpu_execution_state: CpuExecutionState,
+    machine: &Machine<TraceSummaryBuffer>,
+) -> bool {
+    !matches!(
+        previous_cpu_execution_state,
+        CpuExecutionState::Stopped | CpuExecutionState::ZombieStopped
+    ) && matches!(
+        machine.cpu().execution_state(),
+        CpuExecutionState::Stopped | CpuExecutionState::ZombieStopped
+    ) && machine.ppu().snapshot().visible_output == PpuVisibleOutputState::ForcedBlank
+}
+
+fn submit_frame_audio(runtime: &mut FrontendRuntime) -> Result<(), String> {
+    if let Some(audio_output) = &mut runtime.audio_output {
+        audio_output.submit_captured_samples()?;
+    }
+    if let Some(audio_recorder) = &mut runtime.audio_recorder {
+        audio_recorder.write_captured_samples()?;
+    }
+    Ok(())
+}
+
+/// Steps a `DMG-07` session for one input-poll slice, with the peers on worker threads whenever the adapter leaves the consoles alone.
+///
+/// Every console ends the slice at the same T-cycle. The slice stops at the end of the scanline, where a frame can end. A frame that ends early, because the game turns the LCD off or executes `STOP`, is presented at the end of the stretch.
+fn step_dmg07_slice(
+    linked: &mut LinkedMachines<TraceSummaryBuffer>,
+    runtime: &mut FrontendRuntime,
+    capture_audio: bool,
+    frame_end: &mut FrameEndWatch,
+) {
+    let peer_count = linked.machine_count() - 1;
+    if runtime
+        .link_workers
+        .as_ref()
+        .is_none_or(|workers| workers.peer_count() != peer_count)
+    {
+        runtime.link_workers = Some(LinkWorkers::for_host(peer_count));
+    }
+    let FrontendRuntime {
+        rtc_sync,
+        audio_output,
+        audio_recorder,
+        link_workers,
+        ..
+    } = runtime;
+
+    let mut after_first_console_t_cycle =
+        |first: &mut Machine<TraceSummaryBuffer>, t_cycle: u64| {
+            rtc_sync.tick_mbc3_for_emulated_t_cycle(first);
+            if capture_audio
+                && host_audio_capture_due_for_t_cycle(
+                    first.speed().current_speed(),
+                    t_cycle,
+                    first.cpu().execution_state(),
+                )
+            {
+                if let Some(audio_output) = audio_output {
+                    audio_output.capture_t_cycle(first.apu());
+                }
+                if let Some(audio_recorder) = audio_recorder {
+                    audio_recorder.capture_t_cycle(first.apu());
+                }
+            }
+            frame_end.observe(first);
+            frame_end.reached.is_some()
+        };
+
+    let line_dot = linked.machine(0).map_or(0, |first| first.ppu().line_dot());
+    let mut left = (INPUT_POLL_SLICE_T_CYCLES as u64)
+        .min((EXPECTED_SCANLINE_T_CYCLES as u64).saturating_sub(u64::from(line_dot)))
+        .max(1);
+    let mut ended = false;
+    while left > 0 && !ended {
+        let t_cycle = linked.next_t_cycle().get();
+        let stretch = linked.independent_t_cycles().min(left);
+        match link_workers {
+            Some(workers) if workers.are_running() && stretch >= MIN_PARALLEL_T_CYCLES => {
+                linked.advance_independent_t_cycles(stretch, |first, peers| {
+                    workers.run(peers, stretch, || {
+                        for t_cycle in t_cycle..t_cycle + stretch {
+                            first.step_t_cycle();
+                            ended |= after_first_console_t_cycle(first, t_cycle);
+                        }
+                    });
+                });
+                left -= stretch;
+            }
+            _ => {
+                linked.advance_t_cycle();
+                if let Some(first) = linked.machine_mut(0) {
+                    ended = after_first_console_t_cycle(first, t_cycle);
+                }
+                left -= 1;
+            }
+        }
+    }
+}
+
 fn step_until_next_frame(
     event_pump: &mut sdl3::EventPump,
     canvas: &mut Canvas<Window>,
@@ -722,6 +853,43 @@ fn step_until_next_frame(
             context.machine,
             context.runtime,
         );
+        if !collect_frame_telemetry
+            && !profile_this_frame
+            && context.session.benchmark.is_none()
+            && tcycle_host_services.only_need_the_first_console()
+            && let Some(linked) = context.machine.linked_dmg07_mut()
+        {
+            let mut frame_end = FrameEndWatch {
+                at_frame_origin,
+                previous_cpu_execution_state,
+                reached: None,
+            };
+            step_dmg07_slice(
+                linked,
+                context.runtime,
+                tcycle_host_services.capture_audio,
+                &mut frame_end,
+            );
+            at_frame_origin = frame_end.at_frame_origin;
+            previous_cpu_execution_state = frame_end.previous_cpu_execution_state;
+            let Some(reached) = frame_end.reached else {
+                continue;
+            };
+            if reached == FrameEnd::Boundary {
+                submit_frame_audio(context.runtime)?;
+                maybe_flush_runtime_save_sessions_at_frame_boundary(
+                    context.runtime,
+                    context.machine,
+                    Instant::now(),
+                )?;
+            }
+            return Ok(StepUntilNextFrameResult {
+                signal: LoopSignal::Continue,
+                emulation_profile_request: None,
+                frame_loop_telemetry: FrameLoopTelemetry::default(),
+                stop_forced_blank: reached == FrameEnd::StopForcedBlank,
+            });
+        }
         for _ in 0..INPUT_POLL_SLICE_T_CYCLES {
             let scheduler_t_cycle = tcycle_host_services
                 .capture_audio
@@ -812,14 +980,8 @@ fn step_until_next_frame(
             let current_ly = context.machine.ppu().ly();
             let current_dot = context.machine.ppu().line_dot();
             let current_cpu_execution_state = context.machine.cpu().execution_state();
-            let stop_forced_blank_present_requested = !matches!(
-                previous_cpu_execution_state,
-                CpuExecutionState::Stopped | CpuExecutionState::ZombieStopped
-            ) && matches!(
-                current_cpu_execution_state,
-                CpuExecutionState::Stopped | CpuExecutionState::ZombieStopped
-            ) && context.machine.ppu().snapshot().visible_output
-                == PpuVisibleOutputState::ForcedBlank;
+            let stop_forced_blank_present_requested =
+                stop_forced_blank_started(previous_cpu_execution_state, context.machine);
             if tcycle_host_services.record_rewind {
                 record_desktop_rewind_point_active(context.machine, context.runtime);
             }
@@ -994,12 +1156,7 @@ fn step_until_next_frame(
                     {
                         let audio_submit_started_at =
                             profile_request.as_ref().map(|_| Instant::now());
-                        if let Some(audio_output) = &mut context.runtime.audio_output {
-                            audio_output.submit_captured_samples()?;
-                        }
-                        if let Some(audio_recorder) = &mut context.runtime.audio_recorder {
-                            audio_recorder.write_captured_samples()?;
-                        }
+                        submit_frame_audio(context.runtime)?;
                         if let Some(audio_submit_started_at) = audio_submit_started_at
                             && let Some(profile_request) = &mut profile_request
                         {

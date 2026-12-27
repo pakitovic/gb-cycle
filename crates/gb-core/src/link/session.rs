@@ -87,7 +87,10 @@ enum LinkTopology {
 #[derive(Debug, Clone)]
 pub struct LinkedMachines<S = TraceBuffer> {
     scheduler: GlobalScheduler,
-    machines: Vec<Machine<S>>,
+    /// Boxed so that a caller can hand a machine to another thread without copying it.
+    machines: Vec<Box<Machine<S>>>,
+    /// Holds every machine but the first during `advance_independent_t_cycles`, and is empty otherwise.
+    peers: Vec<Box<Machine<S>>>,
     topology: LinkTopology,
     contexts: Vec<CycleContext>,
 }
@@ -116,7 +119,8 @@ impl<S: TraceSink> LinkedMachines<S> {
 
         Ok(Self {
             scheduler,
-            machines,
+            machines: machines.into_iter().map(Box::new).collect(),
+            peers: Vec::with_capacity(count - 1),
             topology: LinkTopology::None,
             contexts: vec![CycleContext::for_cycle(expected); count],
         })
@@ -135,23 +139,23 @@ impl<S: TraceSink> LinkedMachines<S> {
     }
 
     pub fn machine(&self, machine_index: usize) -> Option<&Machine<S>> {
-        self.machines.get(machine_index)
+        self.machines.get(machine_index).map(Box::as_ref)
     }
 
     pub fn machine_mut(&mut self, machine_index: usize) -> Option<&mut Machine<S>> {
-        self.machines.get_mut(machine_index)
+        self.machines.get_mut(machine_index).map(Box::as_mut)
     }
 
-    pub fn machines(&self) -> &[Machine<S>] {
+    pub fn machines(&self) -> &[Box<Machine<S>>] {
         &self.machines
     }
 
-    pub fn machines_mut(&mut self) -> &mut [Machine<S>] {
+    pub fn machines_mut(&mut self) -> &mut [Box<Machine<S>>] {
         &mut self.machines
     }
 
     pub fn into_machines(self) -> Vec<Machine<S>> {
-        self.machines
+        self.machines.into_iter().map(|machine| *machine).collect()
     }
 
     pub fn topology_kind(&self) -> LinkedTopologyKind {
@@ -280,6 +284,43 @@ impl<S: TraceSink> LinkedMachines<S> {
             self.step_machines_one_by_one(observer);
         }
         self.finish_t_cycle();
+    }
+
+    /// How many T-cycles from now on no machine can see another one, whatever their programs do.
+    ///
+    /// Only the `DMG-07` knows this in advance, because the adapter clocks every transfer. With a cable or an IR pair, any console can act on the next T-cycle.
+    pub fn independent_t_cycles(&self) -> u64 {
+        match &self.topology {
+            LinkTopology::Dmg07(adapter) => adapter.idle_t_cycles(self.scheduler.next_t_cycle()),
+            LinkTopology::None | LinkTopology::Dmg04(_) | LinkTopology::CgbInfrared(_) => 0,
+        }
+    }
+
+    /// Advances every machine by `t_cycles`, which must not exceed `independent_t_cycles`, and lets the caller choose the order or the threads.
+    ///
+    /// `run` gets the first machine and the other ones. It must step each machine exactly `t_cycles` times and leave them all in their place. The result is then the same as with `advance_t_cycle`, however `run` interleaves them.
+    ///
+    /// # Panics
+    ///
+    /// When the machines could see each other within `t_cycles`, or when `run` does not leave all of them at the same T-cycle.
+    pub fn advance_independent_t_cycles(
+        &mut self,
+        t_cycles: u64,
+        run: impl FnOnce(&mut Machine<S>, &mut Vec<Box<Machine<S>>>),
+    ) {
+        assert!(t_cycles <= self.independent_t_cycles());
+        let machine_count = self.machines.len();
+        let next_t_cycle = TCycle::new(self.scheduler.next_t_cycle().get() + t_cycles);
+
+        self.peers.extend(self.machines.drain(1..));
+        run(&mut self.machines[0], &mut self.peers);
+        self.machines.append(&mut self.peers);
+
+        assert_eq!(self.machines.len(), machine_count);
+        for machine in &self.machines {
+            assert_eq!(machine.next_t_cycle(), next_t_cycle);
+        }
+        self.scheduler.set_next_t_cycle(next_t_cycle);
     }
 
     /// Lets the topology exchange signals between the machines, before any of them starts the T-cycle.
@@ -582,6 +623,23 @@ mod tests {
         machine
     }
 
+    fn dmg07_transferring_session() -> LinkedMachines {
+        let machines = [0x80, 0x80, 0x80, 0x81]
+            .into_iter()
+            .map(|sc| transferring_machine(ConsoleModel::GameBoy, sc))
+            .collect();
+        let participants: Vec<_> = Dmg07Port::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(machine_index, port)| Dmg07Participant::new(machine_index, port))
+            .collect();
+        let mut linked = LinkedMachines::new(machines).expect("DMG x4");
+        linked
+            .attach_dmg07_adapter(&participants)
+            .expect("DMG-07 adapter");
+        linked
+    }
+
     #[test]
     fn whole_t_cycles_match_phase_by_phase_stepping_on_every_topology() {
         const T_CYCLES: usize = 20_000;
@@ -593,16 +651,7 @@ mod tests {
         dmg04.attach_dmg04_cable().expect("DMG-04 cable");
         let mut cgb_dmg04 = LinkedMachines::new(vec![cgb(0x80), cgb(0x83)]).expect("CGB pair");
         cgb_dmg04.attach_dmg04_cable().expect("DMG-04 cable");
-        let mut dmg07 =
-            LinkedMachines::new(vec![dmg(0x80), dmg(0x80), dmg(0x80), dmg(0x81)]).expect("DMG x4");
-        let participants: Vec<_> = Dmg07Port::ALL
-            .into_iter()
-            .enumerate()
-            .map(|(machine_index, port)| Dmg07Participant::new(machine_index, port))
-            .collect();
-        dmg07
-            .attach_dmg07_adapter(&participants)
-            .expect("DMG-07 adapter");
+        let dmg07 = dmg07_transferring_session();
         let mut infrared = LinkedMachines::new(vec![cgb(0x80), cgb(0x80)]).expect("CGB pair");
         infrared.attach_cgb_infrared_pair().expect("IR pair");
 
@@ -636,6 +685,65 @@ mod tests {
                 kind == LinkedTopologyKind::Dmg07
             );
         }
+    }
+
+    #[test]
+    fn independent_stretches_match_stepping_every_t_cycle_with_a_dmg07() {
+        const T_CYCLES: u64 = 60_000;
+
+        let mut linked = dmg07_transferring_session();
+        let mut reference = linked.clone();
+        for _ in 0..T_CYCLES {
+            reference.advance_t_cycle();
+        }
+
+        let mut longest_stretch = 0;
+        while linked.next_t_cycle().get() < T_CYCLES {
+            let left = T_CYCLES - linked.next_t_cycle().get();
+            let stretch = linked.independent_t_cycles().min(left);
+            longest_stretch = longest_stretch.max(stretch);
+            if stretch == 0 {
+                linked.advance_t_cycle();
+                continue;
+            }
+            // The opposite of the usual order, and each machine runs the whole stretch at once.
+            linked.advance_independent_t_cycles(stretch, |first, peers| {
+                for machine in peers.iter_mut().rev() {
+                    for _ in 0..stretch {
+                        machine.step_t_cycle();
+                    }
+                }
+                for _ in 0..stretch {
+                    first.step_t_cycle();
+                }
+            });
+        }
+
+        assert!(longest_stretch > 1_000);
+        assert_eq!(linked.topology, reference.topology);
+        for (machine, expected) in linked.machines.iter().zip(&reference.machines) {
+            assert_eq!(machine.snapshot(), expected.snapshot());
+        }
+        assert!(linked.machines[0].take_serial_output_bytes().len() > 1);
+    }
+
+    #[test]
+    fn only_a_dmg07_announces_independent_t_cycles() {
+        let machines = || vec![dmg_skip_boot_machine(), dmg_skip_boot_machine()];
+        let mut linked = LinkedMachines::new(machines()).expect("matching machines should link");
+        assert_eq!(linked.independent_t_cycles(), 0);
+        linked.attach_dmg04_cable().expect("DMG-04 cable");
+        assert_eq!(linked.independent_t_cycles(), 0);
+    }
+
+    #[test]
+    #[should_panic]
+    fn independent_stretches_reject_machines_left_behind() {
+        let mut linked = dmg07_transferring_session();
+        linked.advance_independent_t_cycles(2, |first, _peers| {
+            first.step_t_cycle();
+            first.step_t_cycle();
+        });
     }
 
     #[test]

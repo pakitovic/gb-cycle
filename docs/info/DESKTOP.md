@@ -43,7 +43,7 @@ Run `gb-desktop --help` for the exhaustive flag list. The stable desktop-specifi
 | --- | --- |
 | Hardware policy | `--model <DMG|MGB|LGB|CGB|AGB|SGB|SGB2>`, `--revision <dmg-cpu-0|dmg-cpu-c|cpu-mgb|cpu-cgb-0|cpu-cgb-b|cpu-cgb-c|cpu-cgb-d|cpu-cgb-e|cpu-agb-0|cpu-agb-a>`, `--sgb-standard <ntsc|pal>`, `--startup <skip-boot|real-boot>`, `--mode <strict|permissive|experimental>`, `--boot-rom-dir <dir>`, `--boot-rom-verify <off|warn|strict>` |
 | Automation | `--test-runner`, `--benchmark <case.toml>`, `--exit-after-frames <n>` |
-| Local links | `--link-rom <path>` for a local 2-player `DMG-04` session only |
+| Local links | `--link-rom <path>` for a local 2-player `DMG-04` session, `--dmg07-players <2\|3\|4>` for a local 4-Player Adapter session |
 | Cartridge saves | `--save-dir <dir>`, `--save-key <key>`, `--save-policy <manual|on-close|on-write|debounced>`, `--no-saves` |
 | Presentation | `--scale <n>`, `--fullscreen`, `--no-vsync`, `--palette grey`, `--frame-blend <off|on>` |
 | Audio | `--mute`, `--audio-record <path.wav|path.aifc>`, `--audio-record-rate <hz>`, `--audio-record-stems <all|ch1,ch2,ch3,ch4>` |
@@ -55,7 +55,9 @@ Run `gb-desktop --help` for the exhaustive flag list. The stable desktop-specifi
 
 `cargo rom-bench` is the local benchmark helper. By default it builds/runs `gb-desktop` cases under `test/bench/gb-desktop/` and writes `test/bench/index.html`; add `--gb-cli` to also run `gb-cli` and include CLI columns. Useful maintenance modes are `--sample`, `--test <case.toml>`, `--rom-dir <dir>`, `--normalize-case`, and `--generate-cases [--template <case.toml>]`.
 
-Local `DMG-07` 4-Player Adapter sessions and CGB IR/accessory sessions are overlay-only. Desktop intentionally has no CLI shortcut for 3P/4P startup, `IR: SAME GAME`, `IR: SELECT GAME`, `IR: PIKACHU 2`, or `IR: MYSTERY GIFT`.
+`--dmg07-players <2|3|4>` starts a local `DMG-07` 4-Player Adapter session of the positional ROM, like the overlay's `4P ADAPTER`. It needs a model with a link port and cannot be combined with `--link-rom`. The PGO training uses it.
+
+CGB IR/accessory sessions are overlay-only. Desktop intentionally has no CLI shortcut for `IR: SAME GAME`, `IR: SELECT GAME`, `IR: PIKACHU 2`, or `IR: MYSTERY GIFT`.
 
 ## Model, startup, and mode
 
@@ -123,7 +125,7 @@ Local multi-console sessions use fixed keyboard profiles for extra players: `P2`
 
 The root overlay exposes ROM loading/recent history, single-machine `.gbstate` save/load/autoload slots after a ROM is loaded, Pocket Camera controls when the loaded cartridge supports them, `EXT. PORT`, CGB `IR`, `CONFIG`, and `QUIT`. Root-level cancel clears explicit manual pause before returning to gameplay, and loading a new ROM leaves the frontend unpaused.
 
-`EXT. PORT` covers `NONE`, `PRINTER`, `GAME LINK`, and `4P ADAPTER`. `GAME LINK` can clone the current ROM into a local same-game `DMG-04` session or ask for a second ROM; `4P ADAPTER` rebuilds a local `DMG-07` session for 2, 3, or 4 players by cloning the current P1 ROM into the selected adapter slots. Original `SUPER GB` keeps `EXT. PORT` disabled because the hardware has no physical Game Link port; `SUPER GB2` retains its physical link support.
+`EXT. PORT` covers `NONE`, `PRINTER`, `GAME LINK`, and `4P ADAPTER`. `GAME LINK` can clone the current ROM into a local same-game `DMG-04` session or ask for a second ROM; `4P ADAPTER` rebuilds a local `DMG-07` session for 2, 3, or 4 players by cloning the current P1 ROM into the selected adapter slots. When the host has at least as many cores as the session has consoles, every console of a `4P ADAPTER` session except P1 runs on its own worker thread between two bits of the adapter. The result does not depend on the threads, and [`../hardware/LINK.md`](../hardware/LINK.md) explains why. Original `SUPER GB` keeps `EXT. PORT` disabled because the hardware has no physical Game Link port; `SUPER GB2` retains its physical link support.
 
 The CGB `IR` menu is visible only for `CONFIG -> SYSTEM -> MODEL GB COLOR`; `MODEL GB ADVANCE` remains CGB-family for GB/C execution but has no physical CGB infrared port and does not show the IR menu. It supports `NONE`, CGB-to-CGB `SAME GAME`, CGB-to-CGB `SELECT GAME`, `PIKACHU 2`, and `MYSTERY GIFT`; accessory modes expose gift selectors and an optional `IR -> HELPER ON/OFF` overlay status. CGB IR keeps serial `EXT. PORT` attachments at `NONE` and treats optical sessions as separate from cable-link mode.
 
@@ -153,7 +155,7 @@ Audio channel masks and automatic `RECORD` state are intentionally not persisted
 
 Desktop release workflows package only the SDL3 frontend. Each platform workflow builds `gb-desktop` with `scripts/build-desktop-pgo.sh --features gb-desktop/sdl3-build-from-source` and validates the packaged runtime layout by running `gb-desktop --help` before upload.
 
-The script applies profile-guided optimization (PGO) to the `release-max` profile. It builds an instrumented `gb-desktop`, runs the training cases in `crates/gb-desktop/pgo/` and the linked sessions without a window or an audio device, and builds again with the recorded profile into `target/release-max/`. The cases are ordinary benchmark TOML files over Blargg and acid2 ROMs that `cargo rom-fetch` downloads, so the script needs network access. Two short local `DMG-04` sessions, one on DMG and one on CGB, train the linked-console loop as well. No training ROM is shipped. PGO changes code layout and inlining, not emulation behavior. Use the same script for a local package build; a plain `cargo build --profile release-max` still works and is slower at run time. The script needs the `llvm-tools` component from `rust-toolchain.toml`, Bash 3.2 or later, and Git Bash on Windows.
+The script applies profile-guided optimization (PGO) to the `release-max` profile. It builds an instrumented `gb-desktop`, runs the training cases in `crates/gb-desktop/pgo/` and the linked sessions without a window or an audio device, and builds again with the recorded profile into `target/release-max/`. The cases are ordinary benchmark TOML files over Blargg and acid2 ROMs that `cargo rom-fetch` downloads, so the script needs network access. Two short local `DMG-04` sessions, one on DMG and one on CGB, and one four-console `DMG-07` session train the linked-console loops as well: a topology that no case runs counts as cold code and gets much slower than without PGO. No training ROM is shipped. PGO changes code layout and inlining, not emulation behavior. Use the same script for a local package build; a plain `cargo build --profile release-max` still works and is slower at run time. The script needs the `llvm-tools` component from `rust-toolchain.toml`, Bash 3.2 or later, and Git Bash on Windows.
 
 | Workflow | Package | Contents |
 | --- | --- | --- |

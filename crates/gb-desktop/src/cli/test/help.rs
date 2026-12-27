@@ -23,6 +23,7 @@ fn help_text_lists_host_boot_audio_and_input_overrides() {
     assert!(text.contains("--audio-record-rate <hz>"));
     assert!(text.contains("--audio-record-stems <all|ch1,ch2,ch3,ch4>"));
     assert!(text.contains("--link-rom <path>"));
+    assert!(text.contains("--dmg07-players <2|3|4>"));
     assert!(text.contains("--exit-after-frames <n>"));
     assert!(text.contains("--gamepad-preferred-path <path>"));
     assert!(text.contains("GB_CYCLE_DESKTOP_SETTINGS_PATH"));
