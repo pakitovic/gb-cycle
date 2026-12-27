@@ -1044,6 +1044,7 @@ fn performance_counter_record_presented_frame_reports_and_resets_sampled_state()
             harness.canvas.window_mut(),
             super::super::FramePerformanceSample {
                 session_kind: super::super::EmulationProfileSessionKind::Single,
+                emulated_frames: 1,
                 emulation_duration: Duration::from_millis(12),
                 emulation_profile_request: None,
                 render_duration: Duration::from_millis(2),
@@ -1180,4 +1181,20 @@ fn performance_counter_record_presented_frame_reports_and_resets_sampled_state()
             )
             .is_none()
     );
+}
+
+#[test]
+fn speed_counts_every_emulated_frame_and_fps_only_the_presented_ones() {
+    let mut counter = super::super::PerformanceCounter::new("gb-desktop".to_string());
+    counter.set_target_frame_rate_hz(60.0);
+
+    // Fast-forward: 15 presented frames, with 8 emulated frames in each one.
+    counter.frames_in_sample = 15;
+    counter.emulated_frames_in_sample = 15 * 8;
+    let snapshot = counter.snapshot_from_elapsed(Duration::from_secs(1));
+    assert_eq!(snapshot.fps, 15.0);
+    assert_eq!(snapshot.speed_percent, 200.0);
+
+    counter.reset_sample();
+    assert_eq!(counter.emulated_frames_in_sample, 0);
 }

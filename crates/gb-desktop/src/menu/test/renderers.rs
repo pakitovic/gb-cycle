@@ -1,4 +1,7 @@
 use super::*;
+use crate::menu::{
+    HUD_PANEL_MIN_WIDTH, HUD_PANEL_PADDING_X, performance_hud_panel_width, text_width,
+};
 
 #[test]
 fn performance_hud_renderer_draws_into_the_framebuffer() {
@@ -141,4 +144,27 @@ fn cgb_ir_indicator_renderer_draws_into_the_top_right_corner() {
             .any(|component| *component != 255),
         "CGB IR indicator should modify the top-right framebuffer region"
     );
+}
+
+#[test]
+fn performance_hud_panel_fits_its_longest_line() {
+    let snapshot = |emulation_time_ms| PerformanceHudSnapshot {
+        fps: 14.7,
+        speed_percent: 197.0,
+        frame_time_ms: 68.2,
+        emulation_time_ms,
+        render_time_ms: 0.0,
+        pacing_time_ms: 0.0,
+        audio_queue_ms: Some(325.0),
+        rewind: RewindHudSnapshot::default(),
+    };
+
+    let short = performance_hud_panel_width(&performance_hud_lines(snapshot(9.0)));
+    let long = performance_hud_panel_width(&performance_hud_lines(snapshot(68.1)));
+    assert_eq!(short, HUD_PANEL_MIN_WIDTH);
+    assert_eq!(
+        long,
+        text_width("FRM 68 EMU 68", 1) + HUD_PANEL_PADDING_X * 2
+    );
+    assert!(long > short);
 }
