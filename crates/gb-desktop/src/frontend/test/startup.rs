@@ -585,6 +585,7 @@ fn frontend_helpers_cover_runtime_dialog_and_title_utilities() {
             harness.canvas.window_mut(),
             super::super::FramePerformanceSample {
                 session_kind: super::super::EmulationProfileSessionKind::Single,
+                emulated_frames: 1,
                 emulation_duration: Duration::from_millis(10),
                 emulation_profile_request: None,
                 render_duration: Duration::from_millis(2),

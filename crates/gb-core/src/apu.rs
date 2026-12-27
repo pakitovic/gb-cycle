@@ -477,9 +477,7 @@ impl Apu {
         let t_cycle_phase = self.t_cycle_phase;
         let is_tick_even_phase = t_cycle_phase & 0x01 == 0;
 
-        let pcm_glitch_outputs = self
-            .revision
-            .is_cgb_c_or_older()
+        let pcm_glitch_outputs = (clock_generation_timers && self.revision.is_cgb_c_or_older())
             .then(|| self.channels.output_state().digital_outputs);
 
         if self.master.powered {
@@ -496,9 +494,7 @@ impl Apu {
         }
         let _ = apu_clock;
 
-        if let Some(outputs_before) = pcm_glitch_outputs
-            && clock_generation_timers
-        {
+        if let Some(outputs_before) = pcm_glitch_outputs {
             self.pcm_read_glitch.observe_generation_tick(
                 outputs_before,
                 self.channels.output_state().digital_outputs,
@@ -538,7 +534,9 @@ impl Apu {
             }
         }
 
-        self.tick_output_path();
+        if clock_generation_timers {
+            self.tick_output_path();
+        }
     }
 
     pub(crate) fn on_div_apu_edge(&mut self, speed_mode: CgbSpeedMode) {

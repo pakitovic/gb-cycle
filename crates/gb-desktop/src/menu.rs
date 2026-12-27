@@ -34,9 +34,10 @@ const MENU_SCROLL_INDICATOR_TOP_OFFSET_Y: usize = 6;
 const MENU_SCROLL_INDICATOR_BOTTOM_OFFSET_Y: usize = 4;
 const HUD_PANEL_X: usize = 4;
 const HUD_PANEL_Y: usize = 4;
-const HUD_PANEL_WIDTH: usize = 82;
+const HUD_PANEL_MIN_WIDTH: usize = 82;
 const HUD_PANEL_HEIGHT: usize = 62;
-const HUD_TEXT_X: usize = HUD_PANEL_X + 5;
+const HUD_PANEL_PADDING_X: usize = 5;
+const HUD_TEXT_X: usize = HUD_PANEL_X + HUD_PANEL_PADDING_X;
 const HUD_TEXT_Y: usize = HUD_PANEL_Y + 5;
 const HUD_LINE_HEIGHT: usize = GLYPH_HEIGHT + 2;
 const REWIND_INDICATOR_TEXT: &str = "<< REW";
@@ -1907,38 +1908,48 @@ pub fn render_performance_hud(
     frame_height: usize,
     snapshot: PerformanceHudSnapshot,
 ) {
+    let lines = performance_hud_lines(snapshot);
+    let panel_width = performance_hud_panel_width(&lines);
     let mut canvas = OverlayCanvas::new(rgb_frame, frame_width, frame_height);
     canvas.fill_rect(
         HUD_PANEL_X,
         HUD_PANEL_Y,
-        HUD_PANEL_WIDTH,
+        panel_width,
         HUD_PANEL_HEIGHT,
         HUD_PANEL_COLOR,
     );
     canvas.draw_rect(
         HUD_PANEL_X,
         HUD_PANEL_Y,
-        HUD_PANEL_WIDTH,
+        panel_width,
         HUD_PANEL_HEIGHT,
         PANEL_BORDER_COLOR,
     );
     canvas.draw_rect(
         HUD_PANEL_X + 1,
         HUD_PANEL_Y + 1,
-        HUD_PANEL_WIDTH.saturating_sub(2),
+        panel_width.saturating_sub(2),
         HUD_PANEL_HEIGHT.saturating_sub(2),
         PANEL_INNER_BORDER_COLOR,
     );
 
-    for (line_index, line) in performance_hud_lines(snapshot).into_iter().enumerate() {
+    for (line_index, line) in lines.iter().enumerate() {
         canvas.draw_text(
             HUD_TEXT_X,
             HUD_TEXT_Y + line_index * HUD_LINE_HEIGHT,
-            &line,
+            line,
             TEXT_COLOR,
             1,
         );
     }
+}
+
+/// The panel grows with its longest line, for example when a frame takes 10 ms or more to emulate.
+fn performance_hud_panel_width(lines: &[String]) -> usize {
+    lines
+        .iter()
+        .map(|line| text_width(line, 1) + HUD_PANEL_PADDING_X * 2)
+        .fold(HUD_PANEL_MIN_WIDTH, usize::max)
 }
 
 pub fn render_rewind_indicator(rgb_frame: &mut [u8], frame_width: usize, frame_height: usize) {

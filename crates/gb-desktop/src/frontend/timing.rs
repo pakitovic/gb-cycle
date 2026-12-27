@@ -321,6 +321,8 @@ fn host_audio_capture_due_for_t_cycle(
 #[derive(Debug)]
 struct FramePerformanceSample {
     session_kind: EmulationProfileSessionKind,
+    /// Fast-forward emulates several Game Boy frames for each one it presents.
+    emulated_frames: u32,
     emulation_duration: Duration,
     emulation_profile_request: Option<EmulationProfileRequest>,
     render_duration: Duration,
@@ -393,6 +395,7 @@ struct PerformanceCounter {
     presented_frames_total: u64,
     sample_started_at: Instant,
     frames_in_sample: u32,
+    emulated_frames_in_sample: u32,
     sample_emulation_duration: Duration,
     sample_profiled_frames: u32,
     sample_profiled_emulation_duration: Duration,
@@ -506,6 +509,7 @@ struct PerformanceCounter {
     sample_ly_0_lcd_disabled_t_cycles_observations: u32,
     sample_ly_0_stall_lcd_disabled_t_cycles: u64,
     sample_ly_0_stall_lcd_disabled_t_cycles_observations: u32,
+    /// What the window title shows, so that the HUD never disagrees with it.
     hud_snapshot: Option<PerformanceHudSnapshot>,
 }
 
@@ -530,6 +534,7 @@ impl PerformanceCounter {
             presented_frames_total: 0,
             sample_started_at: Instant::now(),
             frames_in_sample: 0,
+            emulated_frames_in_sample: 0,
             sample_emulation_duration: Duration::ZERO,
             sample_profiled_frames: 0,
             sample_profiled_emulation_duration: Duration::ZERO,
@@ -665,6 +670,7 @@ impl PerformanceCounter {
 
         self.sample_session_kind = sample.session_kind;
         self.frames_in_sample += 1;
+        self.emulated_frames_in_sample += sample.emulated_frames;
         self.sample_emulation_duration += sample.emulation_duration;
         self.sample_render_duration += sample.render_duration;
         self.sample_present_duration += sample.present_duration;
@@ -886,14 +892,12 @@ impl PerformanceCounter {
         }
 
         let elapsed = self.sample_started_at.elapsed();
-        self.hud_snapshot = Some(self.snapshot_from_elapsed(elapsed));
         if elapsed < PERFORMANCE_SAMPLE_INTERVAL {
             return Ok(());
         }
 
-        let snapshot = self
-            .hud_snapshot
-            .expect("performance HUD snapshot should exist after at least one frame");
+        let snapshot = self.snapshot_from_elapsed(elapsed);
+        self.hud_snapshot = Some(snapshot);
         map_display_result(
             window.set_title(&performance_window_title(&self.base_title, snapshot)),
             "failed to update SDL3 window title",
@@ -947,7 +951,10 @@ impl PerformanceCounter {
 
         PerformanceHudSnapshot {
             fps,
-            speed_percent: fps / self.target_frame_rate_hz * 100.0,
+            speed_percent: f64::from(self.emulated_frames_in_sample)
+                / elapsed_secs
+                / self.target_frame_rate_hz
+                * 100.0,
             frame_time_ms: elapsed_secs * 1_000.0 / frames_f64,
             emulation_time_ms: self.sample_emulation_duration.as_secs_f64() * 1_000.0 / frames_f64,
             render_time_ms: self.sample_render_duration.as_secs_f64() * 1_000.0 / frames_f64,
@@ -1733,6 +1740,7 @@ impl PerformanceCounter {
     fn reset_sample(&mut self) {
         self.sample_started_at = Instant::now();
         self.frames_in_sample = 0;
+        self.emulated_frames_in_sample = 0;
         self.sample_emulation_duration = Duration::ZERO;
         self.sample_profiled_frames = 0;
         self.sample_profiled_emulation_duration = Duration::ZERO;
