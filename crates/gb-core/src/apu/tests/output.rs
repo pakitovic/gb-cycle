@@ -304,6 +304,30 @@ fn extra_length_clocking_ignores_the_written_enable_only_through_cgb_b() {
 }
 
 #[test]
+fn cgb_hpf_settles_at_the_same_rate_in_double_speed() {
+    let mut normal = Apu::new(ConsoleModel::GameBoyColor);
+    normal.write_register(0xFF26, 0x80);
+    normal.write_register(0xFF12, 0x08);
+    normal.write_register(0xFF24, 0x00);
+    normal.write_register(0xFF25, NR51_LEFT_ROUTE_CH1_BIT | NR51_RIGHT_ROUTE_CH1_BIT);
+    let mut double = normal.clone();
+
+    // Double speed has two CPU T-cycles in the time of one APU clock.
+    for t_cycle in 0..64 {
+        let context = CycleContext::for_cycle(TCycle::new(t_cycle));
+        normal.tick_t_cycle_for_speed(&context, CgbSpeedMode::Normal);
+    }
+    for t_cycle in 0..128 {
+        let context = CycleContext::for_cycle(TCycle::new(t_cycle));
+        double.tick_t_cycle_for_speed(&context, CgbSpeedMode::Double);
+    }
+
+    let normal = normal.snapshot().output;
+    assert!(normal.hpf_capacitor.left > 0);
+    assert_eq!(double.snapshot().output, normal);
+}
+
+#[test]
 fn cgb_hpf_settles_more_aggressively_than_dmg() {
     let mut dmg = Apu::new(ConsoleModel::GameBoy);
     let mut cgb = Apu::new(ConsoleModel::GameBoyColor);
