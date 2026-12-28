@@ -13,7 +13,7 @@ use crate::model::{ConsoleModel, HardwareRevision};
 use crate::scheduler::{CycleContext, DerivedEdge};
 use crate::speed::CgbSpeedMode;
 
-use self::channels::{ApuChannels, Channel1Context, ChannelOutputState};
+use self::channels::{ApuChannels, ChannelOutputState, PulseContext};
 #[cfg(test)]
 use self::channels::{Channel3State, Channel4State};
 use self::common::*;
@@ -485,7 +485,7 @@ impl Apu {
                 self.apu_clock = (self.apu_clock + 1) & 0x03;
             }
             self.channels.tick_fast_timers(
-                self.channel_1_context(speed_mode),
+                self.pulse_context(speed_mode),
                 clock_generation_timers,
                 self.apu_clock,
             );
@@ -685,8 +685,8 @@ impl Apu {
         )
     }
 
-    fn channel_1_context(&self, speed_mode: CgbSpeedMode) -> Channel1Context {
-        Channel1Context {
+    fn pulse_context(&self, speed_mode: CgbSpeedMode) -> PulseContext {
+        PulseContext {
             console_model: self.console_model,
             revision: self.revision,
             speed_mode,
@@ -756,7 +756,7 @@ impl Apu {
         }
         if clocks.sweep {
             self.channels
-                .clock_sweep_ch1(self.channel_1_context(speed_mode));
+                .clock_sweep_ch1(self.pulse_context(speed_mode));
         }
         for envelope in self.channels.envelopes_mut() {
             envelope.on_div_apu_falling_edge(clocks.envelope);

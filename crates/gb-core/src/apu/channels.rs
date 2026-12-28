@@ -14,10 +14,11 @@ use super::common::{
 use super::control::ApuStartupState;
 use super::envelope::EnvelopeState;
 
-pub(super) use ch1::{Channel1Context, Channel1State};
+pub(super) use ch1::Channel1State;
 pub(super) use ch2::Channel2State;
 pub(super) use ch3::Channel3State;
 pub(super) use ch4::Channel4State;
+pub(super) use pulse::PulseContext;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct ApuChannels {
@@ -47,12 +48,12 @@ impl ApuChannels {
 
     pub(super) fn tick_fast_timers(
         &mut self,
-        channel_1_context: Channel1Context,
+        pulse_context: PulseContext,
         clock_generation_timers: bool,
         apu_clock: u8,
     ) {
         self.channel_1.tick_fast_timer_with_clock_gate(
-            channel_1_context,
+            pulse_context,
             clock_generation_timers,
             apu_clock,
         );
@@ -83,7 +84,7 @@ impl ApuChannels {
         ]
     }
 
-    pub(super) fn clock_sweep_ch1(&mut self, context: Channel1Context) {
+    pub(super) fn clock_sweep_ch1(&mut self, context: PulseContext) {
         self.channel_1.clock_sweep(context);
     }
 
