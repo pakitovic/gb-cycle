@@ -24,9 +24,16 @@ jobs:
 
       - name: Setup Rust
         uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          # Its built-in cache would restore `target`; see the next step.
+          cache: false
 
       - name: Cache Rust artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          # The cache drops the files at the root of each profile directory, and `sdl3-sys` copies SDL3.dll there
+          # only when its build script runs. With a restored `target`, gb-desktop.exe starts without the DLL.
+          cache-targets: false
 
       - name: Build desktop release
         shell: bash
