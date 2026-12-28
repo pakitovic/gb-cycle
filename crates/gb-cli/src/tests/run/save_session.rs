@@ -148,3 +148,53 @@ fn save_session_and_flush_error_paths_surface_backend_failures() {
 
     fs::remove_dir_all(temp_dir).expect("temp dir should be removable");
 }
+
+#[test]
+fn tpp1_clock_advances_while_the_emulator_is_closed() {
+    const CLOSED_SECONDS: u64 = 2 * 60 * 60;
+
+    let save_root = unique_temp_dir("save-session-tpp1");
+    fs::create_dir_all(&save_root).expect("save root should be creatable");
+    let mut machine = build_loaded_machine(build_tpp1_rom(), false);
+    let saved_state = PersistentCartState::Tpp1 {
+        ram: Vec::new(),
+        rtc: Tpp1RtcPersistentState {
+            week: 3,
+            day_hour: 1,
+            minutes: 0,
+            seconds: 0,
+            running: true,
+            overflow: false,
+        },
+    };
+    let saved_at = SystemCartridgeSaveTimeSource.now_unix_seconds() - CLOSED_SECONDS;
+    FilesystemCartridgeSaveStore::with_time_source(
+        &save_root,
+        FixedCartridgeSaveTimeSource::new(saved_at),
+    )
+    .save(
+        &derive_save_key(Path::new("clock.gb")).expect("save key should derive"),
+        machine.cartridge().persistence_metadata(),
+        &saved_state,
+    )
+    .expect("seed save should persist");
+
+    open_save_session(
+        Some(&save_root),
+        &RunOptions::default_with_rom(PathBuf::from("clock.gb")),
+        Path::new("clock.gb"),
+        &mut machine,
+        &mut Vec::new(),
+        true,
+    )
+    .expect("save session should open")
+    .expect("TPP1 cartridges should open a save session");
+
+    // Minutes and seconds are left out: the test itself takes some time.
+    let PersistentCartState::Tpp1 { rtc, .. } = machine.cartridge().persistent_state() else {
+        panic!("expected TPP1 state");
+    };
+    assert_eq!((rtc.week, rtc.day_hour), (3, 3));
+
+    fs::remove_dir_all(save_root).expect("temp dir should be removable");
+}

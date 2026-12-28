@@ -55,6 +55,14 @@ fn build_test_rom_with_header(
     rom
 }
 
+/// A TPP1 cartridge without SRAM. The mapper always has its clock.
+fn build_tpp1_rom() -> Vec<u8> {
+    let mut rom = build_test_rom_with_header(&[], 0xBC, 0x00, 0xC1);
+    rom[0x014A] = 0x65;
+    rom[0x0150..0x0154].copy_from_slice(&[0x01, 0x00, 0x00, 0x0C]);
+    rom
+}
+
 fn build_single_byte_serial_rom(byte: u8) -> Vec<u8> {
     build_test_rom_with_header(
         &[

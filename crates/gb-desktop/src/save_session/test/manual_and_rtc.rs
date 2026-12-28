@@ -110,3 +110,50 @@ fn persistence_helpers_cover_rtc_advancement_and_error_formatting() {
     let machine = load_machine(build_banked_mbc2_rom(0x06, 0x03, 0x00));
     _cartridge(machine.cartridge());
 }
+
+#[test]
+fn tpp1_clock_advances_while_the_emulator_is_closed() {
+    const CLOSED_SECONDS: u64 = 2 * 60 * 60;
+
+    let root = temp_save_root();
+    let mut machine = load_machine(build_tpp1_rom());
+    let key = CartridgeSaveKey::new("clock").expect("key should be valid");
+    let saved_at = SystemCartridgeSaveTimeSource.now_unix_seconds() - CLOSED_SECONDS;
+    FilesystemCartridgeSaveStore::with_time_source(
+        &root,
+        FixedCartridgeSaveTimeSource::new(saved_at),
+    )
+    .save(
+        &key,
+        machine.cartridge().persistence_metadata(),
+        &PersistentCartState::Tpp1 {
+            ram: Vec::new(),
+            rtc: gb_core::Tpp1RtcPersistentState {
+                week: 3,
+                day_hour: 1,
+                minutes: 0,
+                seconds: 0,
+                running: true,
+                overflow: false,
+            },
+        },
+    )
+    .expect("seed save should persist");
+
+    DesktopSaveSession::open(
+        Some(&root),
+        DesktopSaveFlushPolicy::Manual,
+        Some(key),
+        &mut machine,
+    )
+    .expect("save session should open")
+    .expect("TPP1 cartridges should create a session");
+
+    // Minutes and seconds are left out: the test itself takes some time.
+    let PersistentCartState::Tpp1 { rtc, .. } = machine.cartridge().persistent_state() else {
+        panic!("expected TPP1 state");
+    };
+    assert_eq!((rtc.week, rtc.day_hour), (3, 3));
+
+    fs::remove_dir_all(root).expect("temp save root should be removable");
+}

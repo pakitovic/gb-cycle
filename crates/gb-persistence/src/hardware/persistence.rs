@@ -296,15 +296,28 @@ impl<B: CartridgeSaveBackend> HardwarePersistenceManager<B> {
     }
 }
 
-pub(crate) fn apply_elapsed_off_session_seconds(
-    state: &mut PersistentCartState,
-    elapsed_seconds: u64,
-) {
+/// Advances the clock of a saved cartridge by the time the emulator was
+/// closed. Cartridges without a clock are left as they are.
+///
+/// The match has no wildcard arm on purpose: a new cartridge state must say
+/// here whether it keeps time.
+pub fn apply_elapsed_off_session_seconds(state: &mut PersistentCartState, elapsed_seconds: u64) {
     match state {
-        PersistentCartState::Mbc3Rtc { rtc } => rtc.apply_elapsed_seconds(elapsed_seconds),
-        PersistentCartState::Mbc3RamRtc { rtc, .. } => rtc.apply_elapsed_seconds(elapsed_seconds),
+        PersistentCartState::Mbc3Rtc { rtc } | PersistentCartState::Mbc3RamRtc { rtc, .. } => {
+            rtc.apply_elapsed_seconds(elapsed_seconds);
+        }
         PersistentCartState::Huc3 { rtc, .. } => rtc.apply_elapsed_seconds(elapsed_seconds),
         PersistentCartState::Tpp1 { rtc, .. } => rtc.apply_elapsed_seconds(elapsed_seconds),
-        _ => {}
+        PersistentCartState::None
+        | PersistentCartState::NoMbcRam { .. }
+        | PersistentCartState::Mmm01Ram { .. }
+        | PersistentCartState::Huc1Ram { .. }
+        | PersistentCartState::Mbc1Ram { .. }
+        | PersistentCartState::Mbc2Ram { .. }
+        | PersistentCartState::Mbc3Ram { .. }
+        | PersistentCartState::Mbc5Ram { .. }
+        | PersistentCartState::Mbc6 { .. }
+        | PersistentCartState::Mbc7Eeprom { .. }
+        | PersistentCartState::PocketCameraRam { .. } => {}
     }
 }

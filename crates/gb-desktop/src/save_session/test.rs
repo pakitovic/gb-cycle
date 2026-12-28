@@ -1,6 +1,9 @@
 use super::*;
 use gb_core::{ConsoleModel, MachineConfig};
-use gb_persistence::{CartridgeSaveBackend, FilesystemCartridgeSaveBackend};
+use gb_persistence::{
+    CartridgeSaveBackend, CartridgeSaveTimeSource, FilesystemCartridgeSaveBackend,
+    FixedCartridgeSaveTimeSource, SystemCartridgeSaveTimeSource,
+};
 use std::env;
 use std::fs;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -65,6 +68,14 @@ fn build_test_rom(len: usize, cartridge_type: u8, rom_size_code: u8, ram_size_co
     rom[ROM_SIZE_ADDRESS] = rom_size_code;
     rom[RAM_SIZE_ADDRESS] = ram_size_code;
     rom[HEADER_CHECKSUM_ADDRESS] = 0x7F;
+    rom
+}
+
+/// A TPP1 cartridge without SRAM. The mapper always has its clock.
+fn build_tpp1_rom() -> Vec<u8> {
+    let mut rom = build_test_rom(32 * 1024, 0xBC, 0x00, 0xC1);
+    rom[0x014A] = 0x65;
+    rom[0x0150..0x0154].copy_from_slice(&[0x01, 0x00, 0x00, 0x0C]);
     rom
 }
 

@@ -5,7 +5,8 @@ use crate::run::machine::CliMachine;
 use crate::save_key::{derive_save_key, parse_save_key};
 use gb_core::PersistentCartState;
 use gb_persistence::{
-    CartridgeSaveKey, FilesystemCartridgeSaveStore, uses_battery_backed_hardware_persistence,
+    CartridgeSaveKey, FilesystemCartridgeSaveStore, apply_elapsed_off_session_seconds,
+    uses_battery_backed_hardware_persistence,
 };
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -127,17 +128,4 @@ pub(crate) fn flush_save_if_changed(
     save_session.last_saved_state = current_state;
     save_session.save_writes += 1;
     Ok(true)
-}
-
-pub(crate) fn apply_elapsed_off_session_seconds(
-    state: &mut PersistentCartState,
-    elapsed_seconds: u64,
-) {
-    match state {
-        PersistentCartState::Mbc3Rtc { rtc } | PersistentCartState::Mbc3RamRtc { rtc, .. } => {
-            rtc.apply_elapsed_seconds(elapsed_seconds);
-        }
-        PersistentCartState::Huc3 { rtc, .. } => rtc.apply_elapsed_seconds(elapsed_seconds),
-        _ => {}
-    }
 }

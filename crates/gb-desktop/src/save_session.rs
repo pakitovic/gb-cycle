@@ -5,7 +5,7 @@ use gb_core::{
 use gb_desktop::{DEFAULT_SAVE_FLUSH_DEBOUNCE, DesktopSaveFlushPolicy};
 use gb_persistence::{
     CartridgeSaveFileExtension, CartridgeSaveKey, FilesystemCartridgeSaveStore,
-    uses_battery_backed_hardware_persistence,
+    apply_elapsed_off_session_seconds, uses_battery_backed_hardware_persistence,
 };
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -182,16 +182,6 @@ impl DesktopSaveSession {
         self.last_saved_state = current_state;
         self.pending_debounced_flush_deadline = None;
         Ok(true)
-    }
-}
-
-fn apply_elapsed_off_session_seconds(state: &mut PersistentCartState, elapsed_seconds: u64) {
-    match state {
-        PersistentCartState::Mbc3Rtc { rtc } | PersistentCartState::Mbc3RamRtc { rtc, .. } => {
-            rtc.apply_elapsed_seconds(elapsed_seconds);
-        }
-        PersistentCartState::Huc3 { rtc, .. } => rtc.apply_elapsed_seconds(elapsed_seconds),
-        _ => {}
     }
 }
 
