@@ -52,13 +52,8 @@ jobs:
           Copy-Item -Path "target\release-max\gb-desktop.exe" -Destination $packageDir -Force
           Copy-Item -Path "README.md", "LICENSE-MIT", "LICENSE-APACHE" -Destination $packageDir -Force
 
-          $packageDlls = @(
-            Get-ChildItem -Path "target\release-max" -Recurse -Filter "*.dll" -File |
-            Sort-Object -Property FullName -Unique
-          )
-          if ($packageDlls.Count -gt 0) {
-            $packageDlls | Copy-Item -Destination $packageDir -Force
-          }
+          # SDL3.dll is the only DLL that gb-desktop.exe needs from the build. The others under `target` are proc macros.
+          Copy-Item -Path "target\release-max\SDL3.dll" -Destination $packageDir -Force
 
           & (Join-Path $packageDir "gb-desktop.exe") --help
 
