@@ -87,35 +87,6 @@ fn real_boot_executes_a_boot_rom_handoff_and_fetches_the_cartridge_entry_next() 
 }
 
 #[test]
-fn real_boot_can_source_boot_rom_assets_from_a_directory() {
-    let directory = unique_temp_dir();
-    fs::create_dir_all(&directory).expect("temporary asset directory should be creatable");
-    fs::write(
-        directory.join(BootRomAssets::filename(HardwareRevision::DmgCpuC)),
-        build_boot_rom_image(0x66),
-    )
-    .expect("boot ROM asset file should be writable");
-
-    let mut machine = Machine::new(
-        MachineConfig::new(ConsoleModel::GameBoy)
-            .with_startup_mode(StartupMode::RealBoot)
-            .with_boot_rom_assets(
-                BootRomAssets::from_directory(&directory)
-                    .expect("directory-backed boot ROM assets should load"),
-            ),
-    );
-
-    machine
-        .load_cartridge(build_test_rom(0x7F))
-        .expect("supported NoMBC image should load");
-
-    assert!(machine.boot().has_boot_rom_asset());
-    assert_eq!(machine.read_bus(0x0000), 0x66);
-
-    fs::remove_dir_all(&directory).expect("temporary asset directory should be removable");
-}
-
-#[test]
 fn real_boot_powers_on_with_the_wram_that_skip_boot_publishes() {
     for (console_model, revision) in [
         (ConsoleModel::GameBoy, HardwareRevision::DmgCpuC),

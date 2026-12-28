@@ -1,8 +1,7 @@
 use crate::framebuffer::FRAMEBUFFER_HEIGHT;
 use gb_core::{
-    CartridgeDiagnostic, CartridgeLoadError, CartridgePersistentStateError, CartridgeSlot,
-    JoypadButton, Machine, MachineConfig, MachineSaveState, MachineSaveStateRestoreError,
-    PersistentCartState, TraceBuffer, TraceSummaryBuffer,
+    CartridgeDiagnostic, CartridgeLoadError, CartridgeSlot, JoypadButton, Machine, MachineConfig,
+    MachineSaveState, MachineSaveStateRestoreError, TraceBuffer, TraceSummaryBuffer,
 };
 
 pub(crate) enum CliMachine {
@@ -111,16 +110,6 @@ impl CliMachine {
         match self {
             Self::Buffered(machine) => machine.cartridge(),
             Self::Summary(machine) => machine.cartridge(),
-        }
-    }
-
-    pub(crate) fn restore_cartridge_persistent_state(
-        &mut self,
-        state: &PersistentCartState,
-    ) -> Result<(), CartridgePersistentStateError> {
-        match self {
-            Self::Buffered(machine) => machine.restore_cartridge_persistent_state(state),
-            Self::Summary(machine) => machine.restore_cartridge_persistent_state(state),
         }
     }
 

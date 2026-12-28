@@ -27,6 +27,7 @@ coverage:
 	cargo cov-check-core
 	cargo cov-check-test-runner
 	cargo cov-check-persistence
+	cargo cov-check-session
 	cargo cov-check-cli
 	cargo cov-check-desktop
 	cargo cov-html

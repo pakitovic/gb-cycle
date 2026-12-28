@@ -20,6 +20,7 @@ Keep this file architectural: it should say where behavior belongs and which con
 crates/
   gb-core/          hardware model, scheduler, machine composition, save-state and rewind contracts
   gb-persistence/   host storage policy for cartridge saves and .gbstate envelopes
+  gb-session/       boot ROM files and the running game's cartridge save, shared by every frontend
   gb-test-runner/   automated ROM-suite execution, manifests, fixtures, and reports
   gb-benchmark/     portable benchmark TOML parsing, run expansion, stimulus, and artifact metadata
   gb-cli/           headless frontend/tooling surface
@@ -39,6 +40,7 @@ Future frontends should adapt these contracts instead of introducing platform-sp
 | --- | --- | --- |
 | `gb-core` | Emulated hardware state, T-cycle stepping, subsystem contracts, machine composition, typed cartridge persistence payloads, whole-machine save-state DTOs, rewind buffer primitives, debug snapshots | Disk paths, UI state, audio/video backends, host input APIs, frontend settings, release packaging |
 | `gb-persistence` | Durable cartridge-save policy, `.gbsav` fallback envelopes, external `.sav/.saN` conversion when lossless, `.gbstate` envelopes, safe replacement, timestamps, host paths | Live hardware semantics, mapper behavior, scheduler state mutation |
+| `gb-session` | Reading boot ROM files, their size and SHA-256 verification, opening the cartridge save of the running game, deciding whether it changed and writing it | User interface, when to write a save, save formats, live hardware semantics |
 | `gb-test-runner` | Automated ROM-suite catalogues, manifest parsing, fixture materialization, runner contracts, deterministic report generation, CI-facing validation helpers | Frontend UX |
 | `gb-benchmark` | Shared benchmark cases, deterministic input stimulus, one-file-per-game benchmark contract, stats serialization, artifact path conventions, and the `cargo rom-bench` batch orchestrator | Frontend-specific rendering/audio/input implementations |
 | `gb-cli` | Headless user/tooling commands, run budgets, state import/export orchestration, report presentation | Hardware shortcuts, duplicated loader policy, host UI state |

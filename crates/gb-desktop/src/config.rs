@@ -1,12 +1,12 @@
 use gb_core::{
-    BootRomAssetError, BootRomAssetKind, BootRomAssets, CompatibilityPolicy, ConsoleModel,
-    ExecutionMode, HardwareRevision, HostPlatform, MachineConfig, MachineRewindConfig,
+    BootRomAssetKind, BootRomAssets, CompatibilityPolicy, ConsoleModel, ExecutionMode,
+    HardwareRevision, HostPlatform, MachineConfig, MachineRewindConfig,
     MachineRewindSubframeCadence, SgbHostProfile, SgbVideoStandard, StartupMode,
 };
 use gb_persistence::{CartridgeSaveKey, CartridgeSaveKeyError};
+use gb_session::{BootRomFileError, load_boot_rom_directory, load_boot_rom_file};
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -53,7 +53,7 @@ impl DesktopConfig {
 
 #[derive(Debug)]
 pub enum DesktopConfigError {
-    BootRomAssets(BootRomAssetError),
+    BootRomAssets(BootRomFileError),
     SaveKey(CartridgeSaveKeyError),
     SaveKeyDerivationEmpty { rom_path: PathBuf },
 }
@@ -82,8 +82,8 @@ impl std::error::Error for DesktopConfigError {
     }
 }
 
-impl From<BootRomAssetError> for DesktopConfigError {
-    fn from(value: BootRomAssetError) -> Self {
+impl From<BootRomFileError> for DesktopConfigError {
+    fn from(value: BootRomFileError) -> Self {
         Self::BootRomAssets(value)
     }
 }
@@ -368,7 +368,7 @@ impl BootRomOptions {
         &self,
         startup_mode: StartupMode,
         asset: impl Into<BootRomAssetKind>,
-    ) -> Result<BootRomAssets, BootRomAssetError> {
+    ) -> Result<BootRomAssets, BootRomFileError> {
         let asset = asset.into();
         if !startup_mode.requires_boot_rom() {
             return Ok(BootRomAssets::none());
@@ -378,14 +378,10 @@ impl BootRomOptions {
             return Ok(BootRomAssets::none());
         };
         if path.is_file() {
-            let bytes = fs::read(&path).map_err(|source| BootRomAssetError::ReadFailed {
-                path: path.clone(),
-                source,
-            })?;
-            return BootRomAssets::none().with_asset_bytes(asset, bytes);
+            return load_boot_rom_file(&path, asset);
         }
 
-        BootRomAssets::from_directory(path)
+        load_boot_rom_directory(path)
     }
 }
 

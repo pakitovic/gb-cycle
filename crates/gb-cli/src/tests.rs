@@ -18,6 +18,7 @@ use crate::saves::*;
 use gb_benchmark::*;
 use gb_core::*;
 use gb_persistence::*;
+use gb_session::{BootRomFileError, ExistingSave};
 use std::env;
 use std::fs;
 use std::io::{self, Write};

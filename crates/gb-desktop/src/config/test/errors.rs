@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn desktop_config_error_helpers_cover_conversion_display_and_sources() {
-    let boot_error = DesktopConfigError::from(BootRomAssetError::DirectoryNotFound {
+    let boot_error = DesktopConfigError::from(BootRomFileError::DirectoryNotFound {
         path: PathBuf::from("/tmp/missing-bootrom"),
     });
     assert!(boot_error.to_string().contains("/tmp/missing-bootrom"));

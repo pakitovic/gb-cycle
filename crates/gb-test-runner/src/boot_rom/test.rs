@@ -3,9 +3,10 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gb_core::{BootRomAssetKind, ConsoleModel, HardwareRevision, HostPlatform};
+use gb_session::BootRomFileError;
 
 use super::assets::required_assets_for_test;
-use super::{BootRomLoadError, BootRomProfile, asset_for_profile, load_verified_boot_rom_assets};
+use super::{BootRomProfile, asset_for_profile, load_verified_boot_rom_assets};
 
 fn unique_temp_dir(label: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
@@ -176,7 +177,7 @@ fn load_verified_boot_rom_assets_rejects_missing_directory_and_non_directory() {
             )],
         )
         .expect_err("missing directory should fail"),
-        BootRomLoadError::DirectoryNotFound { .. }
+        BootRomFileError::DirectoryNotFound { .. }
     ));
 
     let file_path = unique_temp_dir("not-directory");
@@ -191,7 +192,7 @@ fn load_verified_boot_rom_assets_rejects_missing_directory_and_non_directory() {
             )],
         )
         .expect_err("file root should fail"),
-        BootRomLoadError::NotADirectory { .. }
+        BootRomFileError::NotADirectory { .. }
     ));
 
     fs::remove_file(file_path).expect("file should be removable");
@@ -213,7 +214,7 @@ fn load_verified_boot_rom_assets_rejects_missing_required_file() {
     .expect_err("missing SGB2 asset should fail");
     assert!(matches!(
         error,
-        BootRomLoadError::MissingFile {
+        BootRomFileError::MissingFile {
             asset: BootRomAssetKind::Sgb2,
             ..
         }
@@ -238,7 +239,7 @@ fn load_verified_boot_rom_assets_rejects_invalid_size() {
             )],
         )
         .expect_err("invalid size should fail"),
-        BootRomLoadError::SizeMismatch {
+        BootRomFileError::SizeMismatch {
             asset: BootRomAssetKind::Dmg,
             expected: 0x0100,
             actual: 1,
@@ -270,7 +271,7 @@ fn load_verified_boot_rom_assets_rejects_invalid_hash_after_size_matches() {
     .expect_err("invalid hash should fail");
     assert!(matches!(
         error,
-        BootRomLoadError::HashMismatch {
+        BootRomFileError::HashMismatch {
             asset: BootRomAssetKind::Dmg,
             ..
         }
@@ -305,7 +306,7 @@ fn load_verified_boot_rom_assets_verifies_only_selected_assets() {
     .expect_err("selected invalid hash should fail");
     assert!(matches!(
         error,
-        BootRomLoadError::HashMismatch {
+        BootRomFileError::HashMismatch {
             asset: BootRomAssetKind::Dmg,
             ..
         }

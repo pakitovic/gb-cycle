@@ -1,8 +1,8 @@
 use std::fs;
 
 use super::super::ensure_report_families_materialized;
-use super::super::git::sha256_hex;
 use super::common::{commit_upstream_repo, unique_temp_dir, write_reports, write_source_manifest};
+use gb_session::sha256_hex;
 
 #[test]
 fn ensure_keeps_materialized_family_when_hashes_match() {

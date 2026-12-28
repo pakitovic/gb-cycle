@@ -124,6 +124,8 @@ jobs:
             check: cov-check-benchmark
           - package: gb-persistence
             check: cov-check-persistence
+          - package: gb-session
+            check: cov-check-session
           - package: gb-cli
             check: cov-check-cli
           - package: gb-desktop

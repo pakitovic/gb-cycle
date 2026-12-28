@@ -233,12 +233,12 @@ fn saves_commands_cover_conversion_error_paths_and_exact_session_loads() {
         &battery_rom_path,
         &mut machine,
         &mut Vec::new(),
-        true,
+        ExistingSave::Restore,
     )
     .expect("exact save session should open")
     .expect("battery-backed ROMs should create a save session");
-    assert!(session.loaded_existing_save);
-    assert_eq!(session.key, exact_key);
+    assert!(session.restored_elapsed_seconds().is_some());
+    assert_eq!(session.key(), &exact_key);
 
     let missing_external_error = saves_import_command(
         SavesOptions {

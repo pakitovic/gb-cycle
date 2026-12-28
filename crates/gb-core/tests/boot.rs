@@ -6,10 +6,6 @@ use gb_core::{
     CpuDiagnosticTrap, CpuExecutionState, HardwareRevision, Machine, MachineConfig, SgbHostProfile,
     StartupMemoryPolicy, StartupMode,
 };
-use std::env;
-use std::fs;
-use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 const HEADER_MINIMUM_ROM_LEN: usize = 0x0150;
 const BOOT_ROM_LEN: usize = 0x0100;
@@ -102,17 +98,6 @@ fn build_phase_2_real_boot_rom(logo_byte: u8, header_checksum: u8) -> Vec<u8> {
     rom[RAM_SIZE_ADDRESS] = 0x00;
     rom[HEADER_CHECKSUM_ADDRESS] = header_checksum;
     rom
-}
-
-fn unique_temp_dir() -> PathBuf {
-    env::temp_dir().join(format!(
-        "gb-cycle-boot-test-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("system clock should be after unix epoch")
-            .as_nanos()
-    ))
 }
 
 #[path = "boot/boot_cgb_windows.rs"]

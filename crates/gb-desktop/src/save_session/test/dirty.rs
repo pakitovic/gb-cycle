@@ -48,9 +48,8 @@ fn flush_if_changed_surfaces_backend_save_errors() {
     )
     .expect("on-write save session should open")
     .expect("battery-backed cartridge should create a session");
-    let blocking_root = root.join("not-a-directory");
-    fs::write(&blocking_root, b"occupied").expect("blocking file should exist");
-    session.backend = FilesystemCartridgeSaveStore::new(&blocking_root);
+    fs::remove_dir_all(&root).expect("save root should be removable");
+    fs::write(&root, b"occupied").expect("a file should take the place of the save root");
     mutate_mbc2_persistent_state(&mut machine, 0x0B);
 
     let error = session
@@ -59,7 +58,7 @@ fn flush_if_changed_surfaces_backend_save_errors() {
     assert!(error.contains("failed to save cartridge persistence (test-save)"));
     assert!(error.contains(".sav"));
 
-    fs::remove_dir_all(root).expect("temp save root should be removable");
+    fs::remove_file(root).expect("blocking file should be removable");
 }
 
 #[test]

@@ -29,6 +29,7 @@ crates/
   gb-cli/          Headless command-line frontend
   gb-desktop/      SDL3 desktop frontend
   gb-persistence/  Host persistence formats and conversion helpers
+  gb-session/      Boot ROM files and cartridge saves shared by the frontends
 
 .cargo/           Cargo aliases for local runners and verification commands
 docs/              Project handbook and subsystem notes

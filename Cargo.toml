@@ -5,6 +5,7 @@ members = [
     "crates/gb-benchmark",
     "crates/gb-cli",
     "crates/gb-persistence",
+    "crates/gb-session",
     "crates/gb-desktop",
 ]
 resolver = "2"

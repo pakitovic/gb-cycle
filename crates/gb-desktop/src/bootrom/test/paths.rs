@@ -54,11 +54,7 @@ fn boot_rom_image_path_uses_the_exact_file_or_revision_filename() {
 }
 
 #[test]
-fn sha_and_expected_sha_helpers_cover_all_supported_boot_rom_revisions() {
-    assert_eq!(
-        sha256_hex(b"abc"),
-        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-    );
+fn expected_sha_helpers_cover_all_supported_boot_rom_revisions() {
     assert_eq!(
         HardwareRevision::boot_rom_expected_sha256(HardwareRevision::DmgCpu0).len(),
         64
