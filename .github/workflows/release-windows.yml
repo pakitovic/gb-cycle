@@ -55,6 +55,26 @@ jobs:
           # SDL3.dll is the only DLL that gb-desktop.exe needs from the build. The others under `target` are proc macros.
           Copy-Item -Path "target\release-max\SDL3.dll" -Destination $packageDir -Force
 
+          # gb-desktop.exe and SDL3.dll also need the Visual C++ runtime, which a clean Windows does not have. This runner
+          # has it installed, so running the package here cannot detect that it is missing.
+          $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $runtime = Get-ChildItem -Path "$vsPath\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT\vcruntime140.dll" |
+            Sort-Object { $_.VersionInfo.FileVersionRaw } | Select-Object -Last 1
+          if (-not $runtime) { throw "vcruntime140.dll was not found under $vsPath" }
+          Copy-Item -Path $runtime.FullName -Destination $packageDir -Force
+
+          # Fail if a packaged binary needs another Visual C++ runtime DLL that is not in the package.
+          $dumpbin = Get-ChildItem -Path "$vsPath\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
+          if (-not $dumpbin) { throw "dumpbin.exe was not found under $vsPath" }
+          foreach ($binary in Get-ChildItem -Path "$packageDir\*" -Include "*.exe", "*.dll") {
+            $dependents = & $dumpbin.FullName /nologo /dependents $binary.FullName
+            if ($LASTEXITCODE -ne 0) { throw "dumpbin failed on $($binary.Name)" }
+            $dependents.Trim() -match '^(vcruntime|msvcp|concrt|vcomp).*\.dll$' | ForEach-Object {
+              Write-Host "$($binary.Name) needs $_"
+              if (-not (Test-Path (Join-Path $packageDir $_))) { throw "$($binary.Name) needs $_, which is not in the package" }
+            }
+          }
+
           & (Join-Path $packageDir "gb-desktop.exe") --help
 
           Compress-Archive -Path (Join-Path $packageDir "*") -DestinationPath $zipPath -Force
