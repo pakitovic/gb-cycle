@@ -161,7 +161,7 @@ The script applies profile-guided optimization (PGO) to the `release-max` profil
 
 | Workflow | Package | Contents |
 | --- | --- | --- |
-| `release-windows.yml` | `gb-cycle-windows-x86_64.zip` | `gb-desktop.exe`, [`../../README.md`](../../README.md), both license files, and `SDL3.dll`. |
+| `release-windows.yml` | `gb-cycle-windows-x86_64.zip` | `gb-desktop.exe`, [`../../README.md`](../../README.md), both license files, `SDL3.dll`, and `vcruntime140.dll` (the Visual C++ runtime that both binaries need, so nothing has to be installed). |
 | `release-linux.yml` | `gb-cycle-linux-x86_64.tar.gz` | `gb-desktop`, [`../../README.md`](../../README.md), both license files, bundled `libSDL3*.so*` when emitted, and `$ORIGIN` rpath handling for dynamic SDL3. |
 | `release-macos.yml` | `gb-cycle-macos-aarch64.zip` | `GB Cycle.app`, [`../../README.md`](../../README.md), both license files, bundled `libSDL3*.dylib` under `Contents/MacOS` when emitted, ad-hoc signing, and the same camera usage string as the local macOS launcher. |
 
