@@ -1301,14 +1301,7 @@ impl MachinePhaseRunner<'_> {
             let cpu = &mut self.cpu;
             let interrupts = &mut self.interrupts;
             let joypad = &mut self.joypad;
-            let ppu = &*self.ppu;
-            let halted = cpu.execution_state() == CpuExecutionState::Halted;
-            let stat_is_next = interrupts.highest_pending() == Some(InterruptSource::LcdStat);
-            let halt_wake_deferred = halted
-                && stat_is_next
-                && (ppu.dmg_mode2_oam_halt_wake_deferred()
-                    || ppu.dmg_mode2_vblank_entry_halt_wake_deferred());
-            cpu.evaluate_wake_and_interrupts(interrupts, joypad, halt_wake_deferred);
+            cpu.evaluate_wake_and_interrupts(interrupts, joypad);
             if self.dma.vram_dma_engaged() {
                 self.track_vram_dma_sleep_entry();
                 self.start_held_vram_dma_on_wake();
