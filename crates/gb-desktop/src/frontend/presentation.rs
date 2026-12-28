@@ -1138,21 +1138,6 @@ fn write_rgb_pixel(
     target_rgb_frame[target_pixel_index + 2] = rgb[2];
 }
 
-fn rgb555_to_rgb888(color: u16) -> [u8; 3] {
-    let red = (color & 0x001F) as u8;
-    let green = ((color >> 5) & 0x001F) as u8;
-    let blue = ((color >> 10) & 0x001F) as u8;
-    [
-        scale_5_bit_to_8_bit(red),
-        scale_5_bit_to_8_bit(green),
-        scale_5_bit_to_8_bit(blue),
-    ]
-}
-
-fn scale_5_bit_to_8_bit(component: u8) -> u8 {
-    (component << 3) | (component >> 2)
-}
-
 fn write_monochrome_framebuffer_region(
     target_rgb_frame: &mut [u8],
     target_dimensions: FramebufferDimensions,

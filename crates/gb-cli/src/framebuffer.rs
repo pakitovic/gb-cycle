@@ -2,7 +2,7 @@ use crate::options::SgbBorderPresentationMode;
 use crate::run::machine::CliMachine;
 use gb_core::{
     SGB_FRAME_HEIGHT, SGB_FRAME_WIDTH, SGB_LCD_FRAME_ORIGIN_X, SGB_LCD_FRAME_ORIGIN_Y,
-    SgbBorrowedBorder,
+    SgbBorrowedBorder, rgb555_to_rgb888,
 };
 use std::io;
 use std::path::Path;
@@ -248,21 +248,6 @@ pub(crate) fn encode_rgb555_framebuffer_png(
         .map(rgb555_to_rgb888)
         .collect::<Vec<_>>();
     encode_rgb_png(width, height, &pixels)
-}
-
-pub(crate) fn rgb555_to_rgb888(color: u16) -> [u8; 3] {
-    let red = (color & 0x001F) as u8;
-    let green = ((color >> 5) & 0x001F) as u8;
-    let blue = ((color >> 10) & 0x001F) as u8;
-    [
-        scale_5_bit_to_8_bit(red),
-        scale_5_bit_to_8_bit(green),
-        scale_5_bit_to_8_bit(blue),
-    ]
-}
-
-pub(crate) fn scale_5_bit_to_8_bit(component: u8) -> u8 {
-    (component << 3) | (component >> 2)
 }
 
 pub(crate) fn encode_grayscale_png(

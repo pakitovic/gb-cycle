@@ -105,6 +105,7 @@ pub use ppu::{
     DmgObjPaletteReadPolicy, Ppu, PpuAccessMode, PpuBgFetcherSource, PpuBgFetcherStage,
     PpuBusState, PpuFramebufferLayerSource, PpuLcdState, PpuObjFetcherStage, PpuSelectedSprite,
     PpuSnapshot, PpuStartupState, PpuStatus, PpuStepObserver, PpuStepRegion, PpuVisibleOutputState,
+    rgb555_to_rgb888,
 };
 pub use rewind::{
     DEFAULT_REWIND_HISTORY_FRAMES, DEFAULT_REWIND_HISTORY_T_CYCLES,

@@ -155,6 +155,19 @@ const fn panel_shade_to_rgb555(shade: u8) -> u16 {
     }
 }
 
+/// Expands a little-endian CGB/SNES color (`0bBBBBB_GGGGG_RRRRR`, bit 15
+/// ignored) to 8 bits per channel. Each channel repeats its top bits in the
+/// low ones, so 0 stays 0 and 31 becomes 255. This is a plain expansion, not a
+/// model of how the CGB panel mixes colors.
+#[inline]
+pub const fn rgb555_to_rgb888(color: u16) -> [u8; 3] {
+    const fn expand(component: u16) -> u8 {
+        let component = (component & 0x1F) as u8;
+        (component << 3) | (component >> 2)
+    }
+    [expand(color), expand(color >> 5), expand(color >> 10)]
+}
+
 const fn normalize_ppu_operating_mode(
     console_model: ConsoleModel,
     operating_mode: OperatingMode,

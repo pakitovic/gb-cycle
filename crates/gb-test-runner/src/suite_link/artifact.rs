@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use gb_core::rgb555_to_rgb888;
 use serde::Serialize;
 
 use crate::oracle::{FramebufferArtifactDescriptor, FramebufferArtifactSource};
@@ -327,10 +328,7 @@ fn encode_rgb555_framebuffer_png(framebuffer: &[u16]) -> Result<Vec<u8>, String>
     }
     let mut pixels = Vec::with_capacity(expected_len * 3);
     for rgb555 in framebuffer.iter().copied() {
-        let red = ((rgb555 & 0x001F) as u8) << 3;
-        let green = (((rgb555 >> 5) & 0x001F) as u8) << 3;
-        let blue = (((rgb555 >> 10) & 0x001F) as u8) << 3;
-        pixels.extend_from_slice(&[red, green, blue]);
+        pixels.extend_from_slice(&rgb555_to_rgb888(rgb555));
     }
     encode_rgb_png(&pixels)
 }

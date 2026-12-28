@@ -1258,3 +1258,15 @@ fn mixed_pixel_override_keeps_background_palette_when_an_obj_register_is_overrid
         0xE4
     );
 }
+
+#[test]
+fn rgb555_expansion_keeps_channel_order_and_covers_the_full_8_bit_range() {
+    assert_eq!(rgb555_to_rgb888(0x0000), [0, 0, 0]);
+    assert_eq!(rgb555_to_rgb888(0x7FFF), [255, 255, 255]);
+    assert_eq!(rgb555_to_rgb888(0x001F), [255, 0, 0]);
+    assert_eq!(rgb555_to_rgb888(0x03E0), [0, 255, 0]);
+    assert_eq!(rgb555_to_rgb888(0x7C00), [0, 0, 255]);
+    assert_eq!(rgb555_to_rgb888(0x8000), [0, 0, 0]);
+    // 1, 16 and 30 out of 31.
+    assert_eq!(rgb555_to_rgb888((30 << 10) | (16 << 5) | 1), [8, 132, 247]);
+}
