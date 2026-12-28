@@ -13,7 +13,7 @@ fn save_session_helpers_cover_skip_restore_and_noop_flush_paths() {
         Path::new("nobattery.gb"),
         &mut summary_machine,
         &mut stderr,
-        true,
+        ExistingSave::Restore,
     )
     .expect("non-battery cartridges should skip save sessions");
     assert!(no_battery.is_none());
@@ -47,15 +47,15 @@ fn save_session_helpers_cover_skip_restore_and_noop_flush_paths() {
         Path::new("battery.gb"),
         &mut battery_machine,
         &mut stderr,
-        true,
+        ExistingSave::Restore,
     )
     .expect("save session should open")
     .expect("battery-backed cartridges should open a save session");
-    assert!(session.loaded_existing_save);
-    assert_eq!(session.last_saved_state, seeded_state);
+    assert!(session.restored_elapsed_seconds().is_some());
     assert_eq!(battery_machine.cartridge().persistent_state(), seeded_state);
     assert!(
-        !flush_save_if_changed(&mut session, &battery_machine, "no-change")
+        !session
+            .flush_if_changed(battery_machine.cartridge(), "no-change")
             .expect("unchanged state should not be re-saved")
     );
     assert!(
@@ -76,7 +76,7 @@ fn save_session_helpers_cover_skip_restore_and_noop_flush_paths() {
         Path::new("battery.gb"),
         &mut failing_machine,
         &mut failing_stderr,
-        true,
+        ExistingSave::Restore,
     )
     .expect_err("save-loaded status write failures should surface");
     assert!(save_loaded_error.contains("failed to write output"));
@@ -113,23 +113,35 @@ fn save_session_and_flush_error_paths_surface_backend_failures() {
         Path::new("battery.gb"),
         &mut battery_machine,
         &mut Vec::new(),
-        true,
+        ExistingSave::Restore,
     )
     .expect_err("broken save files should surface backend load errors");
     assert!(load_error.contains("failed to load save"));
 
     let blocking_root = temp_dir.join("blocking-root");
     fs::write(&blocking_root, b"file").expect("blocking file should be writable");
-    let mut failing_session = SaveSession {
-        backend: FilesystemCartridgeSaveStore::new(&blocking_root),
-        key: CartridgeSaveKey::new("battery").expect("save key should be valid"),
-        save_path: blocking_root.join("battery.sav"),
-        last_saved_state: PersistentCartState::None,
-        loaded_existing_save: false,
-        save_writes: 0,
+    let mut failing_session = open_save_session(
+        Some(&blocking_root),
+        &RunOptions::default_with_rom(PathBuf::from("battery.gb")),
+        Path::new("battery.gb"),
+        &mut battery_machine,
+        &mut Vec::new(),
+        ExistingSave::Ignore,
+    )
+    .expect("ignoring existing saves should not touch the save root")
+    .expect("battery-backed cartridges should open a save session");
+    let CliMachine::Summary(machine) = &mut battery_machine else {
+        panic!("expected a machine without a trace buffer");
     };
-    let save_error = flush_save_if_changed(&mut failing_session, &battery_machine, "forced-save")
-        .expect_err("broken save roots should surface backend save errors");
+    machine
+        .restore_cartridge_persistent_state(&PersistentCartState::NoMbcRam {
+            ram: vec![0x33; 8 * 1024],
+        })
+        .expect("test RAM should restore");
+    let save_error = failing_session
+        .flush_if_changed(battery_machine.cartridge(), "forced-save")
+        .expect_err("broken save roots should surface backend save errors")
+        .to_string();
     assert!(save_error.contains("failed to save cartridge persistence (forced-save)"));
 
     let mut state_machine =
@@ -185,7 +197,7 @@ fn tpp1_clock_advances_while_the_emulator_is_closed() {
         Path::new("clock.gb"),
         &mut machine,
         &mut Vec::new(),
-        true,
+        ExistingSave::Restore,
     )
     .expect("save session should open")
     .expect("TPP1 cartridges should open a save session");

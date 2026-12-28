@@ -4,10 +4,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use gb_core::BootRomAssetKind;
+use gb_session::sha256_hex;
 
-use super::git::{
-    FetchedSource, cleanup_fetched_sources, fetch_sources_into_temps, sha256_hex, sha256_hex_eq,
-};
+use super::git::{FetchedSource, cleanup_fetched_sources, fetch_sources_into_temps, sha256_hex_eq};
 use super::manifest::{DATA_DIR, Source, SourceLocation, SourceManifestFile};
 use super::validate::{is_valid_sha256, validate_id, validate_relative_path};
 

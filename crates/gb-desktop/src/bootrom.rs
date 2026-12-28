@@ -1,9 +1,7 @@
 use gb_core::{BootRomAssetKind, BootRomAssets, StartupMode};
 use gb_desktop::BootRomVerificationMode;
-use sha2::{Digest, Sha256};
+use gb_session::{load_boot_rom_directory, load_boot_rom_file, read_verified_boot_rom};
 use std::fmt;
-use std::fmt::Write as _;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,24 +50,24 @@ pub fn load_boot_rom_assets(
     match verification_mode {
         BootRomVerificationMode::Off => {}
         BootRomVerificationMode::Warn => {
-            if let Err(error) = verify_boot_rom_file(&image_path, asset) {
+            if let Err(error) = read_verified_boot_rom(&image_path, asset) {
                 eprintln!("warning: {error}");
             }
         }
         BootRomVerificationMode::Strict => {
-            verify_boot_rom_file(&image_path, asset)?;
+            read_verified_boot_rom(&image_path, asset).map_err(|error| error.to_string())?;
         }
     }
 
     if source.is_file() {
-        return load_exact_boot_rom_file(&source, asset);
+        return load_boot_rom_file(&source, asset).map_err(|error| error.to_string());
     }
 
     if !source.is_dir() {
         return Ok(BootRomAssets::none());
     }
 
-    BootRomAssets::from_directory(&source).map_err(|error| {
+    load_boot_rom_directory(&source).map_err(|error| {
         format!(
             "failed to load boot ROM assets from {}: {error}",
             source.display()
@@ -133,75 +131,6 @@ fn boot_rom_image_path(source: &Path, asset: impl Into<BootRomAssetKind>) -> Pat
     }
 
     source.join(asset.into().filename())
-}
-
-fn load_exact_boot_rom_file(
-    path: &Path,
-    asset: impl Into<BootRomAssetKind>,
-) -> Result<BootRomAssets, String> {
-    let asset = asset.into();
-    let bytes = fs::read(path).map_err(|error| {
-        format!(
-            "failed to read boot ROM asset {:?} at {}: {}",
-            asset,
-            path.display(),
-            error
-        )
-    })?;
-    BootRomAssets::none()
-        .with_asset_bytes(asset, bytes)
-        .map_err(|error| {
-            format!(
-                "failed to load boot ROM asset {:?} at {}: {error}",
-                asset,
-                path.display()
-            )
-        })
-}
-
-fn verify_boot_rom_file(path: &Path, asset: impl Into<BootRomAssetKind>) -> Result<(), String> {
-    let asset = asset.into();
-    let bytes = fs::read(path).map_err(|error| {
-        format!(
-            "failed to read boot ROM asset {:?} at {}: {}",
-            asset,
-            path.display(),
-            error
-        )
-    })?;
-    let expected_size = asset.expected_size();
-    if bytes.len() != expected_size {
-        return Err(format!(
-            "boot ROM asset {:?} at {} has unexpected size: expected {} bytes, got {}",
-            asset,
-            path.display(),
-            expected_size,
-            bytes.len()
-        ));
-    }
-    let actual_sha256 = sha256_hex(&bytes);
-    let expected_sha256 = asset.expected_sha256();
-    if actual_sha256 != expected_sha256 {
-        return Err(format!(
-            "boot ROM asset {:?} at {} has unexpected sha256: expected {}, got {}",
-            asset,
-            path.display(),
-            expected_sha256,
-            actual_sha256
-        ));
-    }
-    Ok(())
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        let _ = write!(&mut hex, "{byte:02x}");
-    }
-    hex
 }
 
 #[cfg(test)]

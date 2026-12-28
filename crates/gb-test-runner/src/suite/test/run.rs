@@ -1,6 +1,7 @@
 use std::fs;
 
 use gb_core::{BootRomAssetKind, BootRomAssets};
+use gb_session::sha256_hex;
 
 use super::super::cli::run_suite_command_with_workspace_for_test;
 use super::super::manifest::{load_reports, load_selected_suites};
@@ -9,8 +10,8 @@ use super::common::{
     basic_manifest, build_ch1_tone_rom, build_delayed_dmg_handoff_boot_rom,
     build_fibonacci_result_rom, build_infinite_loop_rom, build_joypad_a_pressed_memory_write_rom,
     build_mbc3_rtc_wait_rom, build_memory_write_rom, build_serial_text_rom, commit_upstream_repo,
-    sha256_hex, unique_temp_dir, write_grayscale_png, write_manifest,
-    write_materialized_source_manifest, write_reports, write_source_manifest,
+    unique_temp_dir, write_grayscale_png, write_manifest, write_materialized_source_manifest,
+    write_reports, write_source_manifest,
 };
 
 #[test]

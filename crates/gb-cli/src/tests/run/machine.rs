@@ -20,11 +20,6 @@ fn cli_machine_exposes_summary_and_buffered_views() {
         summary.cartridge().persistent_state(),
         PersistentCartState::None
     );
-    assert!(
-        summary
-            .restore_cartridge_persistent_state(&PersistentCartState::None)
-            .is_ok()
-    );
     assert!(summary.trace_text().is_none());
     summary.set_joypad_button_pressed(JoypadButton::A, true);
     summary.set_joypad_button_pressed(JoypadButton::A, false);

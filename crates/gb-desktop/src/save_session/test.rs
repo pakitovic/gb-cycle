@@ -1,8 +1,8 @@
 use super::*;
-use gb_core::{ConsoleModel, MachineConfig};
+use gb_core::{ConsoleModel, MachineConfig, PersistentCartState};
 use gb_persistence::{
     CartridgeSaveBackend, CartridgeSaveTimeSource, FilesystemCartridgeSaveBackend,
-    FixedCartridgeSaveTimeSource, SystemCartridgeSaveTimeSource,
+    FixedCartridgeSaveTimeSource, SystemCartridgeSaveTimeSource, apply_elapsed_off_session_seconds,
 };
 use std::env;
 use std::fs;

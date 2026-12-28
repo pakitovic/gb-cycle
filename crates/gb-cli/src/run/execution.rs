@@ -14,13 +14,14 @@ use crate::report::{
 };
 use crate::run::budget::{default_run_limit_reached, run_limit_reached};
 use crate::run::machine::CliMachine;
-use crate::run::save_session::{flush_save_if_changed, open_save_session};
+use crate::run::save_session::open_save_session;
 use crate::run::state::{restore_machine_save_state_from_path, write_machine_save_state_to_path};
 use gb_benchmark::{
     BenchmarkStats, BenchmarkStimulusRuntime, GB_CLI_FRONTEND, encode_stats_toml,
     frontend_screenshot_path, frontend_stats_path,
 };
 use gb_core::{MachineConfig, extract_initial_sgb_borrowed_border};
+use gb_session::ExistingSave;
 use std::env;
 use std::fs;
 use std::io::Write;
@@ -95,7 +96,11 @@ pub(crate) fn run_command(
         &rom_path,
         &mut machine,
         stderr,
-        state_in_path.is_none(),
+        if state_in_path.is_none() {
+            ExistingSave::Restore
+        } else {
+            ExistingSave::Ignore
+        },
     )?;
 
     let frame_limit = options.frame_limit;
@@ -167,7 +172,9 @@ pub(crate) fn run_command(
             if matches!(options.save_policy, SavePolicy::OnWrite)
                 && let Some(save_session) = &mut save_session
             {
-                flush_save_if_changed(save_session, &machine, "frame-boundary")?;
+                save_session
+                    .flush_if_changed(machine.cartridge(), "frame-boundary")
+                    .map_err(|error| error.to_string())?;
             }
         }
         at_frame_origin = now_at_frame_origin;
@@ -234,7 +241,9 @@ pub(crate) fn run_command(
         match options.save_policy {
             SavePolicy::Manual => {}
             SavePolicy::OnClose | SavePolicy::OnWrite => {
-                flush_save_if_changed(save_session, &machine, "run-complete")?;
+                save_session
+                    .flush_if_changed(machine.cartridge(), "run-complete")
+                    .map_err(|error| error.to_string())?;
             }
         }
     }
@@ -271,20 +280,23 @@ pub(crate) fn run_command(
         writeln_checked(stderr, &format!("state_out={}", state_out_path.display()))?;
     }
     if let Some(save_session) = &save_session {
-        writeln_checked(stderr, &format!("save_key={}", save_session.key.as_str()))?;
+        writeln_checked(stderr, &format!("save_key={}", save_session.key().as_str()))?;
         writeln_checked(
             stderr,
-            &format!("save_file={}", save_session.save_path().display()),
+            &format!("save_file={}", save_session.path().display()),
         )?;
         writeln_checked(
             stderr,
-            &format!("save_loaded_existing={}", save_session.loaded_existing_save),
+            &format!(
+                "save_loaded_existing={}",
+                save_session.restored_elapsed_seconds().is_some()
+            ),
         )?;
         writeln_checked(
             stderr,
             &format!("save_policy={}", options.save_policy.name()),
         )?;
-        writeln_checked(stderr, &format!("save_writes={}", save_session.save_writes))?;
+        writeln_checked(stderr, &format!("save_writes={}", save_session.writes()))?;
     }
 
     Ok(())

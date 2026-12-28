@@ -1,6 +1,6 @@
 use crate::host_io::writeln_checked;
 use gb_core::{
-    BootRomAssetError, CartridgeDiagnostic, CartridgeDiagnosticSeverity, CartridgeHeaderParseError,
+    CartridgeDiagnostic, CartridgeDiagnosticSeverity, CartridgeHeaderParseError,
     CartridgeLoadError, CartridgeSelection, CgbFlag, CompatibilityPolicy, ConsoleModel,
     ExecutionMode, HardwareRevision, HostPlatform, SgbFlag, StartupMode,
     UnsupportedCartridgeCategory,
@@ -9,6 +9,7 @@ use gb_persistence::{
     CartridgeSaveBackendError, EXTERNAL_SAVE_FILE_EXTENSION, ExternalSaveError,
     MACHINE_SAVE_STATE_FILE_EXTENSION,
 };
+use gb_session::BootRomFileError;
 use std::io::{self, Write};
 use std::path::Path;
 
@@ -112,7 +113,7 @@ pub(crate) fn format_external_save_error(error: ExternalSaveError) -> String {
     format!("failed to convert external .{EXTERNAL_SAVE_FILE_EXTENSION} save: {error}")
 }
 
-pub(crate) fn format_boot_rom_asset_load_error(root: &Path, error: BootRomAssetError) -> String {
+pub(crate) fn format_boot_rom_asset_load_error(root: &Path, error: BootRomFileError) -> String {
     format!(
         "failed to load boot ROM assets from {}: {error}",
         root.display()

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use sha2::{Digest, Sha256};
+use gb_session::sha256_hex;
 
 pub(super) fn unique_temp_dir(label: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
@@ -228,15 +228,6 @@ fn scrub_inherited_git_repository_context(command: &mut Command) {
     ] {
         command.env_remove(key);
     }
-}
-
-pub(super) fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut hex = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        let _ = write!(&mut hex, "{byte:02x}");
-    }
-    hex
 }
 
 fn build_test_rom(program: &[u8]) -> Vec<u8> {

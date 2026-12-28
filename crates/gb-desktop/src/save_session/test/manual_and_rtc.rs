@@ -33,7 +33,7 @@ fn manual_sessions_expose_their_policy_and_do_not_flush_on_close_without_changes
 }
 
 #[test]
-fn persistence_helpers_cover_rtc_advancement_and_error_formatting() {
+fn elapsed_time_advances_clocks_and_leaves_plain_ram_alone() {
     let mut rtc_state = PersistentCartState::Mbc3Rtc {
         rtc: gb_core::Mbc3RtcPersistentState {
             seconds: 58,
@@ -89,26 +89,6 @@ fn persistence_helpers_cover_rtc_advancement_and_error_formatting() {
     let before = plain_ram.clone();
     apply_elapsed_off_session_seconds(&mut plain_ram, 120);
     assert_eq!(plain_ram, before);
-
-    assert!(
-        format_restore_error(CartridgePersistentStateError::KindMismatch {
-            expected: "MBC2",
-            actual: "MBC3",
-        })
-        .contains("KindMismatch")
-    );
-    assert!(
-        format_load_error(CartridgeLoadError::HeaderParse(
-            gb_core::CartridgeHeaderParseError::ImageTooSmall {
-                actual_size: 4,
-                minimum_size: 0x150,
-            },
-        ))
-        .contains("HeaderParse")
-    );
-
-    let machine = load_machine(build_banked_mbc2_rom(0x06, 0x03, 0x00));
-    _cartridge(machine.cartridge());
 }
 
 #[test]

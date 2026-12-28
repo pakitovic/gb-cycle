@@ -22,9 +22,6 @@ use crate::scheduler::CycleContext;
 use crate::serial::SerialStartupState;
 use crate::timer::TimerStartupState;
 use std::fmt;
-use std::fs;
-use std::io;
-use std::path::{Path, PathBuf};
 
 const DMG_FAMILY_BOOT_ROM_LEN: usize = 0x0100;
 const CGB_BOOT_ROM_RAW_LEN: usize = 0x0800;
@@ -46,6 +43,19 @@ pub enum BootRomAssetKind {
 }
 
 impl BootRomAssetKind {
+    pub const ALL: [Self; 10] = [
+        Self::Dmg0,
+        Self::Dmg,
+        Self::Mgb,
+        Self::Sgb,
+        Self::Sgb2,
+        Self::Cgb0,
+        Self::Cgb,
+        Self::CgbE,
+        Self::CgbAgb0,
+        Self::CgbAgb,
+    ];
+
     pub const fn from_revision(revision: HardwareRevision) -> Self {
         match revision {
             HardwareRevision::DmgCpu0 => Self::Dmg0,
@@ -163,20 +173,10 @@ pub struct BootRomAssets {
     cgb_agb: Option<Vec<u8>>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BootRomAssetError {
-    DirectoryNotFound {
-        path: PathBuf,
-    },
-    NotADirectory {
-        path: PathBuf,
-    },
-    ReadFailed {
-        path: PathBuf,
-        source: io::Error,
-    },
     ImageTooShort {
-        path: PathBuf,
+        asset: BootRomAssetKind,
         expected_at_least: usize,
         actual: usize,
     },
@@ -185,48 +185,19 @@ pub enum BootRomAssetError {
 impl fmt::Display for BootRomAssetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::DirectoryNotFound { path } => {
-                write!(
-                    f,
-                    "boot ROM asset directory does not exist: {}",
-                    path.display()
-                )
-            }
-            Self::NotADirectory { path } => {
-                write!(
-                    f,
-                    "boot ROM asset path is not a directory: {}",
-                    path.display()
-                )
-            }
-            Self::ReadFailed { path, .. } => {
-                write!(f, "failed to read boot ROM asset: {}", path.display())
-            }
             Self::ImageTooShort {
-                path,
+                asset,
                 expected_at_least,
                 actual,
             } => write!(
                 f,
-                "boot ROM asset at {} is too short: expected at least {} bytes, got {}",
-                path.display(),
-                expected_at_least,
-                actual
+                "boot ROM asset {asset:?} is too short: expected at least {expected_at_least} bytes, got {actual}"
             ),
         }
     }
 }
 
-impl std::error::Error for BootRomAssetError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::ReadFailed { source, .. } => Some(source),
-            Self::DirectoryNotFound { .. }
-            | Self::NotADirectory { .. }
-            | Self::ImageTooShort { .. } => None,
-        }
-    }
-}
+impl std::error::Error for BootRomAssetError {}
 
 impl BootRomAssets {
     pub const fn none() -> Self {
@@ -242,33 +213,6 @@ impl BootRomAssets {
             cgb_agb0: None,
             cgb_agb: None,
         }
-    }
-
-    pub fn from_directory(path: impl AsRef<Path>) -> Result<Self, BootRomAssetError> {
-        let path = path.as_ref();
-        if !path.exists() {
-            return Err(BootRomAssetError::DirectoryNotFound {
-                path: path.to_path_buf(),
-            });
-        }
-        if !path.is_dir() {
-            return Err(BootRomAssetError::NotADirectory {
-                path: path.to_path_buf(),
-            });
-        }
-
-        Ok(Self {
-            dmg0: read_boot_rom_file(path, BootRomAssetKind::Dmg0)?,
-            dmg: read_boot_rom_file(path, BootRomAssetKind::Dmg)?,
-            mgb: read_boot_rom_file(path, BootRomAssetKind::Mgb)?,
-            sgb: read_boot_rom_file(path, BootRomAssetKind::Sgb)?,
-            sgb2: read_boot_rom_file(path, BootRomAssetKind::Sgb2)?,
-            cgb0: read_boot_rom_file(path, BootRomAssetKind::Cgb0)?,
-            cgb: read_boot_rom_file(path, BootRomAssetKind::Cgb)?,
-            cgb_e: read_boot_rom_file(path, BootRomAssetKind::CgbE)?,
-            cgb_agb0: read_boot_rom_file(path, BootRomAssetKind::CgbAgb0)?,
-            cgb_agb: read_boot_rom_file(path, BootRomAssetKind::CgbAgb)?,
-        })
     }
 
     pub fn with_bytes(
@@ -303,7 +247,14 @@ impl BootRomAssets {
         bytes: Vec<u8>,
     ) -> Result<(), BootRomAssetError> {
         let asset = asset.into();
-        validate_boot_rom_len(asset.minimum_len(), &bytes, Path::new(asset.filename()))?;
+        let expected_at_least = asset.minimum_len();
+        if bytes.len() < expected_at_least {
+            return Err(BootRomAssetError::ImageTooShort {
+                asset,
+                expected_at_least,
+                actual: bytes.len(),
+            });
+        }
         *self.bytes_slot_mut(asset) = Some(bytes);
         Ok(())
     }
@@ -1473,37 +1424,6 @@ const fn cgb_family_direct_start_silent_channel_mask(
     } else {
         0
     }
-}
-
-fn read_boot_rom_file(
-    directory: &Path,
-    asset: BootRomAssetKind,
-) -> Result<Option<Vec<u8>>, BootRomAssetError> {
-    let path = directory.join(asset.filename());
-    match fs::read(&path) {
-        Ok(bytes) => {
-            validate_boot_rom_len(asset.minimum_len(), &bytes, &path)?;
-            Ok(Some(bytes))
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(BootRomAssetError::ReadFailed { path, source }),
-    }
-}
-
-fn validate_boot_rom_len(
-    minimum_len: usize,
-    bytes: &[u8],
-    path: &Path,
-) -> Result<(), BootRomAssetError> {
-    if bytes.len() < minimum_len {
-        return Err(BootRomAssetError::ImageTooShort {
-            path: path.to_path_buf(),
-            expected_at_least: minimum_len,
-            actual: bytes.len(),
-        });
-    }
-
-    Ok(())
 }
 
 const DMG_FAMILY_SKIP_BOOT_SYSTEM_COUNTER_LOW: u8 = 0xC8;

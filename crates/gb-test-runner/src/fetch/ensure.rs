@@ -4,13 +4,14 @@ use std::io::Write;
 use std::path::Path;
 
 use super::cli::{FetchRequest, run_fetch_request, writeln_checked};
-use super::git::{sha256_hex, sha256_hex_eq};
+use super::git::sha256_hex_eq;
 use super::manifest::{
     Report, filter_sources_for_families, load_report_manifest, load_source_manifest,
     report_families, select_families,
 };
 use super::materialize::{family_destination_relative_path, store_root_for_report};
 use super::validate::validate_materialization_targets;
+use gb_session::sha256_hex;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct MaterializationIssue {

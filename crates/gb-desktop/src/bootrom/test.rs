@@ -1,7 +1,6 @@
 use super::{
-    MissingBootRomAsset, boot_rom_image_path, load_boot_rom_assets, load_exact_boot_rom_file,
-    missing_boot_rom_asset, path_exists, resolve_boot_rom_source, resolve_path, sha256_hex,
-    verify_boot_rom_file,
+    MissingBootRomAsset, boot_rom_image_path, load_boot_rom_assets, missing_boot_rom_asset,
+    path_exists, resolve_boot_rom_source, resolve_path,
 };
 use gb_core::{BootRomAssetKind, BootRomAssets, HardwareRevision, StartupMode};
 use gb_desktop::BootRomVerificationMode;
@@ -31,11 +30,7 @@ fn write_boot_rom_image(path: &Path, byte: u8) {
 
 #[path = "test/load_assets.rs"]
 mod load_assets;
-#[path = "test/load_exact.rs"]
-mod load_exact;
 #[path = "test/missing.rs"]
 mod missing;
 #[path = "test/paths.rs"]
 mod paths;
-#[path = "test/verify.rs"]
-mod verify;

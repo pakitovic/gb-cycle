@@ -129,10 +129,5 @@ fn boot_rom_path_resolution_and_verification_helpers_cover_host_side_paths() {
     validate_explicit_directory_input("--boot-rom-dir", None, &explicit_dir)
         .expect("missing explicit paths should be ignored");
 
-    let missing_verify =
-        verify_boot_rom_file(&temp_dir.join("missing.bin"), HardwareRevision::DmgCpuC)
-            .expect_err("missing boot ROM files should fail");
-    assert!(missing_verify.contains("failed to read boot ROM asset"));
-
     fs::remove_dir_all(temp_dir).expect("temp dir should be removable");
 }

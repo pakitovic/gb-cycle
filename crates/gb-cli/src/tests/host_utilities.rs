@@ -313,7 +313,7 @@ fn save_key_framebuffer_io_and_formatting_helpers_cover_remaining_host_utilities
     assert_eq!(
         format_boot_rom_asset_load_error(
             Path::new("bootrom"),
-            BootRomAssetError::DirectoryNotFound {
+            BootRomFileError::DirectoryNotFound {
                 path: PathBuf::from("bootrom"),
             }
         ),

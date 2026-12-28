@@ -398,8 +398,8 @@ dependencies = [
  "gb-benchmark",
  "gb-core",
  "gb-persistence",
+ "gb-session",
  "png",
- "sha2",
 ]
 
 [[package]]
@@ -419,10 +419,10 @@ dependencies = [
  "gb-benchmark",
  "gb-core",
  "gb-persistence",
+ "gb-session",
  "png",
  "sdl3",
  "serde",
- "sha2",
  "toml",
 ]
 
@@ -435,16 +435,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "gb-session"
+version = "0.4.9"
+dependencies = [
+ "gb-core",
+ "gb-persistence",
+ "sha2",
+]
+
+[[package]]
 name = "gb-test-runner"
 version = "0.4.9"
 dependencies = [
  "askama",
  "gb-core",
+ "gb-session",
  "png",
  "rayon",
  "serde",
  "serde_json",
- "sha2",
  "toml",
  "zip",
 ]

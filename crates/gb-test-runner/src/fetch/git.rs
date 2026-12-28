@@ -8,7 +8,7 @@ use std::process::{self, Command};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use sha2::{Digest, Sha256};
+use gb_session::sha256_hex;
 use zip::ZipArchive;
 
 use super::cli::writeln_checked;
@@ -441,15 +441,6 @@ pub(super) fn remove_path_if_present(path: &Path, label: &str) -> Result<(), Str
             path.display()
         )),
     }
-}
-
-pub(super) fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut hex = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        let _ = write!(&mut hex, "{byte:02x}");
-    }
-    hex
 }
 
 pub(super) fn sha256_hex_eq(expected: &str, actual: &str) -> bool {
