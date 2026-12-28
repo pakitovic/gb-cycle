@@ -422,39 +422,9 @@ fn parse_run_arguments_rejects_invalid_sequences_and_missing_values() {
 }
 
 #[test]
-fn options_that_take_a_value_reject_a_missing_one() {
-    let run_options = [
-        "--model",
-        "--revision",
-        "--sgb-standard",
-        "--startup",
-        "--mode",
-        "--boot-rom-dir",
-        "--boot-rom-verify",
-        "--benchmark",
-        "--frames",
-        "--tcycles",
-        "--serial-out",
-        "--framebuffer-out",
-        "--palette",
-        "--trace-out",
-        "--state-in",
-        "--state-out",
-        "--save-dir",
-        "--save-key",
-        "--save-policy",
-    ];
-    let save_options = ["--save-dir", "--save-key"];
-
-    for arguments in run_options.iter().map(|option| vec!["run", option]).chain(
-        save_options
-            .iter()
-            .map(|option| vec!["saves", "export", option]),
-    ) {
-        let option = arguments[arguments.len() - 1];
-        assert_eq!(
-            parse_cli_arguments(arguments.iter().copied()).err(),
-            Some(format!("{option} requires a value"))
-        );
-    }
+fn saves_actions_show_their_help() {
+    assert_eq!(
+        parse_cli_arguments(["saves", "export", "--help"]),
+        Ok(CliAction::ShowSavesHelp)
+    );
 }
