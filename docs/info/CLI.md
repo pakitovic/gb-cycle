@@ -66,6 +66,8 @@ cargo run -p gb-cli -- run path/to/rom.gb --frames 120 --framebuffer-out .artifa
 
 `run` advances the same T-cycle core used by tests and desktop. If neither `--frames` nor `--tcycles` is provided, `skip-boot` stops after `120` completed frames, while `real-boot` stops after boot-ROM handoff plus `120` completed post-handoff frames with a `480`-frame safety cap if handoff never arrives. A run that starts inside VBlank, as `skip-boot` does on the DMG family, does not count that VBlank tail as a completed frame.
 
+MBC3, TPP1, and HuC-3 cartridge clocks advance with emulated time during a run, not with the host clock, so the same run always gives the same result however fast the host is. The time between runs does come from the host: restoring a battery save adds the seconds since it was written. A `.gbstate` keeps the clock registers but not the fraction of a clock step already counted, which is under one 32,768 Hz crystal tick for MBC3 and TPP1 and under one second for HuC-3.
+
 Completed serial bytes can stream to stdout with `--serial-stdout`, be captured at the end with `--serial-out <path>`, or both. Run summaries, diagnostics, save metadata, artifact paths, executed T-cycles, completed frames, and serial byte counts are written as stderr `key=value` lines so scripts can parse stdout independently.
 
 ## Models, revisions, startup, and mode
@@ -108,7 +110,7 @@ Benchmark cases use `[[run]]` plus `[[run.input]]` entries. `button` or `buttons
 
 `--save-dir <dir>` loads and stores battery-backed cartridge persistence. Default save keys use the exact ROM filename stem; use `--save-key <key>` only when the stem is unsuitable or when sharing one ROM path with a different logical save identity.
 
-`--save-policy <manual|on-close|on-write>` requires `--save-dir` and defaults to `on-close`. `manual` loads an existing save without automatic writes, `on-close` flushes changed persistence at run completion, and `on-write` also flushes changed persistence at frame boundaries after cartridge writes.
+`--save-policy <manual|on-close|on-write>` requires `--save-dir` and defaults to `on-close`. `manual` loads an existing save without automatic writes, `on-close` flushes changed persistence at run completion, and `on-write` also flushes changed persistence at frame boundaries. A running cartridge clock counts as a change, so with `on-write` its save is rewritten once per emulated second.
 
 Runtime persistence writes external `.sav` for mapper states that have a safe lossless external layout and reserves `.gbsav` for fallback-only internal state such as HuC-3, TPP1, non-representable MBC6 state, or future mapper state without a safe external contract. The `run` path does not auto-load older sanitized names or legacy `.gbsav` files for external-stable carts; use `gb-cli saves export` / `gb-cli saves import` for explicit migration.
 

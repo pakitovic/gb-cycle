@@ -65,8 +65,9 @@ fn run_command_saves_and_restores_machine_save_states() {
     assert!(stderr_output.contains("state_out="));
 
     let mut uninterrupted = build_loaded_machine(rom, false);
+    let mut rtc_clock = EmulatedRtcClock::default();
     for _ in 0..128 {
-        uninterrupted.step_t_cycle();
+        uninterrupted.step_t_cycle(&mut rtc_clock);
     }
     assert_eq!(restored.state, uninterrupted.capture_save_state());
 
