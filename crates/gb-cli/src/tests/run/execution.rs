@@ -242,3 +242,49 @@ fn run_command_surfaces_summary_save_and_session_writer_failures() {
 
     fs::remove_dir_all(temp_dir).expect("temp dir should be removable");
 }
+
+#[test]
+fn run_command_advances_the_cartridge_clock_with_emulated_time() {
+    const T_CYCLES_PER_CRYSTAL_TICK: u64 = 128;
+
+    let temp_dir = unique_temp_dir("run-cartridge-clock");
+    fs::create_dir_all(&temp_dir).expect("temp dir should be creatable");
+    let rom = build_test_rom_with_header(&[0xC3, 0x00, 0x01], 0x0F, 0x00, 0x00); // JP $0100
+    let rom_path = temp_dir.join("clock.gb");
+    fs::write(&rom_path, &rom).expect("MBC3 ROM should be writable");
+
+    // Starting one crystal tick before the next second keeps the run short.
+    let mut machine = build_loaded_machine(rom, false);
+    let CliMachine::Summary(summary) = &mut machine else {
+        panic!("expected a machine without a trace buffer");
+    };
+    summary.advance_cartridge_rtc_crystal_ticks(u64::from(CARTRIDGE_RTC_CRYSTAL_HZ) - 1);
+    let state_in = temp_dir.join("before.gbstate");
+    write_machine_save_state_to_path(&machine, &state_in).expect("state should be writable");
+
+    for trace_out in [None, Some(temp_dir.join("trace.txt"))] {
+        for (tcycle_limit, expected_seconds) in [
+            (T_CYCLES_PER_CRYSTAL_TICK - 1, 0),
+            (T_CYCLES_PER_CRYSTAL_TICK, 1),
+        ] {
+            let state_out = temp_dir.join("after.gbstate");
+            let mut options = RunOptions::default_with_rom(rom_path.clone());
+            options.state_in = Some(state_in.clone());
+            options.state_out = Some(state_out.clone());
+            options.trace_out = trace_out.clone();
+            options.tcycle_limit = Some(tcycle_limit);
+            run_command(options, &mut Vec::new(), &mut Vec::new())
+                .expect("run command should succeed");
+
+            restore_machine_save_state_from_path(&mut machine, &state_out)
+                .expect("written state should restore");
+            let PersistentCartState::Mbc3Rtc { rtc } = machine.cartridge().persistent_state()
+            else {
+                panic!("expected MBC3 clock state");
+            };
+            assert_eq!(rtc.seconds, expected_seconds);
+        }
+    }
+
+    fs::remove_dir_all(temp_dir).expect("temp dir should be removable");
+}

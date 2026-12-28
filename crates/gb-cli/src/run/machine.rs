@@ -1,7 +1,8 @@
 use crate::framebuffer::FRAMEBUFFER_HEIGHT;
 use gb_core::{
-    CartridgeDiagnostic, CartridgeLoadError, CartridgeSlot, JoypadButton, Machine, MachineConfig,
-    MachineSaveState, MachineSaveStateRestoreError, TraceBuffer, TraceSummaryBuffer,
+    CartridgeDiagnostic, CartridgeLoadError, CartridgeSlot, EmulatedRtcClock, JoypadButton,
+    Machine, MachineConfig, MachineSaveState, MachineSaveStateRestoreError, TraceBuffer,
+    TraceSummaryBuffer,
 };
 
 pub(crate) enum CliMachine {
@@ -28,13 +29,16 @@ impl CliMachine {
         }
     }
 
-    pub(crate) fn step_t_cycle(&mut self) {
+    /// Advances the console and its cartridge clock. Runs go as fast as the host allows, so the clock follows emulated time.
+    pub(crate) fn step_t_cycle(&mut self, rtc_clock: &mut EmulatedRtcClock) {
         match self {
             Self::Buffered(machine) => {
                 machine.step_t_cycle();
+                rtc_clock.tick(machine);
             }
             Self::Summary(machine) => {
                 machine.step_t_cycle();
+                rtc_clock.tick(machine);
             }
         }
     }

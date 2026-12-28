@@ -20,7 +20,7 @@ use gb_benchmark::{
     BenchmarkStats, BenchmarkStimulusRuntime, GB_CLI_FRONTEND, encode_stats_toml,
     frontend_screenshot_path, frontend_stats_path,
 };
-use gb_core::{MachineConfig, extract_initial_sgb_borrowed_border};
+use gb_core::{EmulatedRtcClock, MachineConfig, extract_initial_sgb_borrowed_border};
 use gb_session::ExistingSave;
 use std::env;
 use std::fs;
@@ -106,6 +106,7 @@ pub(crate) fn run_command(
     let frame_limit = options.frame_limit;
     let tcycle_limit = options.tcycle_limit;
     let default_run_budget = options.default_run_budget;
+    let mut rtc_clock = EmulatedRtcClock::default();
     let mut executed_tcycles = 0_u64;
     let mut completed_frames = 0_u32;
     let mut at_frame_origin = machine.at_frame_origin();
@@ -140,7 +141,7 @@ pub(crate) fn run_command(
                 },
             );
         }
-        machine.step_t_cycle();
+        machine.step_t_cycle(&mut rtc_clock);
         executed_tcycles += 1;
 
         let boot_rom_is_mapped = machine.is_boot_rom_mapped();

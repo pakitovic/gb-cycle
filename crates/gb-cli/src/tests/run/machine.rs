@@ -6,8 +6,9 @@ fn cli_machine_exposes_summary_and_buffered_views() {
     // DMG skip-boot starts in the boot ROM handoff VBlank, 60 dots before the first frame origin.
     assert!(!summary.at_frame_origin());
     assert!(!summary.on_visible_scanline());
+    let mut rtc_clock = EmulatedRtcClock::default();
     for _ in 0..60 {
-        summary.step_t_cycle();
+        summary.step_t_cycle(&mut rtc_clock);
     }
     assert!(summary.at_frame_origin());
     assert!(summary.on_visible_scanline());
@@ -23,12 +24,12 @@ fn cli_machine_exposes_summary_and_buffered_views() {
     assert!(summary.trace_text().is_none());
     summary.set_joypad_button_pressed(JoypadButton::A, true);
     summary.set_joypad_button_pressed(JoypadButton::A, false);
-    summary.step_t_cycle();
+    summary.step_t_cycle(&mut rtc_clock);
     let _ = summary.take_serial_output_bytes();
 
     let mut buffered = build_loaded_machine(build_single_byte_serial_rom(b'B'), true);
     buffered.set_joypad_button_pressed(JoypadButton::Start, true);
-    buffered.step_t_cycle();
+    buffered.step_t_cycle(&mut rtc_clock);
     let snapshot = buffered.capture_save_state();
     buffered
         .restore_save_state(&snapshot)
