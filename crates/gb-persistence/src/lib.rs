@@ -35,8 +35,9 @@ pub use format::{
 pub use hardware::{
     HardwarePersistenceActionResult, HardwarePersistenceError, HardwarePersistenceFlushPolicy,
     HardwarePersistenceLoadResult, HardwarePersistenceManager, HardwarePersistenceSaveResult,
-    HardwarePersistenceTrigger, load_hardware_cartridge_persistence,
-    save_hardware_cartridge_persistence, uses_battery_backed_hardware_persistence,
+    HardwarePersistenceTrigger, apply_elapsed_off_session_seconds,
+    load_hardware_cartridge_persistence, save_hardware_cartridge_persistence,
+    uses_battery_backed_hardware_persistence,
 };
 pub use key::{CartridgeSaveFileExtension, CartridgeSaveKey, CartridgeSaveKeyError};
 pub use machine_state::{
