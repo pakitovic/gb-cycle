@@ -35,7 +35,7 @@ use self::output::{
     nr50_right_volume_factor,
 };
 use self::pcm_read_glitch::PcmReadGlitchState;
-pub use self::sample_capture::{ApuSampleCapture, ApuSampleCaptureError};
+pub use self::sample_capture::{ApuSampleCapture, ApuSampleCaptureError, host_audio_capture_due};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ApuStatus {

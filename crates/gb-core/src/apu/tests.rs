@@ -10,6 +10,7 @@ mod frame;
 mod noise;
 mod output;
 mod pulse;
+mod sample_capture;
 mod state;
 mod wave;
 

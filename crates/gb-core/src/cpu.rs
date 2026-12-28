@@ -164,6 +164,13 @@ pub enum CpuExecutionState {
     Stopped,
 }
 
+impl CpuExecutionState {
+    /// Whether the CPU is in `STOP`, with or without the PPU still running behind it.
+    pub const fn is_stopped(self) -> bool {
+        matches!(self, Self::Stopped | Self::ZombieStopped)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum CpuDiagnosticTrap {
     InvalidOpcode { opcode: u8, address: u16 },

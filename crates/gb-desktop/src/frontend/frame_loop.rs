@@ -606,56 +606,6 @@ fn should_skip_host_frame_pacing(
 /// Stretches shorter than this cost more to hand over to the workers than they save.
 const MIN_PARALLEL_T_CYCLES: u64 = 32;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FrameEnd {
-    Boundary,
-    StopForcedBlank,
-}
-
-/// Looks for the end of the first console's frame after each of its T-cycles.
-struct FrameEndWatch {
-    at_frame_origin: bool,
-    previous_cpu_execution_state: CpuExecutionState,
-    reached: Option<FrameEnd>,
-}
-
-impl FrameEndWatch {
-    fn observe(&mut self, machine: &Machine<TraceSummaryBuffer>) {
-        let now_at_frame_origin = machine.ppu().ly() == 0 && machine.ppu().line_dot() == 0;
-        if self.reached.is_none() {
-            if now_at_frame_origin && !self.at_frame_origin {
-                self.reached = Some(FrameEnd::Boundary);
-            } else if stop_forced_blank_started(self.previous_cpu_execution_state, machine) {
-                self.reached = Some(FrameEnd::StopForcedBlank);
-            }
-        }
-        self.at_frame_origin = now_at_frame_origin;
-        self.previous_cpu_execution_state = machine.cpu().execution_state();
-    }
-}
-
-fn stop_forced_blank_started(
-    previous_cpu_execution_state: CpuExecutionState,
-    machine: &Machine<TraceSummaryBuffer>,
-) -> bool {
-    !matches!(
-        previous_cpu_execution_state,
-        CpuExecutionState::Stopped | CpuExecutionState::ZombieStopped
-    ) && matches!(
-        machine.cpu().execution_state(),
-        CpuExecutionState::Stopped | CpuExecutionState::ZombieStopped
-    ) && machine.ppu().snapshot().visible_output == PpuVisibleOutputState::ForcedBlank
-}
-
-fn lcd_off_for_a_whole_frame(machine: &DesktopEmulationSession, frame_start_t_cycle: u64) -> bool {
-    !machine.ppu().lcd_state().is_enabled()
-        && emulated_frame_share(
-            frame_start_t_cycle,
-            machine.next_t_cycle().get(),
-            machine.speed().current_speed(),
-        ) >= 1.0
-}
-
 fn submit_frame_audio(runtime: &mut FrontendRuntime) -> Result<(), String> {
     if let Some(audio_output) = &mut runtime.audio_output {
         audio_output.submit_captured_samples()?;
@@ -749,7 +699,7 @@ fn serve_first_console_t_cycle(
 ) -> bool {
     rtc_sync.tick_mbc3_for_emulated_t_cycle(first);
     if capture_audio
-        && host_audio_capture_due_for_t_cycle(
+        && host_audio_capture_due(
             first.speed().current_speed(),
             t_cycle,
             first.cpu().execution_state(),
@@ -763,7 +713,7 @@ fn serve_first_console_t_cycle(
         }
     }
     frame_end.observe(first);
-    frame_end.reached.is_some()
+    frame_end.reached().is_some()
 }
 
 /// Steps a 2-player cable session for one input-poll slice, or until the first console ends its frame.
@@ -946,11 +896,11 @@ fn step_until_next_frame(
             && tcycle_host_services.only_need_the_first_console()
             && let Some(linked) = context.machine.linked_cable_mut()
         {
-            let mut frame_end = FrameEndWatch {
-                at_frame_origin,
-                previous_cpu_execution_state,
-                reached: None,
-            };
+            let mut frame_end = FrameEndWatch::new(
+                linked
+                    .machine(0)
+                    .expect("a linked session has a first console"),
+            );
             let step_slice = match linked.topology_kind() {
                 LinkedTopologyKind::Dmg07 => step_dmg07_slice,
                 _ => step_dmg04_slice,
@@ -961,9 +911,10 @@ fn step_until_next_frame(
                 tcycle_host_services.capture_audio,
                 &mut frame_end,
             );
-            at_frame_origin = frame_end.at_frame_origin;
-            previous_cpu_execution_state = frame_end.previous_cpu_execution_state;
-            let Some(reached) = frame_end.reached else {
+            at_frame_origin =
+                context.machine.ppu().ly() == 0 && context.machine.ppu().line_dot() == 0;
+            previous_cpu_execution_state = context.machine.cpu().execution_state();
+            let Some(reached) = frame_end.reached() else {
                 continue;
             };
             if reached == FrameEnd::Boundary {
@@ -1049,7 +1000,7 @@ fn step_until_next_frame(
 
             let host_audio_capture_due = tcycle_host_services.capture_audio && {
                 let audio_machine = audio_source_machine(context.machine);
-                host_audio_capture_due_for_t_cycle(
+                host_audio_capture_due(
                     audio_machine.speed().current_speed(),
                     scheduler_t_cycle.expect("audio capture should record the scheduler T-cycle"),
                     audio_machine.cpu().execution_state(),

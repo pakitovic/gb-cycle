@@ -53,9 +53,6 @@ struct FramePacingSample {
 }
 
 const HOST_RTC_NANOS_PER_SECOND: u128 = 1_000_000_000;
-const MBC3_RTC_CLOCK_TICKS_PER_SECOND: u128 = 32_768;
-const MBC3_RTC_CLOCK_HALF_NORMAL_T_CYCLES: u16 = 256;
-const MBC3_RTC_CLOCK_TICKS_PER_SECOND_U32: u32 = 32_768;
 
 /// Which time base feeds cartridge RTC crystals in the desktop frontend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,10 +94,9 @@ struct HostRtcSync {
     // them on the cartridge clock cadence instead of batching them at host
     // event/frame boundaries where CPU-visible RTC writes can observe them.
     pending_mbc3_clock_ticks: u64,
-    mbc3_half_normal_t_cycle_remainder: u16,
-    // Emulated-clock mode only: 32.768 kHz ticks accumulated toward the next
-    // whole HuC-3 second.
-    huc3_emulated_clock_ticks: u32,
+    // Says which T-cycles carry a crystal tick in both modes, and feeds the
+    // cartridge on its own in emulated-clock mode.
+    emulated_clock: EmulatedRtcClock,
 }
 
 impl HostRtcSync {
@@ -119,8 +115,7 @@ impl HostRtcSync {
             huc3_second_nanos_remainder: 0,
             mbc3_clock_tick_nanos_remainder: 0,
             pending_mbc3_clock_ticks: 0,
-            mbc3_half_normal_t_cycle_remainder: 0,
-            huc3_emulated_clock_ticks: 0,
+            emulated_clock: EmulatedRtcClock::default(),
         }
     }
 
@@ -174,7 +169,7 @@ impl HostRtcSync {
 
         let mbc3_total_clock_ticks = self
             .mbc3_clock_tick_nanos_remainder
-            .saturating_add(elapsed_nanos.saturating_mul(MBC3_RTC_CLOCK_TICKS_PER_SECOND));
+            .saturating_add(elapsed_nanos.saturating_mul(u128::from(CARTRIDGE_RTC_CRYSTAL_HZ)));
         let mbc3_clock_ticks = mbc3_total_clock_ticks / HOST_RTC_NANOS_PER_SECOND;
         self.mbc3_clock_tick_nanos_remainder = mbc3_total_clock_ticks % HOST_RTC_NANOS_PER_SECOND;
         if mbc3_clock_ticks != 0 {
@@ -185,28 +180,16 @@ impl HostRtcSync {
     }
 
     fn tick_mbc3_for_emulated_t_cycle(&mut self, machine: &mut Machine<TraceSummaryBuffer>) {
-        self.mbc3_half_normal_t_cycle_remainder += match machine.speed().current_speed() {
-            CgbSpeedMode::Normal => 2,
-            CgbSpeedMode::Double => 1,
-        };
-
-        if self.mbc3_half_normal_t_cycle_remainder >= MBC3_RTC_CLOCK_HALF_NORMAL_T_CYCLES {
-            self.mbc3_half_normal_t_cycle_remainder -= MBC3_RTC_CLOCK_HALF_NORMAL_T_CYCLES;
+        if self
+            .emulated_clock
+            .crystal_tick_due(machine.speed().current_speed())
+        {
             if self.clock_source == CartridgeRtcClockSource::EmulatedTCycles {
-                self.tick_emulated_rtc_crystal(machine);
+                self.emulated_clock.apply_crystal_tick(machine);
             } else if self.pending_mbc3_clock_ticks != 0 {
                 self.pending_mbc3_clock_ticks -= 1;
                 machine.advance_cartridge_rtc_crystal_ticks(1);
             }
-        }
-    }
-
-    fn tick_emulated_rtc_crystal(&mut self, machine: &mut Machine<TraceSummaryBuffer>) {
-        machine.advance_cartridge_rtc_crystal_ticks(1);
-        self.huc3_emulated_clock_ticks += 1;
-        if self.huc3_emulated_clock_ticks >= MBC3_RTC_CLOCK_TICKS_PER_SECOND_U32 {
-            self.huc3_emulated_clock_ticks -= MBC3_RTC_CLOCK_TICKS_PER_SECOND_U32;
-            machine.advance_huc3_cartridge_rtc_seconds(1);
         }
     }
 
@@ -301,14 +284,7 @@ fn emulated_frame_share(start_t_cycle: u64, end_t_cycle: u64, speed_mode: CgbSpe
     let Some(t_cycles) = end_t_cycle.checked_sub(start_t_cycle) else {
         return 1.0;
     };
-    (t_cycles as f64 / scheduler_t_cycles_per_frame(speed_mode) as f64).min(MAX_FRAME_SHARE)
-}
-
-fn scheduler_t_cycles_per_frame(speed_mode: CgbSpeedMode) -> u64 {
-    match speed_mode {
-        CgbSpeedMode::Normal => DMG_T_CYCLES_PER_FRAME,
-        CgbSpeedMode::Double => DMG_T_CYCLES_PER_FRAME * 2,
-    }
+    (t_cycles as f64 / speed_mode.t_cycles_per_frame() as f64).min(MAX_FRAME_SHARE)
 }
 
 /// How much longer or shorter a host frame has to be to bring the audio queue back to its target.
@@ -341,19 +317,6 @@ fn audio_queue_pacing_correction_with_policy(
             AUDIO_QUEUE_MAX_ADVANCE_MS,
         ),
     }
-}
-
-fn host_audio_capture_due_for_t_cycle(
-    speed_mode: CgbSpeedMode,
-    scheduler_t_cycle: u64,
-    cpu_execution_state: CpuExecutionState,
-) -> bool {
-    !matches!(
-        cpu_execution_state,
-        CpuExecutionState::Stopped
-            | CpuExecutionState::ZombieStopped
-            | CpuExecutionState::SpeedSwitchPause { .. }
-    ) && speed_mode.apu_tick_due_at_scheduler_t_cycle(scheduler_t_cycle)
 }
 
 #[derive(Debug)]

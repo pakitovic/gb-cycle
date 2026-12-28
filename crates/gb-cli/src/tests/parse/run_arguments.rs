@@ -420,3 +420,11 @@ fn parse_run_arguments_rejects_invalid_sequences_and_missing_values() {
         "unexpected extra positional argument \"other.gb\"; run `gb-cli run --help`"
     );
 }
+
+#[test]
+fn saves_actions_show_their_help() {
+    assert_eq!(
+        parse_cli_arguments(["saves", "export", "--help"]),
+        Ok(CliAction::ShowSavesHelp)
+    );
+}

@@ -102,6 +102,17 @@ fn boot_rom_path_resolution_and_verification_helpers_cover_host_side_paths() {
         "boot ROM root is not configured; use --boot-rom-dir <dir>"
     );
 
+    options.boot_rom_verify = BootRomVerificationMode::Warn;
+    let mut unconfigured_stderr = Vec::new();
+    let warned_unconfigured_assets =
+        load_boot_rom_assets(&options, &current_dir, &mut unconfigured_stderr)
+            .expect("warn mode should allow unconfigured boot ROM roots");
+    assert!(warned_unconfigured_assets.is_empty());
+    assert_eq!(
+        String::from_utf8(unconfigured_stderr).expect("stderr should be UTF-8"),
+        "warning: boot ROM root is not configured; use --boot-rom-dir <dir>\n"
+    );
+
     options.boot_rom_verify = BootRomVerificationMode::Off;
     let unconfigured_assets = load_boot_rom_assets(&options, &current_dir, &mut Vec::new())
         .expect("verification-off should allow unconfigured boot ROM roots");

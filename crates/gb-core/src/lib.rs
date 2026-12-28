@@ -6,6 +6,7 @@ pub mod cpu;
 pub mod debugger;
 pub mod dma;
 pub mod external_port;
+pub mod frame;
 pub mod interrupts;
 pub mod joypad;
 pub mod link;
@@ -13,6 +14,7 @@ pub mod machine;
 pub mod model;
 pub mod ppu;
 pub mod rewind;
+pub mod rtc_clock;
 pub mod save_state;
 pub mod scheduler;
 pub mod serial;
@@ -26,7 +28,7 @@ pub use apu::{
     ApuHostDcBlocker, ApuHostHpf, ApuHostSample, ApuRecordedChannel, ApuRecordedChannelMask,
     ApuRecordedChannelMixTap, ApuRegisterWriteObservation, ApuRegisterWriteState, ApuSampleCapture,
     ApuSampleCaptureError, ApuSnapshot, ApuStartupState, ApuStatus, BootChimePhase,
-    DMG_FAMILY_APU_CAPTURE_CLOCK_HZ, WaveRamStartupPolicy,
+    DMG_FAMILY_APU_CAPTURE_CLOCK_HZ, WaveRamStartupPolicy, host_audio_capture_due,
 };
 pub use boot::{
     BootAudioSnapshot, BootController, BootDirectBootState, BootIoSnapshot, BootRomAssetError,
@@ -77,6 +79,7 @@ pub use external_port::{
     ExternalPortResetPolicy, ExternalPortSnapshot, PrintedPage, PrinterCommand, PrinterMargins,
     PrinterPrintArgs, PrinterSnapshot, PrinterStatusBits,
 };
+pub use frame::{FrameEnd, FrameEndWatch, lcd_off_for_a_whole_frame, stop_forced_blank_started};
 pub use interrupts::{
     InterruptController, InterruptControllerSnapshot, InterruptControllerStatus,
     InterruptStartupState,
@@ -115,6 +118,7 @@ pub use rewind::{
     MachineRewindRestoreError, MachineRewindStats, MachineRewindSubframeCadence,
     machine_is_rewind_frame_boundary, machine_rewind_frame_position,
 };
+pub use rtc_clock::{CARTRIDGE_RTC_CRYSTAL_HZ, EmulatedRtcClock};
 pub use save_state::{
     ApuSaveState, BootSaveState, BusSaveState, CartridgeRuntimeSaveState,
     CartridgeRuntimeSaveStateError, CpuSaveState, DmaSaveState, ExternalPortSaveState,

@@ -1,4 +1,5 @@
 use crate::model::{ConsoleModel, OperatingMode};
+use crate::rewind::DMG_T_CYCLES_PER_FRAME;
 
 /// CPU T-cycles that every clock except the CPU's keeps running for while a prepared CGB speed switch pauses the CPU.
 pub const CGB_SPEED_SWITCH_PAUSE_T_CYCLES: u32 = 131_072;
@@ -44,6 +45,14 @@ impl CgbSpeedMode {
 
     pub const fn apu_tick_due_at_scheduler_t_cycle(self, scheduler_t_cycle: u64) -> bool {
         self.lcd_tick_due_at_scheduler_t_cycle(scheduler_t_cycle)
+    }
+
+    /// Scheduler T-cycles in one PPU frame. A double-speed T-cycle lasts half as long.
+    pub const fn t_cycles_per_frame(self) -> u64 {
+        match self {
+            Self::Normal => DMG_T_CYCLES_PER_FRAME,
+            Self::Double => DMG_T_CYCLES_PER_FRAME * 2,
+        }
     }
 
     /// T-cycles that a switch to this speed holds the divider in reset before the pause proper starts.
