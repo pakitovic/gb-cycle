@@ -32,7 +32,7 @@ use gb_core::{
     PpuVisibleOutputState,
     PpuStepRegion, SGB_FRAME_HEIGHT, SGB_FRAME_WIDTH, SGB_LCD_FRAME_ORIGIN_X,
     SGB_LCD_FRAME_ORIGIN_Y, SerialTickTelemetry, SgbBorrowedBorder, SgbClockRate,
-    SgbVideoStandard, StartupMode, TraceSummaryBuffer, extract_initial_sgb_borrowed_border,
+    SgbVideoStandard, StartupMode, TraceSummaryBuffer, extract_initial_sgb_borrowed_border, rgb555_to_rgb888,
 };
 use gb_desktop::{
     BootRomVerificationMode, DesktopConfig, DesktopConsoleModel, DesktopDisplayPalette,

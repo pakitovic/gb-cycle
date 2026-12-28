@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
+use gb_core::rgb555_to_rgb888;
+
 use super::catalog::{
     FramebufferObservation, OracleConfig, OracleFixtureRoots, OracleObservations, OracleOutcome,
     OracleStep,
@@ -1239,19 +1241,4 @@ fn color_luminance(color: &[u8; 3]) -> u16 {
 fn grayscale_luma(color: [u8; 3]) -> u8 {
     ((u32::from(color[0]) * 299 + u32::from(color[1]) * 587 + u32::from(color[2]) * 114 + 500)
         / 1_000) as u8
-}
-
-fn rgb555_to_rgb888(color: u16) -> [u8; 3] {
-    let red = (color & 0x001F) as u8;
-    let green = ((color >> 5) & 0x001F) as u8;
-    let blue = ((color >> 10) & 0x001F) as u8;
-    [
-        scale_5_bit_to_8_bit(red),
-        scale_5_bit_to_8_bit(green),
-        scale_5_bit_to_8_bit(blue),
-    ]
-}
-
-fn scale_5_bit_to_8_bit(component: u8) -> u8 {
-    (component << 3) | (component >> 2)
 }

@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use gb_core::{Machine, TraceSummaryBuffer};
+use gb_core::{Machine, TraceSummaryBuffer, rgb555_to_rgb888};
 use serde::Serialize;
 
 use crate::oracle::{FramebufferArtifactDescriptor, FramebufferArtifactSource};
@@ -299,21 +299,6 @@ fn encode_png(color_type: png::ColorType, pixels: &[u8]) -> Result<Vec<u8>, Stri
             .map_err(|error| format!("failed to write PNG data: {error}"))?;
     }
     Ok(bytes)
-}
-
-fn rgb555_to_rgb888(color: u16) -> [u8; 3] {
-    let red = (color & 0x001F) as u8;
-    let green = ((color >> 5) & 0x001F) as u8;
-    let blue = ((color >> 10) & 0x001F) as u8;
-    [
-        scale_5_bit_to_8_bit(red),
-        scale_5_bit_to_8_bit(green),
-        scale_5_bit_to_8_bit(blue),
-    ]
-}
-
-fn scale_5_bit_to_8_bit(component: u8) -> u8 {
-    (component << 3) | (component >> 2)
 }
 
 #[derive(Debug, Serialize)]
