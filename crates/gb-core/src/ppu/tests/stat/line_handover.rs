@@ -184,16 +184,14 @@ fn an_acknowledge_on_the_vblank_entry_dot_drops_the_acknowledged_source() {
 }
 
 #[test]
-fn a_dmg_acknowledge_drops_every_same_dot_stat_edge_but_the_mode2_pretrigger() {
-    let mode2_pretrigger_dot = DOTS_PER_SCANLINE - 4;
-    for (stat, ly, lyc, line_dot, dropped) in [
-        (LYC, 152, 153, DOTS_PER_SCANLINE - 1, true),
-        (LYC, 10, 11, DOTS_PER_SCANLINE - 1, true),
-        (M2, 153, 7, DOTS_PER_SCANLINE - 1, true),
-        (M2, 10, 0, mode2_pretrigger_dot - 1, false),
+fn a_dmg_acknowledge_drops_every_same_dot_stat_edge() {
+    for (stat, ly, lyc, line_dot) in [
+        (LYC, 152, 153, DOTS_PER_SCANLINE - 1),
+        (LYC, 10, 11, DOTS_PER_SCANLINE - 1),
+        (M2, 153, 7, DOTS_PER_SCANLINE - 1),
     ] {
         for (acknowledged, expected) in [
-            (InterruptSource::LcdStat, !dropped),
+            (InterruptSource::LcdStat, false),
             (InterruptSource::VBlank, true),
         ] {
             let mut ppu = rig_before(ConsoleModel::GameBoy, stat, ly, lyc, line_dot);
@@ -206,6 +204,16 @@ fn a_dmg_acknowledge_drops_every_same_dot_stat_edge_but_the_mode2_pretrigger() {
             );
         }
     }
+}
+
+#[test]
+fn a_dmg_acknowledge_in_the_last_m_cycle_of_a_line_comes_before_the_mode2_edge() {
+    let mut ppu = rig_before(ConsoleModel::GameBoy, M2, 10, 0, DOTS_PER_SCANLINE - 5);
+    ppu.tick();
+    ppu.drop_early_request_on_acknowledge(InterruptSource::LcdStat);
+    ppu.tick_n(2);
+    assert_eq!(ppu.line_dot, DOTS_PER_SCANLINE - 2);
+    assert!(requests_stat(&mut ppu));
 }
 
 #[test]

@@ -85,17 +85,13 @@ const CGB_LYC_WRITE_STAT_REQUEST_DELAY_DOTS: u8 = 4;
 /// The Mode `2` STAT source is a pulse at the line start, not a level for the whole OAM scan (Gambatte `late_ff41_enable_after_m2int`).
 const MODE2_STAT_PULSE_DOTS: u16 = 2;
 const LINE0_VBLANK_WRAP_STAT_READBACK_DELAY_DOTS: u16 = 4;
-/// The DMG-family Mode `2` STAT source rises one CPU M-cycle before the line starts.
-const MODE2_STAT_PRETRIGGER_DOTS: u16 = 4;
-/// AGE `stat-mode-window-ds` pins the CGB lead at double speed. At normal speed a `STAT` write four dots before the line still comes before the rise (Gambatte `m2enable/late_enable_m0disable_1`).
-const CGB_MODE2_STAT_PRETRIGGER_DOTS: u16 = 2;
+/// The Mode `2` STAT source rises this many dots before lines `1` to `144` start, on every model.
+///
+/// A running CPU takes the request in the M-cycle that ends the old line. A halted DMG-family CPU samples `IF` earlier in that M-cycle, so it wakes with the new line (Mooneye `intr_2_*`, `vblank_stat_intr-GS`). A `STAT` write four dots before the line still comes before the rise (Gambatte `m2enable/late_enable_m0disable_1`, `m1/lyc143_late_m2enable_lycdisable_1`), and AGE `stat-mode-window-ds` pins the lead at double speed.
+const MODE2_STAT_PRETRIGGER_DOTS: u16 = 2;
 /// Dots during which the STAT line keeps the coincidence that a CGB-family `LYC` write ends (Gambatte `lycdisable_ff45_2`, `lycdisable_ff45_scx1_ds_2`).
 const CGB_LYC_COINCIDENCE_HOLD_DOTS: u8 = 3;
 const CGB_DOUBLE_SPEED_LYC_COINCIDENCE_HOLD_DOTS: u8 = 1;
-const DMG_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS: u16 = 4;
-const CGB_COMPAT_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS: u16 = 4;
-/// Gambatte `lyc143_late_m2enable_lycdisable_1` writes `STAT` four dots before VBlank and still sees the source rise, and `ly143_late_m2enable_2` at VBlank does not.
-const CGB_NATIVE_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS: u16 = 2;
 const MODE2_DOTS: u16 = 80;
 const MODE3_BASELINE_DOTS: u16 = 172;
 const OBJ_FETCH_MAX_ALIGNMENT_STALL_DOTS: u8 = 5;

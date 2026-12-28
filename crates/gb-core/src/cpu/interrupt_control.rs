@@ -33,7 +33,6 @@ impl CpuCore {
         &mut self,
         interrupts: &mut InterruptController,
         joypad: &mut Joypad,
-        halt_wake_deferred: bool,
     ) {
         let stop_sleep_state = self.is_stop_sleep_state();
         if !(stop_sleep_state
@@ -127,7 +126,7 @@ impl CpuCore {
                     let _ = self.advance_halt_idle_t_cycle();
                     return;
                 }
-                if pending && !halt_wake_deferred {
+                if pending {
                     if !self.ime() {
                         self.begin_late_halt_bug_fetch();
                         return;
@@ -140,7 +139,7 @@ impl CpuCore {
             }
 
             let wake_sample_open = self.advance_halt_idle_t_cycle();
-            if !pending || !wake_sample_open || halt_wake_deferred {
+            if !pending || !wake_sample_open {
                 return;
             }
 

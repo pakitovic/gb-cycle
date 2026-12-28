@@ -1232,19 +1232,10 @@ impl Ppu {
         self.pending_interrupts_hidden_from_cpu_if &= !bit;
     }
 
-    /// Drops the requests that a dispatch ending on this T-cycle clears with the `IF` bit it accepted.
-    ///
-    /// On the CGB family that is every request whose event has already happened, even while it is still on its way to `IF` (Gambatte `late_retrigger_*`). On the DMG family it is every edge of this T-cycle except the Mode `2` edge that precedes lines `1` to `143`, which arrives after the bit is cleared and survives (Gambatte `m2int_m2irq_late_retrigger_1`, against `lycint_vblankirq_late_retrigger_2`, `lycint143_m1irq_late_retrigger_2`, `lycint152_lyc0irq_late_retrigger_2`, `lycint152_lyc153irq_late_retrigger_2` and `lyc153int_m2irq_late_retrigger_2`).
+    /// Drops the requests that a dispatch ending on this T-cycle clears with the `IF` bit it accepted: every one whose event has already happened, even while it is still on its way to `IF` (Gambatte `late_retrigger_*`).
     pub(crate) fn drop_early_request_on_acknowledge(&mut self, source: InterruptSource) {
-        if self.console_model.is_cgb_family() {
-            self.take_interrupt_request(source);
-            self.drop_awaiting_interrupts(source.mask());
-            return;
-        }
-
-        if source != InterruptSource::LcdStat || !self.ordinary_mode2_stat_pretrigger_edge() {
-            self.take_interrupt_request(source);
-        }
+        self.take_interrupt_request(source);
+        self.drop_awaiting_interrupts(source.mask());
     }
 
     pub(crate) fn pending_interrupt_request_mask(&self) -> u8 {

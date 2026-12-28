@@ -295,38 +295,18 @@ impl Ppu {
         }
     }
 
-    fn mode2_stat_pretrigger_dots(&self) -> u16 {
-        if self.console_model.is_cgb_family() {
-            CGB_MODE2_STAT_PRETRIGGER_DOTS
-        } else {
-            MODE2_STAT_PRETRIGGER_DOTS
-        }
-    }
-
     fn ordinary_mode2_stat_pretrigger_source(&self) -> bool {
         self.stat_interrupt_enable & STAT_MODE2_INTERRUPT_ENABLE_BIT != 0
             && self.is_lcd_enabled()
             && self.ly + 1 < VISIBLE_SCANLINES
-            && self.line_dot + self.mode2_stat_pretrigger_dots() >= self.current_scanline_length()
+            && self.line_dot + MODE2_STAT_PRETRIGGER_DOTS >= self.current_scanline_length()
     }
 
     pub(in crate::ppu) fn ordinary_mode2_stat_pretrigger_edge(&self) -> bool {
         self.stat_interrupt_enable & STAT_MODE2_INTERRUPT_ENABLE_BIT != 0
             && self.is_lcd_enabled()
             && self.ly + 1 < VISIBLE_SCANLINES
-            && self.line_dot + self.mode2_stat_pretrigger_dots() == self.current_scanline_length()
-    }
-
-    fn mode2_vblank_entry_stat_pretrigger_dots(&self) -> u16 {
-        if self.console_model.is_dmg_family() {
-            return DMG_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS;
-        }
-
-        if self.console_model.is_cgb_family() && self.operating_mode.uses_dmg_software_contract() {
-            return CGB_COMPAT_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS;
-        }
-
-        CGB_NATIVE_MODE2_VBLANK_ENTRY_STAT_PRETRIGGER_DOTS
+            && self.line_dot + MODE2_STAT_PRETRIGGER_DOTS == self.current_scanline_length()
     }
 
     fn mode2_vblank_entry_stat_source(&self) -> bool {
@@ -334,8 +314,7 @@ impl Ppu {
             && self.is_lcd_enabled()
             && self.ly + 1 == VISIBLE_SCANLINES
             && self.current_access_mode() == PpuAccessMode::HBlank
-            && self.line_dot + self.mode2_vblank_entry_stat_pretrigger_dots()
-                >= self.current_scanline_length()
+            && self.line_dot + MODE2_STAT_PRETRIGGER_DOTS >= self.current_scanline_length()
     }
 
     fn line_153_lyc0_stat_irq_pretrigger_source(&self) -> bool {
@@ -352,21 +331,10 @@ impl Ppu {
             .contains(&self.line_dot)
     }
 
+    /// Line `0` has no Mode `2` pretrigger, so its request comes on dot `0`, where a CPU read of `IF` can share its T-cycle (Gambatte `lycint152_m2irq_1`, `lyc153int_m2irq_1`).
     fn mode2_stat_irq_edge_hidden_from_same_cycle_cpu_if(&self) -> bool {
-        if self.stat_interrupt_enable & STAT_MODE2_INTERRUPT_ENABLE_BIT == 0
-            || !self.is_lcd_enabled()
-        {
-            return false;
-        }
-
-        self.ordinary_mode2_stat_pretrigger_edge()
-            || self.mode2_vblank_entry_stat_source()
-            || self.dmg_line_0_mode2_stat_edge()
-    }
-
-    /// Line `0` has no Mode `2` pretrigger, so its request comes on dot `0` (Gambatte `lycint152_m2irq_1`, `lyc153int_m2irq_1`).
-    fn dmg_line_0_mode2_stat_edge(&self) -> bool {
         self.console_model.is_dmg_family()
+            && self.stat_interrupt_enable & STAT_MODE2_INTERRUPT_ENABLE_BIT != 0
             && self.ly == 0
             && self.line_dot == 0
             && self.current_access_mode() == PpuAccessMode::OamScan
@@ -437,19 +405,6 @@ impl Ppu {
                 || self.lyc_compare_ly_starting_now().is_none())
             && (self.lyc_coincidence_for_irq_line()
                 || self.line_153_lyc0_stat_irq_pretrigger_source())
-    }
-
-    pub(crate) fn dmg_mode2_oam_halt_wake_deferred(&self) -> bool {
-        self.console_model.is_dmg_family() && self.ordinary_mode2_stat_pretrigger_source()
-    }
-
-    pub(crate) fn dmg_mode2_vblank_entry_halt_wake_deferred(&self) -> bool {
-        self.console_model.is_dmg_family()
-            && self.stat_interrupt_enable & STAT_MODE2_INTERRUPT_ENABLE_BIT != 0
-            && self.is_lcd_enabled()
-            && self.ly + 1 == VISIBLE_SCANLINES
-            && self.current_access_mode() == PpuAccessMode::HBlank
-            && self.line_dot + self.mode2_stat_pretrigger_dots() >= self.current_scanline_length()
     }
 
     /// Moves the STAT line to the level of the current dot and queues a request when it rises.

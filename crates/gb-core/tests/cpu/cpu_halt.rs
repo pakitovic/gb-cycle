@@ -146,6 +146,49 @@ fn halt_with_ime_enabled_wakes_on_a_later_irq_and_services_it() {
     assert_eq!(machine.read_bus(0xFFFC), 0x03);
 }
 
+/// The Mode `2` request comes after the `HALT` wake sample of the last M-cycle of a line but before that M-cycle ends, so a running CPU takes it there, and a halted one takes it an M-cycle later.
+#[test]
+fn dmg_mode2_request_reaches_a_running_cpu_one_m_cycle_before_a_halted_one() {
+    // JP $0150; from there only NOPs, or HALT first.
+    let interrupt_position = |first_opcode: u8, line: u8| {
+        let mut patches = vec![(0x0150, first_opcode)];
+        patches.extend((0x0151..0x8000).map(|address| (address, 0x00)));
+        let mut machine = Machine::new(
+            MachineConfig::new(ConsoleModel::GameBoy).with_startup_mode(StartupMode::SkipBoot),
+        );
+        machine
+            .load_cartridge(build_test_rom_with_patches(
+                &[0xFB, 0xC3, 0x50, 0x01],
+                0x12,
+                &patches,
+            ))
+            .expect("NoMBC test ROM should load");
+        machine.write_bus(0xFFFF, 0x00);
+        machine.write_bus(0xFF41, 0x20);
+        while machine.ppu().snapshot().ly != line - 1 || machine.ppu().snapshot().line_dot < 300 {
+            step_machine_t_cycles(&mut machine, 1);
+        }
+        machine.write_bus(0xFF0F, 0x00);
+        machine.write_bus(0xFFFF, 0x02);
+        loop {
+            step_machine_t_cycles(&mut machine, 1);
+            if let CpuExecutionState::ServiceInterrupt { t_cycle, .. } =
+                machine.cpu().execution_state()
+            {
+                let ppu = machine.ppu().snapshot();
+                let first_dot = u32::from(ppu.ly) * 456 + u32::from(ppu.line_dot);
+                return first_dot - u32::from(t_cycle);
+            }
+        }
+    };
+
+    for line in [2, 144] {
+        let running = interrupt_position(0x00, line);
+        assert_eq!(running, u32::from(line) * 456 - 4);
+        assert_eq!(interrupt_position(0x76, line), running + 4);
+    }
+}
+
 #[test]
 fn halt_with_ime_disabled_wakes_without_servicing_the_pending_irq() {
     let mut machine = Machine::new(

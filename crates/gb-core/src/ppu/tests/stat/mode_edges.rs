@@ -200,17 +200,20 @@ fn mode0_stat_request_is_hidden_from_same_cycle_cpu_if_reads() {
 }
 
 #[test]
-fn ordinary_mode2_stat_pretrigger_is_hidden_from_same_cycle_cpu_if_reads() {
-    let mut ppu = dmg_mode2_stat_ppu();
+fn mode2_stat_source_leads_lines_1_to_144_by_the_same_dots_on_every_model() {
+    for mut ppu in [dmg_mode2_stat_ppu(), cgb_compat_mode2_stat_ppu()] {
+        for ly in [1, VISIBLE_SCANLINES - 1] {
+            ppu.ly = ly;
+            ppu.stat_state.irq_line = false;
+            ppu.line_dot = ppu.current_scanline_length() - MODE2_STAT_PRETRIGGER_DOTS - 1;
+            ppu.refresh_stat_irq_line();
+            assert!(!ppu.stat_state.irq_line, "line {ly}");
 
-    ppu.line_dot = ppu.current_scanline_length() - 4;
-    ppu.refresh_stat_irq_line();
-
-    assert_eq!(
-        ppu.pending_interrupt_request_mask(),
-        InterruptSource::LcdStat.mask()
-    );
-    assert_eq!(ppu.cpu_visible_pending_interrupt_request_mask(), 0);
+            ppu.line_dot += 1;
+            ppu.refresh_stat_irq_line();
+            assert!(ppu.stat_state.irq_line, "line {ly}");
+        }
+    }
 }
 
 #[test]
@@ -260,12 +263,12 @@ fn cgb_stat_requests_reach_if_two_dots_after_the_event_and_one_at_double_speed()
         (
             STAT_MODE2_INTERRUPT_ENABLE_BIT,
             false,
-            DOTS_PER_SCANLINE - CGB_MODE2_STAT_PRETRIGGER_DOTS,
+            DOTS_PER_SCANLINE - MODE2_STAT_PRETRIGGER_DOTS,
         ),
         (
             STAT_MODE2_INTERRUPT_ENABLE_BIT,
             true,
-            DOTS_PER_SCANLINE - CGB_MODE2_STAT_PRETRIGGER_DOTS,
+            DOTS_PER_SCANLINE - MODE2_STAT_PRETRIGGER_DOTS,
         ),
     ] {
         let mut ppu = PpuTestRig::with_model(ConsoleModel::GameBoyColor);
@@ -377,46 +380,32 @@ fn dmg_line153_lyc0_stat_pretrigger_can_be_cancelled_by_same_dot_lyc_write() {
 }
 
 #[test]
-fn an_acknowledge_on_the_same_t_cycle_drops_the_line_153_lyc0_edge_but_not_a_mode2_edge() {
-    let request_after_acknowledge = |stat, ly, edge_dot| {
-        let mut ppu = PpuTestRig::dmg();
-        ppu.apply_startup_state(PpuStartupState {
-            lcdc: 0x91,
-            stat,
-            scy: 0x00,
-            scx: 0x00,
-            ly,
-            lyc: 0,
-            bgp: 0xFC,
-            wy: 0x00,
-            wx: 0x00,
-            obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
-        });
-        ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
-        ppu.blank_frame_active = false;
-        ppu.stat_state.irq_line = false;
-        ppu.line_dot = edge_dot - 1;
-        ppu.tick();
-        assert_eq!(
-            ppu.pending_interrupt_request_mask(),
-            InterruptSource::LcdStat.mask()
-        );
-        ppu.drop_early_request_on_acknowledge(InterruptSource::LcdStat);
-        ppu.pending_interrupt_request_mask()
-    };
-
+fn an_acknowledge_on_the_same_t_cycle_drops_the_line_153_lyc0_edge() {
+    let mut ppu = PpuTestRig::dmg();
+    ppu.apply_startup_state(PpuStartupState {
+        lcdc: 0x91,
+        stat: STAT_LYC_INTERRUPT_ENABLE_BIT,
+        scy: 0x00,
+        scx: 0x00,
+        ly: TOTAL_SCANLINES - 1,
+        lyc: 0,
+        bgp: 0xFC,
+        wy: 0x00,
+        wx: 0x00,
+        obj_palette_read_policy: DmgObjPaletteReadPolicy::ReadAsFfUntilWritten,
+    });
+    ppu.lcd_restart_phase = PpuLcdRestartPhase::Inactive;
+    ppu.blank_frame_active = false;
+    ppu.stat_state.irq_line = false;
+    ppu.line_dot = LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT - 1;
+    ppu.tick();
     assert_eq!(
-        request_after_acknowledge(
-            STAT_LYC_INTERRUPT_ENABLE_BIT,
-            TOTAL_SCANLINES - 1,
-            LINE_153_LYC0_STAT_IRQ_PRETRIGGER_DOT
-        ),
-        0
-    );
-    assert_eq!(
-        request_after_acknowledge(0x20, 10, 452),
+        ppu.pending_interrupt_request_mask(),
         InterruptSource::LcdStat.mask()
     );
+
+    ppu.drop_early_request_on_acknowledge(InterruptSource::LcdStat);
+    assert_eq!(ppu.pending_interrupt_request_mask(), 0);
 }
 
 #[test]
@@ -593,28 +582,10 @@ fn ordinary_mode1_stat_edge_is_hidden_from_same_cycle_cpu_if_reads() {
 }
 
 #[test]
-fn dmg_mode2_stat_pretrigger_defers_halt_wake_until_the_line_starts() {
-    for blank_frame_active in [true, false] {
-        let mut ppu = dmg_mode2_stat_ppu();
-        ppu.blank_frame_active = blank_frame_active;
-
-        ppu.line_dot = ppu.current_scanline_length() - 5;
-        assert!(!ppu.dmg_mode2_oam_halt_wake_deferred());
-
-        ppu.line_dot = ppu.current_scanline_length() - 4;
-        assert!(ppu.dmg_mode2_oam_halt_wake_deferred());
-
-        ppu.ly += 1;
-        ppu.line_dot = 0;
-        assert!(!ppu.dmg_mode2_oam_halt_wake_deferred());
-    }
-}
-
-#[test]
-fn dmg_line144_mode2_stat_source_is_hidden_and_does_not_lock_oam() {
+fn dmg_line144_mode2_stat_source_does_not_lock_oam() {
     let mut ppu = dmg_mode2_stat_ppu();
     ppu.ly = VISIBLE_SCANLINES - 1;
-    ppu.line_dot = ppu.current_scanline_length() - 4;
+    ppu.line_dot = ppu.current_scanline_length() - MODE2_STAT_PRETRIGGER_DOTS;
     ppu.refresh_stat_irq_line();
 
     assert_eq!(ppu.current_access_mode(), PpuAccessMode::HBlank);
@@ -623,14 +594,13 @@ fn dmg_line144_mode2_stat_source_is_hidden_and_does_not_lock_oam() {
         ppu.pending_interrupt_request_mask(),
         InterruptSource::LcdStat.mask()
     );
-    assert_eq!(ppu.cpu_visible_pending_interrupt_request_mask(), 0);
 }
 
 #[test]
-fn cgb_compat_line144_mode2_stat_source_is_hidden() {
+fn cgb_compat_line144_mode2_stat_source_does_not_lock_oam() {
     let mut ppu = cgb_compat_mode2_stat_ppu();
     ppu.ly = VISIBLE_SCANLINES - 1;
-    ppu.line_dot = ppu.current_scanline_length() - 4;
+    ppu.line_dot = ppu.current_scanline_length() - MODE2_STAT_PRETRIGGER_DOTS;
     ppu.refresh_stat_irq_line();
 
     assert_eq!(ppu.current_access_mode(), PpuAccessMode::HBlank);
@@ -639,7 +609,6 @@ fn cgb_compat_line144_mode2_stat_source_is_hidden() {
         ppu.pending_interrupt_request_mask(),
         InterruptSource::LcdStat.mask()
     );
-    assert_eq!(ppu.cpu_visible_pending_interrupt_request_mask(), 0);
 }
 
 #[test]
@@ -758,7 +727,7 @@ fn if_write_on_the_mode0_request_dot_cancels_only_that_dmg_request() {
     assert_eq!(ppu.pending_interrupt_request_mask(), 0);
 
     let mut mode2 = dmg_mode2_stat_ppu();
-    mode2.line_dot = mode2.current_scanline_length() - 4;
+    mode2.line_dot = mode2.current_scanline_length() - MODE2_STAT_PRETRIGGER_DOTS;
     mode2.refresh_stat_irq_line();
     mode2.cancel_requests_overwritten_by_if_write();
     assert_eq!(

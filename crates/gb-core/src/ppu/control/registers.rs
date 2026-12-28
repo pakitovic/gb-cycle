@@ -230,10 +230,6 @@ impl Ppu {
         }
         self.runtime.stat_state.irq_line |= replaces_coincidence_at_line_start;
         self.update_lyc_compare_latch();
-        // The Mode `2` edge that precedes a line arrives late in its dot, as an interrupt acknowledge also sees, so the end of the old coincidence comes first. Every other source is already there and keeps the line high (Gambatte `lyc1_m2irq_late_lyc255_2`, against `lycdisable_ff45_scx3_3`, `ff45_enable_weirdpoint_3` and `lyc153_late_ff45_enable_3`).
-        if self.ordinary_mode2_stat_pretrigger_edge() {
-            self.drop_dmg_stat_line_between_sources();
-        }
         let line = self.ordinary_stat_irq_line();
         if line && (!self.runtime.stat_state.irq_line || self.stat_line_drops_at_line_start()) {
             if self.console_model.is_cgb_family() && !self.runtime.stat_state.cpu_double_speed {
