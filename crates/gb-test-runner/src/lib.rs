@@ -3,7 +3,6 @@ mod fetch;
 mod oracle;
 mod report;
 mod report_label;
-mod rtc;
 mod runtime;
 mod suite;
 mod suite_link;

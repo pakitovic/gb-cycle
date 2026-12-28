@@ -3,6 +3,8 @@ use std::mem;
 
 use super::common::DMG_FAMILY_APU_CAPTURE_CLOCK_HZ_U64;
 use super::{Apu, ApuHostSample};
+use crate::cpu::CpuExecutionState;
+use crate::speed::CgbSpeedMode;
 
 const BAND_LIMITED_RESAMPLER_TAPS: usize = 32;
 const BAND_LIMITED_RESAMPLER_PHASES: usize = 256;
@@ -42,6 +44,24 @@ struct BandLimitedSampleCaptureState {
     history_write_index: usize,
     initialized: bool,
     coefficients: Vec<[i32; BAND_LIMITED_RESAMPLER_TAPS]>,
+}
+
+/// Whether a host that captures audio has to record this scheduler T-cycle.
+///
+/// The APU keeps its own pace at double speed, so only every other T-cycle counts there. Nothing is
+/// recorded while `STOP` or a speed switch holds the CPU.
+#[inline]
+pub fn host_audio_capture_due(
+    speed_mode: CgbSpeedMode,
+    scheduler_t_cycle: u64,
+    cpu_execution_state: CpuExecutionState,
+) -> bool {
+    !cpu_execution_state.is_stopped()
+        && !matches!(
+            cpu_execution_state,
+            CpuExecutionState::SpeedSwitchPause { .. }
+        )
+        && speed_mode.apu_tick_due_at_scheduler_t_cycle(scheduler_t_cycle)
 }
 
 impl ApuSampleCapture {

@@ -2,8 +2,8 @@ use std::fs;
 use std::path::Path;
 
 use gb_core::{
-    CartridgeLoadError, CompatibilityPolicy, Dmg07Participant, LinkedMachines, Machine,
-    MachineConfig, StartupMode, TraceSummaryBuffer,
+    CartridgeLoadError, CompatibilityPolicy, Dmg07Participant, EmulatedRtcClock, LinkedMachines,
+    Machine, MachineConfig, StartupMode, TraceSummaryBuffer,
 };
 use rayon::prelude::*;
 
@@ -11,7 +11,6 @@ use crate::oracle::{
     FramebufferObservation, LinkedParticipantObservation, LinkedSessionObservation,
     OracleObservations, OracleOutcome, OracleStep,
 };
-use crate::rtc::DeterministicMbc3RtcClock;
 
 use super::artifact::{
     LinkFailureArtifactRequest, clean_case_artifacts, persist_failure_artifacts,
@@ -69,7 +68,7 @@ fn run_case(
 
     for executed_tcycles in 1..=case.timeout_tcycles {
         built.linked.step_t_cycle();
-        tick_mbc3_rtc(&mut built);
+        tick_rtc_clocks(&mut built);
         collect_serial_output(&mut built);
         match with_live_observations(&built, executed_tcycles, |observations| {
             oracle.observe(observations)
@@ -121,7 +120,7 @@ fn build_linked_machines(
         }
         let mut machine = Machine::new_summary(config);
         load_cartridge(&mut machine, rom_bytes, &rom_path)?;
-        let mut rtc_clock = DeterministicMbc3RtcClock::default();
+        let mut rtc_clock = EmulatedRtcClock::default();
         advance_real_boot_to_handoff_if_needed(
             &mut machine,
             participant.startup_mode,
@@ -162,7 +161,7 @@ fn load_cartridge(
 fn advance_real_boot_to_handoff_if_needed(
     machine: &mut Machine<TraceSummaryBuffer>,
     startup_mode: StartupMode,
-    rtc_clock: &mut DeterministicMbc3RtcClock,
+    rtc_clock: &mut EmulatedRtcClock,
 ) -> Result<(), String> {
     if startup_mode != StartupMode::RealBoot || !machine.boot().is_boot_rom_mapped() {
         return Ok(());
@@ -170,10 +169,7 @@ fn advance_real_boot_to_handoff_if_needed(
 
     for _ in 0..REAL_BOOT_HANDOFF_T_CYCLE_LIMIT {
         machine.step_t_cycle();
-        let ticks = rtc_clock.tick_t_cycle_for_speed(machine.speed().current_speed());
-        if ticks != 0 {
-            machine.advance_cartridge_rtc_crystal_ticks(ticks);
-        }
+        rtc_clock.tick(machine);
         if !machine.boot().is_boot_rom_mapped() {
             let _ = machine.take_serial_output_bytes();
             return Ok(());
@@ -231,17 +227,14 @@ fn participant_rom_path(
         .join(rom)
 }
 
-fn tick_mbc3_rtc(built: &mut BuiltLinkedMachines) {
+fn tick_rtc_clocks(built: &mut BuiltLinkedMachines) {
     for (machine, rtc_clock) in built
         .linked
         .machines_mut()
         .iter_mut()
         .zip(built.rtc_clocks.iter_mut())
     {
-        let ticks = rtc_clock.tick_t_cycle_for_speed(machine.speed().current_speed());
-        if ticks != 0 {
-            machine.advance_cartridge_rtc_crystal_ticks(ticks);
-        }
+        rtc_clock.tick(machine);
     }
 }
 
@@ -626,5 +619,5 @@ struct BuiltLinkedMachines {
     linked: LinkedMachines<TraceSummaryBuffer>,
     participant_ids: Vec<String>,
     serial_bytes: Vec<Vec<u8>>,
-    rtc_clocks: Vec<DeterministicMbc3RtcClock>,
+    rtc_clocks: Vec<EmulatedRtcClock>,
 }

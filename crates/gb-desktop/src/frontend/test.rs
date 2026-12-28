@@ -39,8 +39,8 @@ use gb_core::apu::{ApuOutputSnapshot, ApuStereoOutputSnapshot};
 use gb_core::{
     Apu, ApuCh4DebugSnapshot, ApuCh4Nr43LfsrAction, ApuCh4Nr43LiveWriteCategory,
     ApuCh4Nr43LiveWriteTrace, ApuCh4Nr43PassKind, ApuCh4Nr43PassTrace, ApuRecordedChannel,
-    ApuRecordedChannelMask, ApuRegisterWriteObservation, ApuRegisterWriteState, ApuSampleCapture,
-    BootRomAssetKind, CartridgeDiagnostic, CartridgeDiagnosticSeverity, CartridgeMappedRomSource,
+    ApuRecordedChannelMask, ApuRegisterWriteObservation, ApuRegisterWriteState, BootRomAssetKind,
+    CartridgeDiagnostic, CartridgeDiagnosticSeverity, CartridgeMappedRomSource,
     CartridgeMappedRomWindow, CgbInfraredStatus, CgbSpeedMode, ConsoleModel, CpuAddressEvent,
     CpuAddressEventKind, CpuAddressUpdateDirection, CpuBusAccessKind, CpuBusActivitySnapshot,
     CpuExecutionState, DebugWramAddressSample, Dmg07Port, ExecutionMode,

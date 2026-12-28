@@ -3,8 +3,8 @@ use std::path::Path;
 
 use gb_core::{
     ApuHostSample, ApuRecordedChannelMask, BootRomAssets, CartridgeMappedRomSource,
-    CompatibilityPolicy, CpuBusAccessKind, DMG_T_CYCLES_PER_FRAME, ExecutionMode, Machine,
-    MachineConfig, StartupMode, TraceSummaryBuffer,
+    CompatibilityPolicy, CpuBusAccessKind, DMG_T_CYCLES_PER_FRAME, EmulatedRtcClock, ExecutionMode,
+    Machine, MachineConfig, StartupMode, TraceSummaryBuffer,
 };
 use rayon::prelude::*;
 
@@ -12,7 +12,6 @@ use crate::oracle::{
     CPU_OBSERVATION_WINDOW_BACKTRACK, CPU_OBSERVATION_WINDOW_BYTES, CpuObservation,
     FramebufferObservation, MemoryObservation, OracleObservations, OracleOutcome, OracleStep,
 };
-use crate::rtc::DeterministicMbc3RtcClock;
 
 use super::artifact::{FailureArtifactRequest, clean_case_artifacts, persist_failure_artifacts};
 use super::model::{CaseRunReport, Report, SuiteCase, SuiteManifest, SuiteRunReport};
@@ -120,7 +119,7 @@ fn run_case(
             0,
         );
     }
-    let mut rtc_clock = DeterministicMbc3RtcClock::default();
+    let mut rtc_clock = EmulatedRtcClock::default();
     if let Err(error) =
         advance_real_boot_to_handoff_if_needed(&mut machine, case.startup_mode, &mut rtc_clock)
     {
@@ -147,7 +146,7 @@ fn run_case(
     for executed_tcycles in 1..=timeout_tcycles {
         apply_stimuli_for_tcycle(&mut machine, case, executed_tcycles - 1);
         machine.step_t_cycle();
-        tick_mbc3_rtc(&mut machine, &mut rtc_clock);
+        rtc_clock.tick(&mut machine);
         serial_bytes.extend(machine.take_serial_output_bytes());
         let memory_observations = memory_observations(&mut machine, &memory_addresses);
         match oracle.observe(OracleObservations {
@@ -222,7 +221,7 @@ fn apply_stimuli_for_tcycle(
 fn advance_real_boot_to_handoff_if_needed(
     machine: &mut Machine<TraceSummaryBuffer>,
     startup_mode: StartupMode,
-    rtc_clock: &mut DeterministicMbc3RtcClock,
+    rtc_clock: &mut EmulatedRtcClock,
 ) -> Result<(), String> {
     if startup_mode != StartupMode::RealBoot || !machine.boot().is_boot_rom_mapped() {
         return Ok(());
@@ -230,7 +229,7 @@ fn advance_real_boot_to_handoff_if_needed(
 
     for _ in 0..REAL_BOOT_HANDOFF_T_CYCLE_LIMIT {
         machine.step_t_cycle();
-        tick_mbc3_rtc(machine, rtc_clock);
+        rtc_clock.tick(machine);
         if !machine.boot().is_boot_rom_mapped() {
             let _ = machine.take_serial_output_bytes();
             return Ok(());
@@ -240,16 +239,6 @@ fn advance_real_boot_to_handoff_if_needed(
     Err(format!(
         "real-boot handoff did not unmap boot ROM within {REAL_BOOT_HANDOFF_T_CYCLE_LIMIT} T-cycles"
     ))
-}
-
-fn tick_mbc3_rtc(
-    machine: &mut Machine<TraceSummaryBuffer>,
-    rtc_clock: &mut DeterministicMbc3RtcClock,
-) {
-    let ticks = rtc_clock.tick_t_cycle_for_speed(machine.speed().current_speed());
-    if ticks != 0 {
-        machine.advance_cartridge_rtc_crystal_ticks(ticks);
-    }
 }
 
 fn compatibility_for_execution_mode(execution_mode: ExecutionMode) -> CompatibilityPolicy {
