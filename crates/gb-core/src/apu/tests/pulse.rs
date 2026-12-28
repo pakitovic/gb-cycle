@@ -48,7 +48,7 @@ fn pulse_trigger_reloads_state_but_does_not_activate_while_the_dac_is_off() {
     assert!(!apu.channels.channel_1.pulse.runtime.active);
     assert_eq!(
         apu.channels.channel_1.pulse.period_timer,
-        pulse_timer_reload_preserving_trigger_phase(0x00AB, 0x0123)
+        pulse_timer_reload(0x00AB)
     );
     assert_eq!(apu.channels.channel_1.pulse.envelope.counter, 0);
     assert_eq!(apu.channels.channel_1.pulse.envelope.current_volume, 0);
@@ -68,7 +68,7 @@ fn pulse_trigger_reloads_state_but_does_not_activate_while_the_dac_is_off() {
     assert!(!apu.channels.channel_2.pulse.runtime.active);
     assert_eq!(
         apu.channels.channel_2.pulse.period_timer,
-        pulse_timer_reload_preserving_trigger_phase(0x00CD, 0x0235)
+        pulse_timer_reload(0x00CD)
     );
     assert_eq!(apu.channels.channel_2.pulse.envelope.counter, 0);
     assert_eq!(apu.channels.channel_2.pulse.envelope.current_volume, 0);
@@ -192,11 +192,6 @@ fn cgb_normal_speed_inactive_pulse_trigger_uses_fixed_startup_delay_before_first
     apu.write_register(0xFF17, 0x80);
     apu.write_register(0xFF18, 0xFF);
 
-    for _ in 0..2 {
-        apu.channels.channel_2.tick_fast_timer();
-    }
-    assert_eq!(apu.channels.channel_2.pulse.power_on_clock_phase, 2);
-
     apu.write_register(0xFF19, 0x87);
 
     assert!(apu.channels.channel_2.pulse.runtime.active);
@@ -218,24 +213,6 @@ fn cgb_normal_speed_inactive_pulse_trigger_uses_fixed_startup_delay_before_first
 }
 
 #[test]
-fn cgb_normal_speed_pulse_power_on_phase_does_not_change_the_fixed_startup_delay() {
-    let mut apu = Apu::new(ConsoleModel::GameBoyColor);
-    apu.write_register(0xFF26, 0x80);
-    apu.write_register(0xFF16, 0x80);
-    apu.write_register(0xFF17, 0x80);
-    apu.write_register(0xFF18, 0xFF);
-
-    for _ in 0..10 {
-        apu.channels.channel_2.tick_fast_timer();
-    }
-    assert_eq!(apu.channels.channel_2.pulse.power_on_clock_phase, 2);
-
-    apu.write_register(0xFF19, 0x87);
-
-    assert_eq!(apu.channels.channel_2.pulse.trigger_delay_t_cycles, 8);
-}
-
-#[test]
 fn cgb_double_speed_inactive_pulse_trigger_uses_cpu_visible_startup_delay() {
     let mut apu = Apu::new(ConsoleModel::GameBoyColor);
     apu.write_register(0xFF26, 0x80);
@@ -243,10 +220,10 @@ fn cgb_double_speed_inactive_pulse_trigger_uses_cpu_visible_startup_delay() {
     apu.write_register(0xFF17, 0x80);
     apu.write_register(0xFF18, 0xFF);
 
-    for _ in 0..2 {
-        apu.channels.channel_2.tick_fast_timer();
+    for t_cycle in 0..4 {
+        tick_apu_for_speed(&mut apu, t_cycle, CgbSpeedMode::Double);
     }
-    assert_eq!(apu.channels.channel_2.pulse.power_on_clock_phase, 2);
+    assert_eq!(apu.t_cycle_phase, 2);
 
     apu.write_register_for_speed(0xFF19, 0x87, CgbSpeedMode::Double);
 
@@ -355,7 +332,7 @@ fn cgb_pulse_dac_disable_freezes_the_generation_timer_until_the_next_real_trigge
     assert_eq!(apu.channels.channel_2.pulse.duty_step, 4);
     assert_eq!(
         apu.channels.channel_2.pulse.period_timer,
-        pulse_timer_reload_preserving_trigger_phase(0x07FC, 1)
+        pulse_timer_reload(0x07FC)
     );
     assert_eq!(apu.channels.channel_2.pulse.trigger_delay_t_cycles, 8);
 }
@@ -615,12 +592,13 @@ fn nr52_power_cycle_rearms_the_first_trigger_after_power_on_pulse_suppression() 
 }
 
 #[test]
-fn triggering_a_pulse_channel_preserves_the_underlying_timer_phase() {
+fn retriggering_a_pulse_channel_preserves_the_underlying_timer_phase() {
     let mut apu = Apu::new(ConsoleModel::GameBoy);
     apu.write_register(0xFF26, 0x80);
     apu.write_register(0xFF16, 0x80);
     apu.write_register(0xFF17, 0xF0);
     apu.write_register(0xFF18, 0xFE);
+    apu.write_register(0xFF19, 0x87);
     apu.channels.channel_2.pulse.period_timer = 0x0001;
 
     apu.write_register(0xFF19, 0x87);
@@ -632,12 +610,13 @@ fn triggering_a_pulse_channel_preserves_the_underlying_timer_phase() {
 }
 
 #[test]
-fn pulse_trigger_phase_preservation_matches_all_four_t_cycle_subphases() {
+fn pulse_retrigger_phase_preservation_matches_all_four_t_cycle_subphases() {
     let mut apu = Apu::new(ConsoleModel::GameBoy);
     apu.write_register(0xFF26, 0x80);
     apu.write_register(0xFF16, 0x80);
     apu.write_register(0xFF17, 0xF0);
     apu.write_register(0xFF18, 0xFE);
+    apu.write_register(0xFF19, 0x87);
 
     for (current_period_timer, expected_period_timer) in [(4, 8), (3, 7), (2, 6), (1, 5)] {
         apu.channels.channel_2.pulse.period_timer = current_period_timer;
@@ -1861,6 +1840,89 @@ fn double_speed_pulse_start_delay_depends_on_the_generator_phase_and_revision() 
                 apu.channels.channel_2.pulse.trigger_delay_t_cycles, expected_delay,
                 "{revision:?}, trigger {t_cycles_since_power_on} T-cycles after power-on",
             );
+        }
+    }
+}
+
+#[test]
+fn every_pulse_start_from_inactive_lands_on_the_generator_clock() {
+    // APU clocks from a trigger that sees each clock phase to the first count of the period timer.
+    const FROM_NEXT_CLOCK: [u16; 4] = [8, 11, 10, 9];
+    const EARLY_DOUBLE_SPEED: [u16; 4] = [12, 11, 10, 9];
+
+    for (revision, speed_mode, expected_clocks) in [
+        (
+            HardwareRevision::CpuCgbC,
+            CgbSpeedMode::Normal,
+            FROM_NEXT_CLOCK,
+        ),
+        (
+            HardwareRevision::CpuCgbC,
+            CgbSpeedMode::Double,
+            EARLY_DOUBLE_SPEED,
+        ),
+        (
+            HardwareRevision::CpuCgbD,
+            CgbSpeedMode::Normal,
+            FROM_NEXT_CLOCK,
+        ),
+        (
+            HardwareRevision::CpuCgbD,
+            CgbSpeedMode::Double,
+            FROM_NEXT_CLOCK,
+        ),
+        (
+            HardwareRevision::CpuCgbE,
+            CgbSpeedMode::Double,
+            FROM_NEXT_CLOCK,
+        ),
+    ] {
+        let t_cycles_per_clock = match speed_mode {
+            CgbSpeedMode::Normal => 1,
+            CgbSpeedMode::Double => 2,
+        };
+        // The first trigger sees one phase and the later ones another.
+        for (first_phase, later_phase) in (0..4).flat_map(|a| (0..4).map(move |b| (a, b))) {
+            for stops_dac in [false, true] {
+                let mut apu = Apu::new_with_revision(ConsoleModel::GameBoyColor, revision);
+                apu.write_register_for_speed(0xFF26, 0x80, speed_mode);
+                let mut t_cycle = 0;
+                let mut run_to_phase = |apu: &mut Apu, phase| {
+                    for _ in 0..40 {
+                        tick_apu_for_speed(apu, t_cycle, speed_mode);
+                        t_cycle += 1;
+                    }
+                    while apu.t_cycle_phase != phase || !t_cycle.is_multiple_of(t_cycles_per_clock)
+                    {
+                        tick_apu_for_speed(apu, t_cycle, speed_mode);
+                        t_cycle += 1;
+                    }
+                };
+
+                for phase in [first_phase, later_phase, later_phase] {
+                    apu.write_register_for_speed(0xFF17, 0x80, speed_mode);
+                    run_to_phase(&mut apu, phase);
+                    apu.write_register_for_speed(0xFF19, 0x80, speed_mode);
+
+                    let pulse = &mut apu.channels.channel_2.pulse;
+                    assert_eq!(
+                        (pulse.trigger_delay_t_cycles, pulse.period_timer),
+                        (
+                            expected_clocks[usize::from(phase)] * t_cycles_per_clock as u16,
+                            pulse_timer_reload(0),
+                        ),
+                        "{revision:?}, {speed_mode:?}, phases {first_phase} and {later_phase}, DAC stop {stops_dac}",
+                    );
+
+                    run_to_phase(&mut apu, 1);
+                    if stops_dac {
+                        apu.write_register_for_speed(0xFF17, 0x00, speed_mode);
+                    } else {
+                        // As when the length counter expires: the period timer keeps counting.
+                        apu.channels.channel_2.pulse.runtime.active = false;
+                    }
+                }
+            }
         }
     }
 }

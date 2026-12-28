@@ -12,24 +12,12 @@ use super::super::common::{
 use super::super::envelope::EnvelopeState;
 use super::super::frame_sequencer::FrameSequencerPhase;
 use super::super::registers::Channel1Register;
-use super::pulse::PulseChannelState;
+use super::pulse::{PulseChannelState, PulseContext};
 
 /// Restart hold left when a trigger reaches the sweep timer and the shadow period. Only the calculation that follows a sweep clock waits for the rest of the hold.
 const RESTART_HOLD_AFTER_SWEEP_TIMER: u8 = 2;
 
-/// Hardware model and APU clock position that a CH1 event sees.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::apu) struct Channel1Context {
-    pub(in crate::apu) console_model: ConsoleModel,
-    pub(in crate::apu) revision: HardwareRevision,
-    pub(in crate::apu) speed_mode: CgbSpeedMode,
-    /// Phase of the APU clock being ticked or, for a register write and a sweep clock, of the next one.
-    ///
-    /// One M-cycle is four APU clocks at normal speed, so there every write and sweep clock sees phase `0`. In double speed they can also land halfway.
-    pub(in crate::apu) t_cycle_phase: u8,
-}
-
-impl Channel1Context {
+impl PulseContext {
     fn is_cgb(self) -> bool {
         self.console_model.is_cgb_family()
     }
@@ -166,7 +154,7 @@ impl Channel1SweepState {
         self.enabled = active && (pace != 0 || sweep_shift_from_nr10(nr10) != 0);
     }
 
-    fn write_nr10(&mut self, context: Channel1Context, old_nr10: u8, port: &mut SweepPort) {
+    fn write_nr10(&mut self, context: PulseContext, old_nr10: u8, port: &mut SweepPort) {
         if sweep_decreases_from_nr10(old_nr10)
             && !port.decreases()
             && self.negate_calculated_since_trigger
@@ -189,12 +177,7 @@ impl Channel1SweepState {
     /// An `NR10` write that leaves negate clear feeds the adder again and disables the channel when the sum overflows.
     ///
     /// CGB adds the operands of the last completed calculation, and the carry comes from the old negate bit. CPU-CGB-C and older always carry, as if the old value held the negate bit. DMG adds the live operands and carries in every calculation but the one that a trigger starts.
-    fn nr10_write_overflows(
-        &self,
-        context: Channel1Context,
-        old_nr10: u8,
-        port: &SweepPort,
-    ) -> bool {
+    fn nr10_write_overflows(&self, context: PulseContext, old_nr10: u8, port: &SweepPort) -> bool {
         if port.decreases() {
             return false;
         }
@@ -212,7 +195,7 @@ impl Channel1SweepState {
 
     fn apply_nr10_write_to_pending_calculation(
         &mut self,
-        context: Channel1Context,
+        context: PulseContext,
         old_nr10: u8,
         port: &mut SweepPort,
     ) {
@@ -253,7 +236,7 @@ impl Channel1SweepState {
         }
     }
 
-    fn trigger(&mut self, context: Channel1Context, nr10: u8, period_value: u16) {
+    fn trigger(&mut self, context: PulseContext, nr10: u8, period_value: u16) {
         self.reload_pace(sweep_pace_from_nr10(nr10));
         self.enabled = sweep_pace_from_nr10(nr10) != 0 || sweep_shift_from_nr10(nr10) != 0;
         self.completed_addend = 0;
@@ -264,7 +247,7 @@ impl Channel1SweepState {
         self.start_trigger_calculation(context, sweep_shift_from_nr10(nr10), period_value);
     }
 
-    fn start_trigger_calculation(&mut self, context: Channel1Context, shift: u8, period: u16) {
+    fn start_trigger_calculation(&mut self, context: PulseContext, shift: u8, period: u16) {
         let Ch1SweepRecalculation {
             countdown,
             target_trigger_counter,
@@ -303,7 +286,7 @@ impl Channel1SweepState {
         self.recalculation.trigger_counter < self.recalculation.target_trigger_counter
     }
 
-    fn tick(&mut self, context: Channel1Context, apu_clock: u8, port: &mut SweepPort) {
+    fn tick(&mut self, context: PulseContext, apu_clock: u8, port: &mut SweepPort) {
         if context.t_cycle_phase & 0x01 == 0 {
             return;
         }
@@ -318,7 +301,7 @@ impl Channel1SweepState {
         }
     }
 
-    fn tick_calculation(&mut self, context: Channel1Context, apu_clock: u8, port: &mut SweepPort) {
+    fn tick_calculation(&mut self, context: PulseContext, apu_clock: u8, port: &mut SweepPort) {
         if apu_clock & 0x01 == 0 {
             return;
         }
@@ -330,7 +313,7 @@ impl Channel1SweepState {
         }
     }
 
-    fn step_countdown(&mut self, context: Channel1Context, port: &mut SweepPort) {
+    fn step_countdown(&mut self, context: PulseContext, port: &mut SweepPort) {
         if self.recalculation.countdown == 0 {
             return;
         }
@@ -340,7 +323,7 @@ impl Channel1SweepState {
         }
     }
 
-    fn tick_reload(&mut self, context: Channel1Context, port: &mut SweepPort) {
+    fn tick_reload(&mut self, context: PulseContext, port: &mut SweepPort) {
         self.restart_hold_ticks = self.restart_hold_ticks.saturating_sub(1);
         if self.recalculation.reload_countdown == 0 {
             return;
@@ -356,7 +339,7 @@ impl Channel1SweepState {
         }
     }
 
-    fn finish_reload(&mut self, context: Channel1Context, port: &mut SweepPort) {
+    fn finish_reload(&mut self, context: PulseContext, port: &mut SweepPort) {
         if self.restart_hold_ticks == 0 {
             self.recalculation.countdown = u16::from(port.shift());
             if port.shift() == 0 {
@@ -367,7 +350,7 @@ impl Channel1SweepState {
         self.recalculation.reload_period_reloaded = false;
     }
 
-    fn finish_calculation(&mut self, context: Channel1Context, port: &mut SweepPort) {
+    fn finish_calculation(&mut self, context: PulseContext, port: &mut SweepPort) {
         let period = port.period();
         let addend = port.addend(self.period_increment);
         self.shadow_period = period;
@@ -390,7 +373,7 @@ impl Channel1SweepState {
         self.recalculation.from_trigger = false;
     }
 
-    fn clock(&mut self, context: Channel1Context, port: &mut SweepPort) {
+    fn clock(&mut self, context: PulseContext, port: &mut SweepPort) {
         if self.restart_hold_ticks > RESTART_HOLD_AFTER_SWEEP_TIMER {
             return;
         }
@@ -399,7 +382,7 @@ impl Channel1SweepState {
         self.fire_sweep_if_due(context, port);
     }
 
-    fn fire_sweep_if_due(&mut self, context: Channel1Context, port: &mut SweepPort) {
+    fn fire_sweep_if_due(&mut self, context: PulseContext, port: &mut SweepPort) {
         if self.phase != SWEEP_PHASE_BOUNDARY || port.pace() == 0 || !self.enabled {
             return;
         }
@@ -428,7 +411,7 @@ impl Channel1SweepState {
         port.write_period(self.shadow_period);
     }
 
-    fn blocks_period_write(&self, context: Channel1Context) -> bool {
+    fn blocks_period_write(&self, context: PulseContext) -> bool {
         self.recalculation.reload_period_reloaded
             && self.recalculation.reload_countdown
                 == context.period_write_blocking_reload_countdown()
@@ -484,7 +467,7 @@ impl Channel1State {
         &mut self,
         register: Channel1Register,
         value: u8,
-        context: Channel1Context,
+        context: PulseContext,
         frame_sequencer_phase: FrameSequencerPhase,
     ) {
         match register {
@@ -538,7 +521,7 @@ impl Channel1State {
         )
     }
 
-    fn write_nr10(&mut self, value: u8, context: Channel1Context) {
+    fn write_nr10(&mut self, value: u8, context: PulseContext) {
         let old_nr10 = self.nr10;
         self.nr10 = value & NR10_WRITABLE_MASK;
         let (sweep, mut port) = self.sweep_with_port();
@@ -557,7 +540,7 @@ impl Channel1State {
         self.pulse.apply_dac_enabled(self.derived_dac_enabled());
     }
 
-    fn write_nr13(&mut self, value: u8, context: Channel1Context) {
+    fn write_nr13(&mut self, value: u8, context: PulseContext) {
         if self.sweep.blocks_period_write(context) {
             return;
         }
@@ -571,7 +554,7 @@ impl Channel1State {
     fn write_nr14(
         &mut self,
         value: u8,
-        context: Channel1Context,
+        context: PulseContext,
         frame_sequencer_phase: FrameSequencerPhase,
     ) {
         let effective_value = if self.sweep.blocks_period_write(context) {
@@ -682,22 +665,18 @@ impl Channel1State {
         self.pulse.mark_powered_on();
     }
 
-    fn trigger(&mut self, context: Channel1Context, misses_envelope_count: bool) -> bool {
+    fn trigger(&mut self, context: PulseContext, misses_envelope_count: bool) -> bool {
         let period_value = self.period_value();
-        let trigger_reloaded_zero_length = self.pulse.trigger(
-            context.revision,
-            context.speed_mode,
-            period_value,
-            self.nr12,
-            misses_envelope_count,
-        );
+        let trigger_reloaded_zero_length =
+            self.pulse
+                .trigger(context, period_value, self.nr12, misses_envelope_count);
         self.sweep.trigger(context, self.nr10, period_value);
         trigger_reloaded_zero_length
     }
 
     #[cfg(test)]
-    fn dmg_test_context(t_cycle_phase: u8) -> Channel1Context {
-        Channel1Context {
+    fn dmg_test_context(t_cycle_phase: u8) -> PulseContext {
+        PulseContext {
             console_model: ConsoleModel::GameBoy,
             revision: ConsoleModel::GameBoy.default_revision(),
             speed_mode: CgbSpeedMode::Normal,
@@ -732,7 +711,7 @@ impl Channel1State {
 
     pub(in crate::apu) fn tick_fast_timer_with_clock_gate(
         &mut self,
-        context: Channel1Context,
+        context: PulseContext,
         clock_period_timer: bool,
         apu_clock: u8,
     ) {
@@ -752,7 +731,7 @@ impl Channel1State {
         &mut self.pulse.envelope
     }
 
-    pub(in crate::apu) fn clock_sweep(&mut self, context: Channel1Context) {
+    pub(in crate::apu) fn clock_sweep(&mut self, context: PulseContext) {
         let (sweep, mut port) = self.sweep_with_port();
         sweep.clock(context, &mut port);
     }

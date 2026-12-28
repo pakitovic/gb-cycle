@@ -2,17 +2,29 @@ use crate::model::{ConsoleModel, HardwareRevision};
 use crate::speed::CgbSpeedMode;
 
 use super::super::common::{
-    CGB_PULSE_GENERATOR_PHASE_MASK, ChannelRuntimeState, ExtraLengthClockingContext,
-    LENGTH_ENABLE_BIT, PULSE_DUTY_MASK, PULSE_DUTY_SHIFT, PULSE_DUTY_STEP_MASK,
-    PULSE_LENGTH_COUNTER_RELOAD, apply_extra_length_clocking_u8,
-    cgb_pulse_interrupted_period_clocks, cgb_retrigger_advances_duty, clock_length_counter_u8,
-    later_cgb_double_speed_restart_delay, later_cgb_double_speed_restart_delay_before_first_tick,
-    pulse_length_counter_from_load, pulse_reload_min_clocks_remaining, pulse_timer_reload,
-    pulse_timer_reload_preserving_trigger_phase, pulse_trigger_delay_t_cycles, pulse_waveform_high,
+    ChannelRuntimeState, ExtraLengthClockingContext, LENGTH_ENABLE_BIT, PULSE_DUTY_MASK,
+    PULSE_DUTY_SHIFT, PULSE_DUTY_STEP_MASK, PULSE_LENGTH_COUNTER_RELOAD,
+    apply_extra_length_clocking_u8, cgb_pulse_interrupted_period_clocks,
+    cgb_retrigger_advances_duty, clock_length_counter_u8, later_cgb_double_speed_restart_delay,
+    later_cgb_double_speed_restart_delay_before_first_tick, pulse_length_counter_from_load,
+    pulse_reload_min_clocks_remaining, pulse_restart_delay_t_cycles, pulse_start_delay_t_cycles,
+    pulse_timer_reload, pulse_timer_reload_preserving_trigger_phase, pulse_waveform_high,
 };
 
 use super::super::control::BootChimePhase;
 use super::super::envelope::EnvelopeState;
+
+/// Hardware model and APU clock position that a CH1 or CH2 event sees.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::apu) struct PulseContext {
+    pub(in crate::apu) console_model: ConsoleModel,
+    pub(in crate::apu) revision: HardwareRevision,
+    pub(in crate::apu) speed_mode: CgbSpeedMode,
+    /// Phase of the APU clock being ticked or, for a register write and a sweep clock, of the next one.
+    ///
+    /// The `1` MHz clock of the pulse generators ticks on phase `0`, which `NR52` power-on aligns. One M-cycle is four APU clocks at normal speed, so there every write and sweep clock sees phase `0` until a speed switch shifts the CPU. In double speed they can also land halfway.
+    pub(in crate::apu) t_cycle_phase: u8,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(in crate::apu) struct PulseChannelState {
@@ -22,9 +34,6 @@ pub(in crate::apu) struct PulseChannelState {
     pub(in crate::apu) pending_duty: Option<u8>,
     pub(in crate::apu) duty_step: u8,
     pub(in crate::apu) first_trigger_after_power_on_pending: bool,
-    /// Phase of the `1` MHz generator clock, in APU clocks, counted from power-on until the first trigger.
-    #[serde(default)]
-    pub(in crate::apu) power_on_clock_phase: u8,
     pub(in crate::apu) suppress_initial_trigger_output: bool,
     pub(in crate::apu) trigger_delay_t_cycles: u16,
     /// APU clocks until the period that an active retrigger interrupted still ends. `0` means that the retrigger cancelled it.
@@ -68,7 +77,6 @@ impl PulseChannelState {
 
     pub(in crate::apu) fn mark_powered_on(&mut self) {
         self.first_trigger_after_power_on_pending = true;
-        self.power_on_clock_phase = 0;
         self.suppress_initial_trigger_output = false;
         self.trigger_delay_t_cycles = 0;
         self.interrupted_period_clocks = 0;
@@ -159,9 +167,6 @@ impl PulseChannelState {
         self.envelope.trigger(false);
         self.runtime = startup.runtime;
         self.timer_stopped_by_dac_disable = !self.runtime.dac_enabled;
-        if !self.first_trigger_after_power_on_pending {
-            self.power_on_clock_phase = 0;
-        }
         self.just_sampled = false;
         self.just_sampled_reload_clocks_remaining = 0;
     }
@@ -204,12 +209,16 @@ impl PulseChannelState {
 
     pub(in crate::apu) fn trigger(
         &mut self,
-        revision: HardwareRevision,
-        speed_mode: CgbSpeedMode,
+        context: PulseContext,
         period_value: u16,
         envelope_value: u8,
         misses_envelope_count: bool,
     ) -> bool {
+        let PulseContext {
+            revision,
+            speed_mode,
+            ..
+        } = context;
         let was_active = self.runtime.active;
         let reloaded_zero_length = self.length_counter == 0;
         if self.length_counter == 0 {
@@ -232,30 +241,24 @@ impl PulseChannelState {
         } else {
             0
         };
-        self.period_timer =
-            pulse_timer_reload_preserving_trigger_phase(period_value, self.period_timer);
-        self.trigger_delay_t_cycles = if was_active
-            && speed_mode == CgbSpeedMode::Double
-            && !revision.is_cgb_c_or_older()
-        {
+        self.period_timer = if was_active {
+            pulse_timer_reload_preserving_trigger_phase(period_value, self.period_timer)
+        } else {
+            // The start delay ends on a generator clock.
+            pulse_timer_reload(period_value)
+        };
+        self.trigger_delay_t_cycles = if !was_active {
+            pulse_start_delay_t_cycles(revision, speed_mode, context.t_cycle_phase)
+        } else if speed_mode == CgbSpeedMode::Double && !revision.is_cgb_c_or_older() {
             if restarted_before_first_tick {
                 later_cgb_double_speed_restart_delay_before_first_tick(old_trigger_delay_t_cycles)
             } else {
                 later_cgb_double_speed_restart_delay(old_period_timer)
             }
         } else {
-            pulse_trigger_delay_t_cycles(
-                revision,
-                speed_mode,
-                was_active,
-                self.power_on_clock_phase,
-            )
+            pulse_restart_delay_t_cycles(speed_mode)
         };
         self.waiting_first_timer_tick = true;
-        if revision.is_cgb_c_or_older() {
-            // The period timer keeps the generator phase from here on.
-            self.power_on_clock_phase = 0;
-        }
         self.envelope.trigger(misses_envelope_count);
         self.runtime.trigger();
         if self.runtime.active && !was_active {
@@ -297,10 +300,6 @@ impl PulseChannelState {
         }
 
         if self.first_trigger_after_power_on_pending {
-            if clock_period_timer {
-                self.power_on_clock_phase =
-                    (self.power_on_clock_phase + 1) & CGB_PULSE_GENERATOR_PHASE_MASK;
-            }
             return;
         }
 

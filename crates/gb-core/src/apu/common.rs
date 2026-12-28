@@ -65,11 +65,11 @@ pub(super) const PULSE_DUTY_MASK: u8 = 0xC0;
 pub(super) const PULSE_DUTY_SHIFT: u8 = 6;
 pub(super) const PULSE_DUTY_STEP_MASK: u8 = 0x07;
 /// The pulse generators step on a `1` MHz clock: four APU clocks.
-pub(super) const CGB_PULSE_GENERATOR_PHASE_MASK: u8 = 0x03;
-pub(super) const PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES: u16 = 8;
+const PULSE_GENERATOR_CLOCKS: u16 = 4;
+const PULSE_GENERATOR_PHASE_MASK: u8 = 0x03;
+/// Shortest wait, in APU clocks, before an inactive pulse channel starts.
+const PULSE_START_DELAY_CLOCKS: u16 = 8;
 pub(super) const PULSE_ACTIVE_RETRIGGER_DELAY_BASE_T_CYCLES: u16 = 4;
-/// Extra APU clocks before an inactive pulse channel starts in double speed on CPU-CGB-C and older.
-const EARLY_CGB_DOUBLE_SPEED_PULSE_START_CLOCKS: u16 = 4;
 pub(super) const PULSE_LENGTH_LOAD_MASK: u8 = 0x3F;
 pub(super) const PULSE_PERIOD_TIMER_LOW_BITS_MASK: u16 = 0x03;
 const HALF_PULSE_GENERATOR_CLOCK: u16 = 2;
@@ -244,27 +244,32 @@ pub(super) const fn pulse_reload_min_clocks_remaining(revision: HardwareRevision
     }
 }
 
-pub(super) const fn pulse_trigger_delay_t_cycles(
+/// T-cycles before the period timer of an inactive pulse channel starts to count.
+///
+/// `clock_phase` is the APU clock phase that the trigger sees. The delay always ends on the `1` MHz generator clock, which ticks on phase `0`: on the first tick at least `8` APU clocks after the trigger or, in double speed on CPU-CGB-C and older, on the last one within `12`. Both give the same tick unless the trigger lands on the clock itself.
+pub(super) const fn pulse_start_delay_t_cycles(
     revision: HardwareRevision,
     speed_mode: CgbSpeedMode,
-    was_active: bool,
-    power_on_clock_phase: u8,
+    clock_phase: u8,
 ) -> u16 {
-    match (was_active, speed_mode) {
-        (true, CgbSpeedMode::Normal) => PULSE_ACTIVE_RETRIGGER_DELAY_BASE_T_CYCLES,
-        (true, CgbSpeedMode::Double) => PULSE_ACTIVE_RETRIGGER_DELAY_BASE_T_CYCLES * 2,
-        (false, CgbSpeedMode::Normal) => PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES,
-        (false, CgbSpeedMode::Double) => {
-            let phase = (power_on_clock_phase & CGB_PULSE_GENERATOR_PHASE_MASK) as u16;
-            let clocks = if revision.is_cgb_c_or_older() {
-                PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES
-                    + EARLY_CGB_DOUBLE_SPEED_PULSE_START_CLOCKS
-                    - phase
-            } else {
-                PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES + phase
-            };
-            clocks * 2
+    let clocks = match (clock_phase & PULSE_GENERATOR_PHASE_MASK, speed_mode) {
+        (0, CgbSpeedMode::Double) if revision.is_cgb_c_or_older() => {
+            PULSE_START_DELAY_CLOCKS + PULSE_GENERATOR_CLOCKS
         }
+        (0, _) => PULSE_START_DELAY_CLOCKS,
+        (phase, _) => PULSE_START_DELAY_CLOCKS + PULSE_GENERATOR_CLOCKS - phase as u16,
+    };
+    match speed_mode {
+        CgbSpeedMode::Normal => clocks,
+        CgbSpeedMode::Double => clocks * 2,
+    }
+}
+
+/// Restart delay of a pulse channel that a trigger finds running, where it does not depend on the generator clock.
+pub(super) const fn pulse_restart_delay_t_cycles(speed_mode: CgbSpeedMode) -> u16 {
+    match speed_mode {
+        CgbSpeedMode::Normal => PULSE_ACTIVE_RETRIGGER_DELAY_BASE_T_CYCLES,
+        CgbSpeedMode::Double => PULSE_ACTIVE_RETRIGGER_DELAY_BASE_T_CYCLES * 2,
     }
 }
 
@@ -286,9 +291,8 @@ pub(super) const fn later_cgb_double_speed_restart_delay(period_timer: u16) -> u
 pub(super) const fn later_cgb_double_speed_restart_delay_before_first_tick(
     pending_delay_t_cycles: u16,
 ) -> u16 {
-    let generator_clock_t_cycles = (PULSE_PERIOD_TIMER_LOW_BITS_MASK + 1) * 2;
-    PULSE_INACTIVE_TRIGGER_DELAY_BASE_T_CYCLES * 2
-        + pending_delay_t_cycles % generator_clock_t_cycles
+    let generator_clock_t_cycles = PULSE_GENERATOR_CLOCKS * 2;
+    PULSE_START_DELAY_CLOCKS * 2 + pending_delay_t_cycles % generator_clock_t_cycles
 }
 
 /// Whether a retrigger also moves the duty step on CPU-CGB-D and CPU-CGB-E.

@@ -1,5 +1,4 @@
 use crate::model::{ConsoleModel, HardwareRevision};
-use crate::speed::CgbSpeedMode;
 
 use super::super::common::{
     ChannelRuntimeState, DAC_ENABLE_REGISTER_MASK, NR11_WRITE_ONLY_MASK, NR14_FORCED_HIGH_MASK,
@@ -9,7 +8,7 @@ use super::super::common::{
 use super::super::envelope::EnvelopeState;
 use super::super::frame_sequencer::FrameSequencerPhase;
 use super::super::registers::Channel2Register;
-use super::pulse::PulseChannelState;
+use super::pulse::{PulseChannelState, PulseContext};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(in crate::apu) struct Channel2State {
@@ -34,22 +33,18 @@ impl Channel2State {
         &mut self,
         register: Channel2Register,
         value: u8,
-        console_model: ConsoleModel,
-        revision: HardwareRevision,
-        speed_mode: CgbSpeedMode,
+        context: PulseContext,
         frame_sequencer_phase: FrameSequencerPhase,
     ) {
         match register {
             Channel2Register::Nr21 => self.write_nr21(value),
-            Channel2Register::Nr22 => self.write_nr22(value, console_model, revision),
-            Channel2Register::Nr23 => self.write_nr23(value, console_model, revision),
-            Channel2Register::Nr24 => self.write_nr24(
-                value,
-                console_model,
-                revision,
-                speed_mode,
-                frame_sequencer_phase,
-            ),
+            Channel2Register::Nr22 => {
+                self.write_nr22(value, context.console_model, context.revision)
+            }
+            Channel2Register::Nr23 => {
+                self.write_nr23(value, context.console_model, context.revision)
+            }
+            Channel2Register::Nr24 => self.write_nr24(value, context, frame_sequencer_phase),
         }
     }
 
@@ -99,9 +94,7 @@ impl Channel2State {
     fn write_nr24(
         &mut self,
         value: u8,
-        console_model: ConsoleModel,
-        revision: HardwareRevision,
-        speed_mode: CgbSpeedMode,
+        context: PulseContext,
         frame_sequencer_phase: FrameSequencerPhase,
     ) {
         let mut write_plan = begin_nrx4_write(
@@ -113,20 +106,18 @@ impl Channel2State {
         );
 
         if write_plan.context.trigger {
-            write_plan.observe_trigger_reloaded_zero_length(self.trigger(
-                revision,
-                speed_mode,
-                write_plan.context.trigger_misses_envelope_count,
-            ));
+            write_plan.observe_trigger_reloaded_zero_length(
+                self.trigger(context, write_plan.context.trigger_misses_envelope_count),
+            );
             write_plan.observe_length_enabled_after_trigger(self.pulse.length_enabled);
-        } else if console_model.is_cgb_family() {
+        } else if context.console_model.is_cgb_family() {
             self.pulse
-                .reload_period_after_write_if_just_sampled(revision, self.period_value());
+                .reload_period_after_write_if_just_sampled(context.revision, self.period_value());
         }
 
         self.pulse.length_enabled = write_plan.context.length_enabled;
         self.pulse.apply_extra_length_clocking_on_nrx4_write(
-            revision,
+            context.revision,
             write_plan.was_length_enabled,
             write_plan.context.next_step_clocks_length,
             write_plan.context.trigger,
@@ -188,15 +179,9 @@ impl Channel2State {
         self.pulse.mark_powered_on();
     }
 
-    fn trigger(
-        &mut self,
-        revision: HardwareRevision,
-        speed_mode: CgbSpeedMode,
-        misses_envelope_count: bool,
-    ) -> bool {
+    fn trigger(&mut self, context: PulseContext, misses_envelope_count: bool) -> bool {
         self.pulse.trigger(
-            revision,
-            speed_mode,
+            context,
             self.period_value(),
             self.nr22,
             misses_envelope_count,
