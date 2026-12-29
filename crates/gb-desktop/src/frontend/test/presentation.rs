@@ -269,6 +269,7 @@ fn cgb_framebuffer_rendering_uses_rgb555_without_desktop_display_palette() {
             display_palette: super::super::GBL_DISPLAY_PALETTE,
             cgb_framebuffer_rgb555: Some(&cgb_framebuffer_rgb555),
             sgb_framebuffer_rgb555: None,
+            is_cgb_lcd: false,
             borrowed_sgb_border: None,
         },
         &gb_desktop::VideoOptions {
@@ -394,4 +395,80 @@ fn test_runner_presents_at_most_once_per_frame_period() {
         period,
         false
     ));
+}
+
+#[test]
+fn color_correction_changes_only_the_lcd_of_a_game_boy_color() {
+    let render = |console_model, with_border: bool, cgb_color_correction| {
+        let mut machine = Machine::new_summary(
+            MachineConfig::new(console_model).with_startup_mode(StartupMode::SkipBoot),
+        );
+        if with_border {
+            machine.set_borrowed_sgb_border(Some(gb_core::SgbBorrowedBorder::new(
+                gb_core::SgbBorderState::default(),
+            )));
+        }
+        let raw_lcd_pixel = machine
+            .ppu()
+            .cgb_framebuffer_rgb555()
+            .expect("CGB-family machines should expose RGB555 output")[0];
+        let machine = super::super::DesktopEmulationSession::new_single(machine);
+        let video_options = gb_desktop::VideoOptions {
+            cgb_color_correction,
+            ..gb_desktop::VideoOptions::default()
+        };
+        let dimensions =
+            super::super::framebuffer_dimensions_for_session(&machine, &video_options, true);
+        let mut input = super::super::framebuffer_render_input_for_session(
+            &machine,
+            dimensions,
+            &video_options,
+            true,
+        );
+        let mut rgb_frame =
+            vec![
+                0_u8;
+                dimensions.height as usize
+                    * super::super::framebuffer_pitch_bytes_for_dimensions(dimensions)
+            ];
+        super::super::write_framebuffer_region(
+            &mut rgb_frame,
+            dimensions,
+            0,
+            0,
+            input.panels[0].take().expect("panel should be populated"),
+            &video_options,
+        );
+        let (x, y) = if with_border {
+            (
+                super::super::SGB_LCD_FRAME_ORIGIN_X,
+                super::super::SGB_LCD_FRAME_ORIGIN_Y,
+            )
+        } else {
+            (0, 0)
+        };
+        let lcd = (y * dimensions.width as usize + x) * 3;
+        (
+            raw_lcd_pixel,
+            rgb_frame[lcd..lcd + 3].to_vec(),
+            rgb_frame[..3].to_vec(),
+        )
+    };
+
+    for with_border in [false, true] {
+        let (raw, corrected, corrected_corner) =
+            render(ConsoleModel::GameBoyColor, with_border, true);
+        assert_ne!(raw, 0, "the startup frame should not be black");
+        assert_eq!(corrected, crate::lcd_color::cgb_lcd_rgb888(raw));
+
+        let (raw, uncorrected, uncorrected_corner) =
+            render(ConsoleModel::GameBoyColor, with_border, false);
+        assert_eq!(uncorrected, gb_core::rgb555_to_rgb888(raw));
+        if with_border {
+            assert_eq!(corrected_corner, uncorrected_corner);
+        }
+
+        let (raw, advance, _) = render(ConsoleModel::GameBoyAdvance, with_border, true);
+        assert_eq!(advance, gb_core::rgb555_to_rgb888(raw));
+    }
 }

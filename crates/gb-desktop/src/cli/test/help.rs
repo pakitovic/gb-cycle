@@ -18,6 +18,7 @@ fn help_text_lists_host_boot_audio_and_input_overrides() {
     assert!(text.contains("--no-rewind"));
     assert!(text.contains("--palette <grey>"));
     assert!(text.contains("--frame-blend <off|on>"));
+    assert!(text.contains("--color-correction <off|on>"));
     assert!(text.contains("--mute"));
     assert!(text.contains("--audio-record <path.wav|path.aifc>"));
     assert!(text.contains("--audio-record-rate <hz>"));

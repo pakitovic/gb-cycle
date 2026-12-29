@@ -225,3 +225,25 @@ fn input_submenu_cycles_the_gamepad_directional_source() {
         Some(MenuAction::CycleGamepadDirectionalSource)
     );
 }
+
+#[test]
+fn video_submenu_offers_color_correction_only_on_game_boy_color() {
+    let mut presentation = test_presentation();
+    for console_model in [
+        DesktopConsoleModel::GameBoy,
+        DesktopConsoleModel::GameBoyAdvance,
+        DesktopConsoleModel::SuperGameBoy,
+    ] {
+        presentation.console_model = console_model;
+        assert!(!presentation.item_enabled(MenuItem::CgbColorCorrection));
+    }
+
+    presentation.console_model = DesktopConsoleModel::GameBoyColor;
+    let mut menu = OverlayMenuState::default();
+    open_video_menu(&mut menu, presentation);
+    select_visible_item(&mut menu, presentation, MenuItem::CgbColorCorrection);
+    assert_eq!(
+        menu.handle_input(MenuInput::Confirm, presentation),
+        Some(MenuAction::ToggleCgbColorCorrection)
+    );
+}

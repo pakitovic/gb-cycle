@@ -98,12 +98,14 @@ fn benchmark_helpers_apply_cases_and_write_artifacts() {
     );
 
     let mut cgb_options = options.clone();
+    cgb_options.config.video.cgb_color_correction = true;
     cgb_options.config.video.display_palette = DesktopDisplayPalette::Light;
     let mut cgb_case = dmg_case.clone();
     cgb_case.model = BenchmarkModel::Cgb;
     cgb_case.startup = BenchmarkStartup::RealBoot;
     cgb_case.mode = BenchmarkMode::Experimental;
     super::super::apply_benchmark_case_to_desktop_options(&mut cgb_options, &cgb_case);
+    assert!(!cgb_options.config.video.cgb_color_correction);
     assert_eq!(
         cgb_options.config.launch.console_model,
         DesktopConsoleModel::GameBoyColor

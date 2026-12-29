@@ -59,6 +59,7 @@ fn render_screenshot_reveals_bgwin_pixels_when_objects_are_hidden() {
             display_palette: crate::DMG_DISPLAY_PALETTE,
             cgb_framebuffer_rgb555: None,
             sgb_framebuffer_rgb555: None,
+            is_cgb_lcd: false,
             borrowed_sgb_border: None,
         }),
         &video_options,

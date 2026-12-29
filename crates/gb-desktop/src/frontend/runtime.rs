@@ -58,6 +58,7 @@ use crate::input::{
     gamepad_button_binding_from_sdl_button, gamepad_trigger_axis_is_pressed,
     gamepad_trigger_axis_next_pressed,
 };
+use crate::lcd_color::cgb_lcd_rgb888;
 use crate::link_workers::LinkWorkers;
 use crate::linked_session::DesktopEmulationSession;
 use crate::menu::{
@@ -151,6 +152,8 @@ pub(crate) struct FramebufferPanelInput<'a> {
     pub(crate) bgwin_framebuffer_layer_sources: &'a [PpuFramebufferLayerSource],
     pub(crate) display_palette: DisplayPalette,
     pub(crate) cgb_framebuffer_rgb555: Option<&'a [u16]>,
+    /// Whether `cgb_framebuffer_rgb555` comes from a Game Boy Color, whose LCD the correction models.
+    pub(crate) is_cgb_lcd: bool,
     pub(crate) sgb_framebuffer_rgb555: Option<Vec<u16>>,
     pub(crate) borrowed_sgb_border: Option<&'a SgbBorrowedBorder>,
 }

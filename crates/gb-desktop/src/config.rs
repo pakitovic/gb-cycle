@@ -180,6 +180,10 @@ impl DesktopConsoleModel {
         !self.uses_rgb555_output()
     }
 
+    pub const fn allows_cgb_color_correction(self) -> bool {
+        matches!(self, Self::GameBoyColor)
+    }
+
     pub const fn allows_ext_port_menu(self) -> bool {
         !matches!(self, Self::SuperGameBoy)
     }
@@ -585,6 +589,7 @@ pub struct VideoOptions {
     pub presentation_filter: bool,
     pub frame_blending: DesktopFrameBlendingMode,
     pub display_palette: DesktopDisplayPalette,
+    pub cgb_color_correction: bool,
     pub show_background: bool,
     pub show_window: bool,
     pub show_objects: bool,
@@ -612,6 +617,7 @@ impl Default for VideoOptions {
             presentation_filter: false,
             frame_blending: DesktopFrameBlendingMode::Off,
             display_palette: DesktopDisplayPalette::default(),
+            cgb_color_correction: true,
             show_background: true,
             show_window: true,
             show_objects: true,

@@ -40,6 +40,7 @@ struct TestRunnerExplicitOverrides {
     scale: bool,
     audio: bool,
     gamepad: bool,
+    color_correction: bool,
 }
 
 #[cfg(test)]
@@ -188,6 +189,13 @@ where
                     return Err("--frame-blend requires a value".to_string());
                 };
                 config.video.frame_blending = parse_frame_blending_mode(value.as_ref())?;
+            }
+            "--color-correction" => {
+                let Some(value) = arguments.next() else {
+                    return Err("--color-correction requires a value".to_string());
+                };
+                test_runner_overrides.color_correction = true;
+                config.video.cgb_color_correction = parse_color_correction(value.as_ref())?;
             }
             "--scale" => {
                 let Some(value) = arguments.next() else {
@@ -409,6 +417,9 @@ fn apply_test_runner_defaults(config: &mut DesktopConfig, explicit: TestRunnerEx
         config.video.display_palette = DesktopDisplayPalette::Grey;
     }
     config.video.sgb_border = SgbBorderPresentationMode::Off;
+    if !explicit.color_correction {
+        config.video.cgb_color_correction = false;
+    }
     if !explicit.saves {
         config.saves.enabled = false;
     } else if !explicit.saves_disabled {
@@ -452,7 +463,7 @@ pub fn help_text() -> &'static str {
         "  --mode <strict|permissive|experimental> Set the compatibility policy (default: strict)\n",
         "  --boot-rom-dir <dir>                   Override the boot ROM directory root\n",
         "  --boot-rom-verify <off|warn|strict>    Control boot ROM SHA-256 verification (default: strict)\n",
-        "  --test-runner                          Use host-light runner defaults: permissive mode, DMG grey palette, and BORDER OFF\n",
+        "  --test-runner                          Use host-light runner defaults: permissive mode, DMG grey palette, raw CGB colors, and BORDER OFF\n",
         "  --benchmark <path>                     Run one portable benchmark case TOML\n",
         "  --save-dir <dir>                       Override the battery-save directory\n",
         "  --save-key <key>                       Override the derived save key (default: ROM stem)\n",
@@ -465,6 +476,7 @@ pub fn help_text() -> &'static str {
         "  --no-vsync                             Disable presentation vsync hint\n",
         "  --palette <grey>                       Use the DMG grey display palette when --model DMG is active\n",
         "  --frame-blend <off|on>                 Simulate LCD frame persistence in desktop presentation\n",
+        "  --color-correction <off|on>            Show CGB colors as on a Game Boy Color LCD (default: on)\n",
         "  --mute                                 Start with audio disabled\n",
         "  --audio-record <path.wav|path.aifc>    Record direct stereo APU output to WAV/AIFC (pre-mute/pre-volume)\n",
         "  --audio-record-rate <hz>               Override the recording sample rate (default: 96000)\n",
@@ -634,6 +646,16 @@ fn parse_frame_blending_mode(value: &str) -> Result<DesktopFrameBlendingMode, St
         "on" => Ok(DesktopFrameBlendingMode::On),
         _ => Err(format!(
             "unsupported --frame-blend value {value:?}; expected off or on"
+        )),
+    }
+}
+
+fn parse_color_correction(value: &str) -> Result<bool, String> {
+    match value {
+        "off" => Ok(false),
+        "on" => Ok(true),
+        _ => Err(format!(
+            "unsupported --color-correction value {value:?}; expected off or on"
         )),
     }
 }

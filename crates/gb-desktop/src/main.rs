@@ -4,6 +4,7 @@ mod bootrom;
 mod cli;
 mod frontend;
 mod input;
+mod lcd_color;
 mod link_workers;
 mod linked_session;
 mod menu;

@@ -107,6 +107,7 @@ fn settings_store_base_config_applies_persisted_host_preferences() {
     settings.video.presentation_filter = true;
     settings.video.frame_blending = DesktopFrameBlendingMode::On;
     settings.video.display_palette = DesktopDisplayPalette::Pocket;
+    settings.video.cgb_color_correction = false;
     settings.video.show_background = false;
     settings.video.show_window = false;
     settings.video.show_objects = false;
@@ -179,6 +180,7 @@ fn settings_store_base_config_applies_persisted_host_preferences() {
     assert!(config.video.presentation_filter);
     assert_eq!(config.video.frame_blending, DesktopFrameBlendingMode::On);
     assert_eq!(config.video.display_palette, DesktopDisplayPalette::Pocket);
+    assert!(!config.video.cgb_color_correction);
     assert!(!config.video.show_background);
     assert!(!config.video.show_window);
     assert!(!config.video.show_objects);

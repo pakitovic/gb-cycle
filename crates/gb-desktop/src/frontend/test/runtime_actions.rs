@@ -533,6 +533,21 @@ fn execute_menu_actions_update_runtime_machine_and_persisted_settings() {
         harness.settings_store.base_config().video.display_palette,
         DesktopDisplayPalette::Light
     );
+    assert!(harness.runtime.video_options.cgb_color_correction);
+    assert!(
+        harness
+            .execute_action(super::super::MenuAction::ToggleCgbColorCorrection)
+            .unwrap()
+            .is_none()
+    );
+    assert!(!harness.runtime.video_options.cgb_color_correction);
+    assert!(
+        !harness
+            .settings_store
+            .base_config()
+            .video
+            .cgb_color_correction
+    );
     harness.session.config.launch.console_model = DesktopConsoleModel::GameBoyPocket;
     assert!(
         harness

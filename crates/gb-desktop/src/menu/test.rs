@@ -62,6 +62,7 @@ fn test_presentation() -> MenuPresentation {
         presentation_filter: false,
         frame_blending: DesktopFrameBlendingMode::Off,
         display_palette: DesktopDisplayPalette::GameBoy,
+        cgb_color_correction: true,
         show_background: true,
         show_window: true,
         show_objects: true,

@@ -133,6 +133,7 @@ fn parse_test_runner_applies_host_light_defaults_without_changing_hardware_axes(
         options.config.video.sgb_border,
         SgbBorderPresentationMode::Off
     );
+    assert!(!options.config.video.cgb_color_correction);
 
     let action = parse_cli_arguments(["demo.gb", "--model", "MGB", "--test-runner"])
         .expect("test-runner should not force the DMG grey palette on non-DMG desktop models");

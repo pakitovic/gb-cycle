@@ -107,11 +107,12 @@ const RECENT_MENU_ITEMS: [MenuItem; RECENT_ROM_MENU_CAPACITY + 2] = [
     MenuItem::ClearRecentList,
     MenuItem::Return,
 ];
-const VIDEO_MENU_ITEMS: [MenuItem; 14] = [
+const VIDEO_MENU_ITEMS: [MenuItem; 15] = [
     MenuItem::PerformanceHud,
     MenuItem::PresentationFilter,
     MenuItem::FrameBlending,
     MenuItem::DisplayPalette,
+    MenuItem::CgbColorCorrection,
     MenuItem::Fullscreen,
     MenuItem::Vsync,
     MenuItem::WindowScale,
@@ -331,6 +332,7 @@ pub enum MenuAction {
     TogglePresentationFilter,
     CycleFrameBlending,
     CycleDisplayPalette,
+    ToggleCgbColorCorrection,
     ToggleSgbBorder,
     ToggleBackgroundLayer,
     ToggleWindowLayer,
@@ -601,6 +603,7 @@ pub struct MenuPresentation {
     pub presentation_filter: bool,
     pub frame_blending: DesktopFrameBlendingMode,
     pub display_palette: DesktopDisplayPalette,
+    pub cgb_color_correction: bool,
     pub show_background: bool,
     pub show_window: bool,
     pub show_objects: bool,
@@ -706,6 +709,7 @@ impl MenuPresentation {
             MenuItem::StateSlot => self.rom_loaded,
             MenuItem::StateAutoloadSlot => self.rom_loaded && !self.any_dialog_pending,
             MenuItem::DisplayPalette => self.console_model.allows_display_palette(),
+            MenuItem::CgbColorCorrection => self.console_model.allows_cgb_color_correction(),
             MenuItem::OpenRom
             | MenuItem::RecentMenu
             | MenuItem::RecentRom1
@@ -1156,6 +1160,13 @@ impl MenuPresentation {
                         DesktopDisplayPalette::Pocket => "PALETTE POCKET".to_string(),
                         DesktopDisplayPalette::Light => "PALETTE LIGHT".to_string(),
                     }
+                }
+            }
+            MenuItem::CgbColorCorrection => {
+                if self.cgb_color_correction {
+                    "GBC COLOR LCD".to_string()
+                } else {
+                    "GBC COLOR RAW".to_string()
                 }
             }
             MenuItem::ShowBackground => {
@@ -1644,6 +1655,7 @@ enum MenuItem {
     PresentationFilter,
     FrameBlending,
     DisplayPalette,
+    CgbColorCorrection,
     ShowBackground,
     ShowWindow,
     ShowObjects,
@@ -2494,6 +2506,7 @@ impl OverlayMenuState {
             MenuItem::PresentationFilter => Some(MenuAction::TogglePresentationFilter),
             MenuItem::FrameBlending => Some(MenuAction::CycleFrameBlending),
             MenuItem::DisplayPalette => Some(MenuAction::CycleDisplayPalette),
+            MenuItem::CgbColorCorrection => Some(MenuAction::ToggleCgbColorCorrection),
             MenuItem::ShowBackground => Some(MenuAction::ToggleBackgroundLayer),
             MenuItem::ShowWindow => Some(MenuAction::ToggleWindowLayer),
             MenuItem::ShowObjects => Some(MenuAction::ToggleObjectLayer),
