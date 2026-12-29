@@ -532,6 +532,8 @@ fn apply_benchmark_case_to_desktop_options(
     options.config.launch.normalize_revision_for_model();
     options.config.launch.startup_mode = startup_mode_from_benchmark(benchmark_case.startup);
     options.config.launch.execution_mode = execution_mode_from_benchmark(benchmark_case.mode);
+    // Benchmark screenshots are compared with the CLI ones, which keep raw RGB555 colors.
+    options.config.video.cgb_color_correction = false;
     if options.config.launch.console_model == DesktopConsoleModel::GameBoy
         && let Some(palette) = benchmark_case.palette
     {

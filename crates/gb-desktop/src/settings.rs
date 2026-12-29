@@ -135,6 +135,15 @@ impl DesktopSettingsStore {
         self.save()
     }
 
+    pub fn set_cgb_color_correction(&mut self, enabled: bool) -> Result<(), String> {
+        if self.settings.video.cgb_color_correction == enabled {
+            return Ok(());
+        }
+
+        self.settings.video.cgb_color_correction = enabled;
+        self.save()
+    }
+
     pub fn set_show_background(&mut self, show_background: bool) -> Result<(), String> {
         if self.settings.video.show_background == show_background {
             return Ok(());

@@ -157,6 +157,7 @@ fn single_panel_render_input<'a>(
                 display_palette: super::DMG_DISPLAY_PALETTE,
                 cgb_framebuffer_rgb555: None,
                 sgb_framebuffer_rgb555: None,
+                is_cgb_lcd: false,
                 borrowed_sgb_border: None,
             }),
             None,

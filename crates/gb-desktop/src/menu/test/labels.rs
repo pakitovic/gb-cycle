@@ -136,8 +136,9 @@ fn root_config_and_video_menu_order_matches_the_overlay_contract() {
     assert_eq!(VIDEO_MENU_ITEMS[1], MenuItem::PresentationFilter);
     assert_eq!(VIDEO_MENU_ITEMS[2], MenuItem::FrameBlending);
     assert_eq!(VIDEO_MENU_ITEMS[3], MenuItem::DisplayPalette);
-    assert_eq!(VIDEO_MENU_ITEMS[8], MenuItem::Screenshot);
-    assert_eq!(VIDEO_MENU_ITEMS[9], MenuItem::ShowBackground);
+    assert_eq!(VIDEO_MENU_ITEMS[4], MenuItem::CgbColorCorrection);
+    assert_eq!(VIDEO_MENU_ITEMS[9], MenuItem::Screenshot);
+    assert_eq!(VIDEO_MENU_ITEMS[10], MenuItem::ShowBackground);
 
     assert_eq!(AUDIO_MENU_ITEMS[0], MenuItem::ToggleMute);
     assert_eq!(AUDIO_MENU_ITEMS[1], MenuItem::AudioVolume);
@@ -568,6 +569,15 @@ fn menu_item_labels_cover_runtime_variants_and_binding_summaries() {
         let label = presentation.item_label(MenuItem::DisplayPalette);
         assert_eq!(label, expected_label);
         assert!(label.len() <= super::super::MENU_ITEM_TEXT_CAPACITY);
+    }
+    for (cgb_color_correction, expected_label) in
+        [(true, "GBC COLOR LCD"), (false, "GBC COLOR RAW")]
+    {
+        presentation.cgb_color_correction = cgb_color_correction;
+        assert_eq!(
+            presentation.item_label(MenuItem::CgbColorCorrection),
+            expected_label
+        );
     }
     presentation.show_background = false;
     assert_eq!(

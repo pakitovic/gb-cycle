@@ -738,6 +738,7 @@ fn framebuffer_panel_input_for_player_slot<'a>(
         bgwin_framebuffer_layer_sources: machine.ppu().framebuffer_bgwin_layer_sources(),
         display_palette,
         cgb_framebuffer_rgb555: machine.ppu().cgb_framebuffer_rgb555(),
+        is_cgb_lcd: machine.ppu().console_model() == gb_core::ConsoleModel::GameBoyColor,
         sgb_framebuffer_rgb555,
         borrowed_sgb_border,
     })
@@ -969,6 +970,7 @@ pub(crate) fn write_framebuffer_region(
             target_origin_y,
             source_panel.dimensions,
             sgb_framebuffer_rgb555,
+            rgb555_to_rgb888,
         );
         return;
     }
@@ -993,6 +995,7 @@ pub(crate) fn write_framebuffer_region(
             target_origin_y,
             source_panel.dimensions,
             cgb_framebuffer_rgb555,
+            cgb_color_conversion(&source_panel, video_options),
         );
         return;
     }
@@ -1007,6 +1010,17 @@ pub(crate) fn write_framebuffer_region(
     );
 }
 
+fn cgb_color_conversion(
+    source_panel: &FramebufferPanelInput<'_>,
+    video_options: &VideoOptions,
+) -> fn(u16) -> [u8; 3] {
+    if source_panel.is_cgb_lcd && video_options.cgb_color_correction {
+        cgb_lcd_rgb888
+    } else {
+        rgb555_to_rgb888
+    }
+}
+
 fn write_rgb555_framebuffer_region(
     target_rgb_frame: &mut [u8],
     target_dimensions: FramebufferDimensions,
@@ -1014,6 +1028,7 @@ fn write_rgb555_framebuffer_region(
     target_origin_y: usize,
     source_dimensions: FramebufferDimensions,
     framebuffer_rgb555: &[u16],
+    convert_color: fn(u16) -> [u8; 3],
 ) {
     let target_pitch_bytes = framebuffer_pitch_bytes_for_dimensions(target_dimensions);
     let target_width = target_dimensions.width as usize;
@@ -1035,7 +1050,7 @@ fn write_rgb555_framebuffer_region(
             };
             let target_pixel_index =
                 (target_origin_y + y) * target_pitch_bytes + ((target_origin_x + x) * 3);
-            let [r, g, b] = rgb555_to_rgb888(rgb555_pixel);
+            let [r, g, b] = convert_color(rgb555_pixel);
             target_rgb_frame[target_pixel_index] = r;
             target_rgb_frame[target_pixel_index + 1] = g;
             target_rgb_frame[target_pixel_index + 2] = b;
@@ -1054,6 +1069,7 @@ fn write_borrowed_sgb_border_framebuffer_region(
     let Some(borrowed_sgb_border) = source_panel.borrowed_sgb_border else {
         return;
     };
+    let convert_cgb_color = cgb_color_conversion(&source_panel, video_options);
     let target_width = target_dimensions.width as usize;
     let target_height = target_dimensions.height as usize;
     let source_width = source_panel.dimensions.width as usize;
@@ -1080,7 +1096,7 @@ fn write_borrowed_sgb_border_framebuffer_region(
                     let Some(&rgb555) = cgb_framebuffer_rgb555.get(lcd_index) else {
                         continue;
                     };
-                    rgb555_to_rgb888(rgb555)
+                    convert_cgb_color(rgb555)
                 } else {
                     let Some(&framebuffer_shade) = source_panel.framebuffer.get(lcd_index) else {
                         continue;

@@ -1895,6 +1895,15 @@ fn execute_menu_action(
                 .set_display_palette(context.runtime.video_options.display_palette)?;
             Ok(None)
         }
+        MenuAction::ToggleCgbColorCorrection => {
+            context.runtime.video_options.cgb_color_correction =
+                !context.runtime.video_options.cgb_color_correction;
+            context.runtime.frame_blending_state.reset();
+            context
+                .settings_store
+                .set_cgb_color_correction(context.runtime.video_options.cgb_color_correction)?;
+            Ok(None)
+        }
         MenuAction::ToggleSgbBorder => {
             context.runtime.video_options.sgb_border = context.runtime.video_options.sgb_border.next();
             context.session.config.video.sgb_border = context.runtime.video_options.sgb_border;
@@ -2495,6 +2504,7 @@ fn current_menu_presentation(
         presentation_filter: runtime.video_options.presentation_filter,
         frame_blending: runtime.video_options.frame_blending,
         display_palette: runtime.video_options.display_palette,
+        cgb_color_correction: runtime.video_options.cgb_color_correction,
         show_background: runtime.video_options.show_background,
         show_window: runtime.video_options.show_window,
         show_objects: runtime.video_options.show_objects,

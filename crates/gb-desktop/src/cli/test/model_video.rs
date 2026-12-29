@@ -291,3 +291,25 @@ fn parser_helpers_accept_supported_values_and_reject_unknown_ones() {
     );
     assert!(parse_boot_rom_verification_mode("lenient").is_err());
 }
+
+#[test]
+fn color_correction_defaults_on_and_the_test_runner_keeps_raw_colors() {
+    for (arguments, expected) in [
+        (vec!["demo.gbc"], true),
+        (vec!["demo.gbc", "--color-correction", "off"], false),
+        (vec!["demo.gbc", "--test-runner"], false),
+        (
+            vec!["demo.gbc", "--test-runner", "--color-correction", "on"],
+            true,
+        ),
+    ] {
+        let action = parse_cli_arguments(arguments).expect("color correction should parse");
+        let CliAction::Run(options) = action else {
+            panic!("expected a run action");
+        };
+        assert_eq!(options.config.video.cgb_color_correction, expected);
+    }
+
+    assert!(parse_cli_arguments(["demo.gbc", "--color-correction"]).is_err());
+    assert!(parse_cli_arguments(["demo.gbc", "--color-correction", "gbc"]).is_err());
+}
