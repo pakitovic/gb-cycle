@@ -1,13 +1,13 @@
 [package]
 name = "gb-cli"
-version = "0.4.10"
+version = "0.4.11"
 edition = "2024"
 rust-version = "1.96"
 license = "MIT OR Apache-2.0"
 
 [dependencies]
-gb-benchmark = { version = "0.4.10", path = "../gb-benchmark" }
-gb-core = { version = "0.4.10", path = "../gb-core" }
-gb-persistence = { version = "0.4.10", path = "../gb-persistence" }
-gb-session = { version = "0.4.10", path = "../gb-session" }
+gb-benchmark = { version = "0.4.11", path = "../gb-benchmark" }
+gb-core = { version = "0.4.11", path = "../gb-core" }
+gb-persistence = { version = "0.4.11", path = "../gb-persistence" }
+gb-session = { version = "0.4.11", path = "../gb-session" }
 png = "0.18"
