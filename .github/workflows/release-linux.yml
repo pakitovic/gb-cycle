@@ -11,8 +11,11 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # The package needs at least the glibc of the build machine, so build on the oldest supported Ubuntu LTS runner.
+    runs-on: ubuntu-24.04
     env:
+      # The glibc of that runner; packaging fails if a bundled binary needs a newer one.
+      LINUX_MAX_GLIBC: '2.39'
       LINUX_DESKTOP_FEATURES: gb-desktop/sdl3-build-from-source
 
     steps:
@@ -51,9 +54,14 @@ jobs:
 
       - name: Setup Rust
         uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          # Its built-in cache ignores the runner's glibc and could restore an SDL3 built for a newer one.
+          cache: false
 
       - name: Cache Rust artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-glibc-${{ env.LINUX_MAX_GLIBC }}
 
       - name: Build desktop release
         run: ./scripts/build-desktop-pgo.sh --features "${LINUX_DESKTOP_FEATURES}"
@@ -103,6 +111,16 @@ jobs:
               exit 1
             fi
           fi
+
+          for binary in "${package_dir}/gb-desktop" "${package_dir}"/libSDL3*.so*; do
+            symbols="$(objdump -T "${binary}")"
+            glibc="$(grep -oE 'GLIBC_[0-9.]+' <<<"${symbols}" | sed 's/GLIBC_//' | sort -Vu | tail -n 1)"
+            echo "$(basename "${binary}") needs glibc ${glibc}"
+            if [[ "$(printf '%s\n' "${glibc}" "${LINUX_MAX_GLIBC}" | sort -V | tail -n 1)" != "${LINUX_MAX_GLIBC}" ]]; then
+              echo "$(basename "${binary}") needs glibc ${glibc}, newer than ${LINUX_MAX_GLIBC}" >&2
+              exit 1
+            fi
+          done
 
           chmod +x "${package_dir}/gb-desktop"
           "${package_dir}/gb-desktop" --help
