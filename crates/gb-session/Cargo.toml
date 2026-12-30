@@ -1,11 +1,11 @@
 [package]
 name = "gb-session"
-version = "0.4.10"
+version = "0.4.11"
 edition = "2024"
 rust-version = "1.96"
 license = "MIT OR Apache-2.0"
 
 [dependencies]
-gb-core = { version = "0.4.10", path = "../gb-core" }
-gb-persistence = { version = "0.4.10", path = "../gb-persistence" }
+gb-core = { version = "0.4.11", path = "../gb-core" }
+gb-persistence = { version = "0.4.11", path = "../gb-persistence" }
 sha2 = "0.11.0"
