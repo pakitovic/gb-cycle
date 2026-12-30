@@ -91,6 +91,12 @@ Read only the `docs/` files relevant to the task at hand. Do not preload documen
 - Before opening or updating a pull request, bring the branch up to date with `main`.
 - If syncing with `main` produces conflicts, resolve them before leaving the branch or opening the pull request.
 
+## Dependency review
+
+- Dependencies are reviewed weekly. Dependabot opens its pull requests on Mondays at 06:00 Europe/Madrid for Cargo crates, the Rust toolchain, and GitHub Actions; [`.github/dependabot.yml`](.github/dependabot.yml) owns the schedule and grouping.
+- When asked for a dependency review or for pending work, also check the open Dependabot pull requests on GitHub and report each one with its CI status. If there are none, say so. Do not answer from the `docs/` files alone.
+- A Dependabot pull request is ready to merge when its CI is green. Do not merge it without explicit approval from the maintainer.
+
 ## Final decision rule
 
 For doubtful decisions, prefer this sequence:
